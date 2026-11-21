@@ -19,6 +19,15 @@ import { getTehranShamsiDayRange } from './accounting.js';
 import { multiPanel } from './multiPanel.js';
 import { rebecca } from './rebecca.js';
 import { xui } from './xui.js';
+import {
+  getEffectiveFreeTestOptions,
+  getBuyerTestQuotaInfo,
+  getUserTestQuotaInfo,
+  getSellerBotFreeTestUsage,
+  getUsedTestCount,
+  incrementUserTestCount,
+  formatQuotaSummaryFa
+} from './freeTestHelper.js';
 
 interface ActiveBotRecord {
   bot: TelegramBot;
@@ -2219,44 +2228,106 @@ class ResellerBotManager {
           return;
         }
 
-        // Handle Free Test Account
-        if (text === '🎁 تست رایگان' || text === '🎁 دریافت اکانت تست رایگان') {
-          this.userSessionStates.delete(sessionKey);
-          if (botCfg.freeTestEnabled === false) {
-            await bot.sendMessage(buyerChatId, '⚠️ اکانت تست در حال حاضر غیرفعال می‌باشد.');
+        const issueBuyerFreeTest = async (
+          targetBuyerChatId: number,
+          targetSeller: User,
+          targetBuyerRecord: any,
+          targetIsAdmin: boolean,
+          optionId?: string
+        ) => {
+          const targetBotCfg = targetSeller.sellerBot!;
+          const state = db.getState();
+
+          if (state.freeTestEnabled === false || targetBotCfg.freeTestEnabled === false) {
+            await bot.sendMessage(targetBuyerChatId, '⚠️ اکانت تست رایگان در حال حاضر غیرفعال می‌باشد.');
             return;
           }
 
-          if (buyerRecord.testUsed && !isUserAdmin) {
+          const quotaCheck = getBuyerTestQuotaInfo(targetBuyerRecord, targetBotCfg, targetSeller, state);
+          if (!targetIsAdmin && !quotaCheck.canTake) {
             await bot.sendMessage(
-              buyerChatId,
-              '⚠️ شما قبلاً یک‌بار اکانت تست رایگان دریافت نموده‌اید. جهت ادامه استفاده، لطفاً از منوی «🛒 خرید سرویس» اقدام نمایید.'
+              targetBuyerChatId,
+              quotaCheck.reason || '⚠️ سهمیه تست رایگان شما به پایان رسیده است. لطفاً از منوی «🛒 خرید سرویس» اقدام نمایید.'
+            );
+            return;
+          }
+          if (targetIsAdmin && (quotaCheck.sellerQuota.blocked || !quotaCheck.sellerQuota.canTake)) {
+            await bot.sendMessage(
+              targetBuyerChatId,
+              quotaCheck.sellerQuota.blocked
+                ? '❌ دسترسی صدور تست رایگان برای حساب همکار شما توسط مدیریت غیرفعال شده است.'
+                : `❌ سقف مجاز تست رایگان حساب همکار شما (${quotaCheck.sellerQuota.used} از ${quotaCheck.sellerQuota.limit}) به پایان رسیده است.`
             );
             return;
           }
 
-          await bot.sendMessage(buyerChatId, '⏳ در حال ساخت اکانت تست رایگان شما در سرور...');
+          const options = getEffectiveFreeTestOptions(state, targetBotCfg.freeTestAllowedOptionIds);
+          if (!optionId && options.length > 1) {
+            const inline_keyboard = options.map(opt => ([
+              {
+                text: `🎁 ${opt.name} (${opt.volumeGb}GB • ${opt.durationDays} روز) — ${opt.panelLabel}`,
+                callback_data: `buyer_free_test_opt_${opt.id}`,
+                style: 'primary' as const
+              }
+            ]));
+            const remainingTxt = targetIsAdmin
+              ? 'مدیر ربات'
+              : quotaCheck.buyerLimit === 0
+                ? 'نامحدود'
+                : `${quotaCheck.buyerRemaining} از ${quotaCheck.buyerLimit} بار`;
+
+            await bot.sendMessage(
+              targetBuyerChatId,
+              `🎁 <b>انتخاب گروه / سرور اکانت تست رایگان</b>\n\n` +
+                `🔢 سهمیه باقی‌مانده شما: <b>${escapeHtml(remainingTxt)}</b>\n\n` +
+                `لطفاً یکی از گروه‌های تست فعال زیر را انتخاب نمایید:`,
+              { parse_mode: 'HTML', reply_markup: { inline_keyboard } }
+            );
+            return;
+          }
+
+          const selectedOption = (optionId ? options.find(o => o.id === optionId) : null) || options[0];
+          const volGb = selectedOption.isDefaultFallback
+            ? (targetBotCfg.freeTestVolumeGb || selectedOption.volumeGb || 1)
+            : selectedOption.volumeGb;
+          const durDays = selectedOption.isDefaultFallback
+            ? (targetBotCfg.freeTestDurationDays || selectedOption.durationDays || 1)
+            : selectedOption.durationDays;
+
+          await bot.sendMessage(targetBuyerChatId, `⏳ در حال ساخت اکانت تست «${selectedOption.name}» شما در سرور...`);
 
           try {
-            const state = db.getState();
-            const volGb = botCfg.freeTestVolumeGb || state.freeTestVolumeGb || 1;
-            const durDays = botCfg.freeTestDurationDays || state.freeTestDurationDays || 1;
-            const cleanCustom = `test_${buyerChatId}_${Date.now().toString().slice(-4)}`;
+            const cleanCustom = `test_${targetBuyerChatId}_${Date.now().toString().slice(-4)}`;
+            const optionTitle = selectedOption.isDefaultFallback
+              ? `تست رایگان (${volGb}GB - ${durDays} روز)`
+              : `تست ${selectedOption.name} (${volGb}GB - ${durDays} روز)`;
+
+            const testInboundIds = (selectedOption.inboundIds && selectedOption.inboundIds.length > 0)
+              ? selectedOption.inboundIds
+              : (state.freeTestInboundId ? [state.freeTestInboundId] : undefined);
 
             const clientResult = await multiPanel.createClientConfig({
-              user: seller,
+              user: targetSeller,
               product: {
-                name: `تست رایگان (${volGb}GB - ${durDays} روز)`,
+                name: optionTitle,
                 volumeGb: volGb,
                 durationDays: durDays,
-                panelType: (state.freeTestPanel as any) || 'sanaei',
-                inboundIds: state.freeTestInboundIds,
+                panelType: selectedOption.panelType || 'sanaei',
+                inboundIds: testInboundIds,
+                rebeccaInboundTags: selectedOption.rebeccaInboundTags,
+                panel4InboundIds: selectedOption.panel4InboundIds,
                 limitIp: 1
               },
               customName: cleanCustom
             });
 
-            buyerRecord.testUsed = true;
+            const nextBuyerCount = getUsedTestCount(targetBuyerRecord) + 1;
+            targetBuyerRecord.testCount = nextBuyerCount;
+            const buyerCap = targetBotCfg.freeTestMaxPerBuyer !== undefined ? Number(targetBotCfg.freeTestMaxPerBuyer) : 1;
+            targetBuyerRecord.testUsed = buyerCap > 0 ? nextBuyerCount >= buyerCap : true;
+
+            incrementUserTestCount(targetSeller, state);
+
             const mainSub =
               clientResult.subUrl ||
               clientResult.sanaeiSubUrl ||
@@ -2267,28 +2338,30 @@ class ResellerBotManager {
 
             const testPurchase: any = {
               id: clientResult.clientEmail,
-              name: `تست رایگان (${volGb}GB - ${durDays} روز)`,
+              name: optionTitle,
               price: 0,
               subId: clientResult.subId,
               subUrl: mainSub,
               sanaeiSubUrl: clientResult.sanaeiSubUrl,
               rebeccaSubUrl: clientResult.rebeccaSubUrl,
               mroceanSubUrl: clientResult.mroceanSubUrl,
+              mroceanPortalUrl: clientResult.mroceanPortalUrl,
               panel4SubUrl: clientResult.panel4SubUrl,
+              panel4Details: clientResult.panel4Details,
               panelType: clientResult.panelType,
               volumeGb: volGb,
               durationDays: durDays,
               createdAt: new Date().toISOString()
             };
 
-            seller.purchases = seller.purchases || [];
-            seller.purchases.push(testPurchase);
+            targetSeller.purchases = targetSeller.purchases || [];
+            targetSeller.purchases.push(testPurchase);
 
             const testOrder: SellerBotOrder = {
               id: `ord_test_${Date.now()}`,
-              buyerChatId,
-              buyerUsername: buyerRecord.username,
-              buyerName: buyerRecord.name,
+              buyerChatId: targetBuyerChatId,
+              buyerUsername: targetBuyerRecord.username,
+              buyerName: targetBuyerRecord.name,
               type: 'free_test',
               productName: testPurchase.name,
               volumeGb: volGb,
@@ -2302,14 +2375,20 @@ class ResellerBotManager {
               deliveredPurchaseId: testPurchase.id,
               deliveredSubUrl: mainSub
             };
-            if (!botCfg.orders) botCfg.orders = [];
-            botCfg.orders.push(testOrder);
-            db.saveUser(seller);
+            if (!targetBotCfg.orders) targetBotCfg.orders = [];
+            targetBotCfg.orders.push(testOrder);
+            db.saveUser(targetSeller);
 
-            await this.sendBuyerServiceInfo(bot, seller, buyerChatId, { order: testOrder, purchase: testPurchase });
+            await this.sendBuyerServiceInfo(bot, targetSeller, targetBuyerChatId, { order: testOrder, purchase: testPurchase });
           } catch (testErr: any) {
-            await bot.sendMessage(buyerChatId, '❌ خطا در صدور اکانت تست. لطفاً با پشتیبانی در ارتباط باشید.');
+            await bot.sendMessage(targetBuyerChatId, '❌ خطا در صدور اکانت تست. لطفاً با پشتیبانی در ارتباط باشید.');
           }
+        };
+
+        // Handle Free Test Account
+        if (text === '🎁 تست رایگان' || text === '🎁 دریافت اکانت تست رایگان') {
+          this.userSessionStates.delete(sessionKey);
+          await issueBuyerFreeTest(buyerChatId, seller, buyerRecord, isUserAdmin);
           return;
         }
 
@@ -2500,6 +2579,52 @@ class ResellerBotManager {
               botCfg.welcomeMessage
                 ? `✅ متن خوش‌آمدگویی سفارشی استارت ربات شما با موفقیت ذخیره شد.`
                 : `✅ متن خوش‌آمدگویی به حالت پیش‌فرض (با نام ربات <b>${escapeHtml(this.getEffectiveBotName(seller))}</b>) بازگردانده شد.`,
+              { parse_mode: 'HTML', reply_markup: getMainKeyboard(seller, true) }
+            );
+            await sendAdminPanelMenu(buyerChatId, seller);
+            return;
+          }
+
+          if (session.action === 'admin_set_freetest_per_buyer') {
+            const norm = text
+              .replace(/[۰-۹]/g, d => String.fromCharCode(d.charCodeAt(0) - 1728))
+              .replace(/[٠-٩]/g, d => String.fromCharCode(d.charCodeAt(0) - 1632))
+              .trim();
+            const parsed = parseInt(norm, 10);
+            if (isNaN(parsed) || parsed < 0) {
+              await bot.sendMessage(buyerChatId, '❌ لطفاً یک عدد صحیح نامنفی ارسال کنید (مثلاً <code>1</code>، <code>2</code> یا <code>0</code> برای نامحدود):', { parse_mode: 'HTML' });
+              return;
+            }
+            botCfg.freeTestMaxPerBuyer = parsed;
+            db.saveUser(seller);
+            db.saveImmediate();
+            this.userSessionStates.delete(sessionKey);
+            await bot.sendMessage(
+              buyerChatId,
+              `✅ تعداد دفعات مجاز دریافت تست رایگان برای هر کاربر در ربات شما به <b>${parsed === 0 ? 'نامحدود' : `${parsed} بار`}</b> تنظیم شد.`,
+              { parse_mode: 'HTML', reply_markup: getMainKeyboard(seller, true) }
+            );
+            await sendAdminPanelMenu(buyerChatId, seller);
+            return;
+          }
+
+          if (session.action === 'admin_set_freetest_total_limit') {
+            const norm = text
+              .replace(/[۰-۹]/g, d => String.fromCharCode(d.charCodeAt(0) - 1728))
+              .replace(/[٠-٩]/g, d => String.fromCharCode(d.charCodeAt(0) - 1632))
+              .trim();
+            const parsed = parseInt(norm, 10);
+            if (isNaN(parsed) || parsed < 0) {
+              await bot.sendMessage(buyerChatId, '❌ لطفاً یک عدد صحیح نامنفی ارسال کنید (مثلاً <code>20</code> یا <code>0</code> برای بدون محدودیت داخلی):', { parse_mode: 'HTML' });
+              return;
+            }
+            botCfg.freeTestTotalLimit = parsed;
+            db.saveUser(seller);
+            db.saveImmediate();
+            this.userSessionStates.delete(sessionKey);
+            await bot.sendMessage(
+              buyerChatId,
+              `✅ سقف کل صدور اکانت تست در ربات شما به <b>${parsed === 0 ? 'نامحدود (تا سقف سهمیه اصلی همکار)' : `${parsed} عدد`}</b> تنظیم شد.`,
               { parse_mode: 'HTML', reply_markup: getMainKeyboard(seller, true) }
             );
             await sendAdminPanelMenu(buyerChatId, seller);
@@ -3400,6 +3525,148 @@ class ResellerBotManager {
             await bot.answerCallbackQuery(query.id, { text: '⚠️ لطفاً ابتدا در کانال فروشگاه عضو شوید.', show_alert: true }).catch(() => {});
             return;
           }
+        }
+
+        if (data.startsWith('buyer_free_test_opt_')) {
+          const optId = data.replace('buyer_free_test_opt_', '').trim();
+          await bot.answerCallbackQuery(query.id, { text: '⏳ در حال بررسی و ساخت اکانت تست...' }).catch(() => {});
+          if (!botCfg.buyers) botCfg.buyers = [];
+          let buyerRec = botCfg.buyers.find(b => b.chatId === buyerChatId);
+          if (!buyerRec) {
+            buyerRec = {
+              chatId: buyerChatId,
+              username: query.from?.username,
+              name: [query.from?.first_name, query.from?.last_name].filter(Boolean).join(' ') || 'کاربر',
+              joinedAt: new Date().toISOString(),
+              testUsed: false,
+              testCount: 0,
+              balance: 0
+            };
+            botCfg.buyers.push(buyerRec);
+          }
+          const state = db.getState();
+          if (state.freeTestEnabled === false || botCfg.freeTestEnabled === false) {
+            await bot.sendMessage(buyerChatId, '⚠️ اکانت تست رایگان در حال حاضر غیرفعال می‌باشد.');
+            return;
+          }
+          const quotaCheck = getBuyerTestQuotaInfo(buyerRec, botCfg, seller, state);
+          if (!isFromAdmin && !quotaCheck.canTake) {
+            await bot.sendMessage(
+              buyerChatId,
+              quotaCheck.reason || '⚠️ سهمیه تست رایگان شما به پایان رسیده است.'
+            );
+            return;
+          }
+          if (isFromAdmin && (quotaCheck.sellerQuota.blocked || !quotaCheck.sellerQuota.canTake)) {
+            await bot.sendMessage(
+              buyerChatId,
+              quotaCheck.sellerQuota.blocked
+                ? '❌ دسترسی صدور تست رایگان برای حساب همکار شما توسط مدیریت غیرفعال شده است.'
+                : `❌ سقف مجاز تست رایگان حساب همکار شما (${quotaCheck.sellerQuota.used} از ${quotaCheck.sellerQuota.limit}) به پایان رسیده است.`
+            );
+            return;
+          }
+
+          const options = getEffectiveFreeTestOptions(state, botCfg.freeTestAllowedOptionIds);
+          const selectedOption = options.find(o => o.id === optId) || options[0];
+          if (!selectedOption) {
+            await bot.sendMessage(buyerChatId, '❌ گزینه تست انتخاب‌شده معتبر نیست.');
+            return;
+          }
+          const volGb = selectedOption.isDefaultFallback
+            ? (botCfg.freeTestVolumeGb || selectedOption.volumeGb || 1)
+            : selectedOption.volumeGb;
+          const durDays = selectedOption.isDefaultFallback
+            ? (botCfg.freeTestDurationDays || selectedOption.durationDays || 1)
+            : selectedOption.durationDays;
+
+          await bot.sendMessage(buyerChatId, `⏳ در حال ساخت اکانت تست «${selectedOption.name}» شما در سرور...`);
+          try {
+            const cleanCustom = `test_${buyerChatId}_${Date.now().toString().slice(-4)}`;
+            const optionTitle = selectedOption.isDefaultFallback
+              ? `تست رایگان (${volGb}GB - ${durDays} روز)`
+              : `تست ${selectedOption.name} (${volGb}GB - ${durDays} روز)`;
+            const testInboundIds = (selectedOption.inboundIds && selectedOption.inboundIds.length > 0)
+              ? selectedOption.inboundIds
+              : (state.freeTestInboundId ? [state.freeTestInboundId] : undefined);
+
+            const clientResult = await multiPanel.createClientConfig({
+              user: seller,
+              product: {
+                name: optionTitle,
+                volumeGb: volGb,
+                durationDays: durDays,
+                panelType: selectedOption.panelType || 'sanaei',
+                inboundIds: testInboundIds,
+                rebeccaInboundTags: selectedOption.rebeccaInboundTags,
+                panel4InboundIds: selectedOption.panel4InboundIds,
+                limitIp: 1
+              },
+              customName: cleanCustom
+            });
+
+            const nextBuyerCount = getUsedTestCount(buyerRec) + 1;
+            buyerRec.testCount = nextBuyerCount;
+            const buyerCap = botCfg.freeTestMaxPerBuyer !== undefined ? Number(botCfg.freeTestMaxPerBuyer) : 1;
+            buyerRec.testUsed = buyerCap > 0 ? nextBuyerCount >= buyerCap : true;
+            incrementUserTestCount(seller, state);
+
+            const mainSub =
+              clientResult.subUrl ||
+              clientResult.sanaeiSubUrl ||
+              clientResult.rebeccaSubUrl ||
+              clientResult.mroceanSubUrl ||
+              clientResult.panel4SubUrl ||
+              '';
+
+            const testPurchase: any = {
+              id: clientResult.clientEmail,
+              name: optionTitle,
+              price: 0,
+              subId: clientResult.subId,
+              subUrl: mainSub,
+              sanaeiSubUrl: clientResult.sanaeiSubUrl,
+              rebeccaSubUrl: clientResult.rebeccaSubUrl,
+              mroceanSubUrl: clientResult.mroceanSubUrl,
+              mroceanPortalUrl: clientResult.mroceanPortalUrl,
+              panel4SubUrl: clientResult.panel4SubUrl,
+              panel4Details: clientResult.panel4Details,
+              panelType: clientResult.panelType,
+              volumeGb: volGb,
+              durationDays: durDays,
+              createdAt: new Date().toISOString()
+            };
+
+            seller.purchases = seller.purchases || [];
+            seller.purchases.push(testPurchase);
+
+            const testOrder: SellerBotOrder = {
+              id: `ord_test_${Date.now()}`,
+              buyerChatId,
+              buyerUsername: buyerRec.username,
+              buyerName: buyerRec.name,
+              type: 'free_test',
+              productName: testPurchase.name,
+              volumeGb: volGb,
+              durationDays: durDays,
+              retailPrice: 0,
+              wholesalePrice: 0,
+              profit: 0,
+              status: 'approved',
+              createdAt: testPurchase.createdAt,
+              approvedAt: testPurchase.createdAt,
+              deliveredPurchaseId: testPurchase.id,
+              deliveredSubUrl: mainSub
+            };
+            if (!botCfg.orders) botCfg.orders = [];
+            botCfg.orders.push(testOrder);
+            db.saveUser(seller);
+
+            await this.sendBuyerServiceInfo(bot, seller, buyerChatId, { order: testOrder, purchase: testPurchase });
+          } catch (testErr: any) {
+            await bot.sendMessage(buyerChatId, '❌ خطا در صدور اکانت تست. لطفاً با پشتیبانی در ارتباط باشید.');
+          }
+          return;
         }
 
         // --------------------------------------------------------------------
@@ -4713,13 +4980,22 @@ class ResellerBotManager {
           if (!isFromAdmin) return;
           await bot.answerCallbackQuery(query.id).catch(() => {});
           const effectiveBotName = this.getEffectiveBotName(seller);
+          const state = db.getState();
+          const sellerQuota = getUserTestQuotaInfo(seller, state);
+          const botUsed = getSellerBotFreeTestUsage(seller);
+          const perBuyerMax = botCfg.freeTestMaxPerBuyer !== undefined ? Number(botCfg.freeTestMaxPerBuyer) : 1;
+          const botTotalCap = botCfg.freeTestTotalLimit !== undefined ? Number(botCfg.freeTestTotalLimit) : 0;
+
           const msg =
             `⚙️ <b>تنظیمات نام ربات، متن خوش‌آمدگویی، پشتیبانی و تست:</b>\n\n` +
             `🤖 <b>نام نمایشی در پیام خوش‌آمدگویی:</b> <b>${escapeHtml(effectiveBotName)}</b>\n` +
             `📝 <b>متن خوش‌آمدگویی استارت:</b> ${botCfg.welcomeMessage ? `سفارشی (${escapeHtml(botCfg.welcomeMessage.slice(0, 60))}...)` : `پیش‌فرض (خوش‌آمدگویی با نام بات «${escapeHtml(effectiveBotName)}»)`}\n` +
             `📞 <b>آیدی پشتیبانی:</b> @${escapeHtml((botCfg.supportUsername || seller.username || '').replace(/^@/, ''))}\n` +
             `⚡ <b>تحویل آنی پس از ارسال فیش:</b> ${botCfg.autoDeliverAfterPayment ? '✅ فعال' : '❌ غیرفعال'}\n` +
-            `🎁 <b>تست رایگان برای مشتریان:</b> ${botCfg.freeTestEnabled !== false ? '✅ فعال' : '❌ غیرفعال'}`;
+            `🎁 <b>تست رایگان برای مشتریان:</b> ${botCfg.freeTestEnabled !== false ? '✅ فعال' : '❌ غیرفعال'}\n` +
+            `🔢 <b>تعداد تست مجاز برای هر کاربر:</b> <b>${perBuyerMax === 0 ? 'نامحدود' : perBuyerMax < 0 ? 'غیرفعال' : `${perBuyerMax} بار`}</b>\n` +
+            `📊 <b>سقف کل تست در این ربات:</b> <b>${botUsed} از ${botTotalCap === 0 ? 'نامحدود' : `${botTotalCap} عدد`}</b>\n` +
+            `🏦 <b>سهمیه کل همکار شما (از پنل اصلی):</b> <b>${escapeHtml(formatQuotaSummaryFa(sellerQuota))}</b>`;
 
           const inline_keyboard: any[][] = [
             [
@@ -4744,10 +5020,56 @@ class ResellerBotManager {
                 style: botCfg.freeTestEnabled !== false ? 'danger' : 'success'
               }
             ],
+            [
+              { text: '🔢 تعداد تست هر کاربر', callback_data: 'admin_set_freetest_per_buyer', style: 'primary' },
+              { text: '📊 سقف کل تست ربات', callback_data: 'admin_set_freetest_total_limit', style: 'primary' }
+            ],
             [{ text: '🔙 بازگشت به پنل مدیریت', callback_data: 'admin_main', style: 'danger' }]
           ];
 
           await bot.sendMessage(buyerChatId, msg, { parse_mode: 'HTML', reply_markup: { inline_keyboard } });
+          return;
+        }
+
+        if (data === 'admin_set_freetest_per_buyer') {
+          if (!isFromAdmin) return;
+          await bot.answerCallbackQuery(query.id).catch(() => {});
+          this.userSessionStates.set(sessionKey, { action: 'admin_set_freetest_per_buyer' });
+          const current = botCfg.freeTestMaxPerBuyer !== undefined ? Number(botCfg.freeTestMaxPerBuyer) : 1;
+          await bot.sendMessage(
+            buyerChatId,
+            `🔢 <b>تنظیم تعداد دفعات مجاز تست رایگان برای هر کاربر:</b>\n\n` +
+              `مقدار فعلی: <b>${current === 0 ? 'نامحدود' : `${current} بار`}</b>\n\n` +
+              `لطفاً عدد جدید را ارسال کنید (مثلاً <code>1</code> یا <code>2</code> یا <code>3</code>؛ و عدد <code>0</code> برای نامحدود):`,
+            {
+              parse_mode: 'HTML',
+              reply_markup: {
+                keyboard: [[{ text: 'بازگشت به منوی اصلی', style: 'danger' } as any]],
+                resize_keyboard: true
+              }
+            }
+          );
+          return;
+        }
+
+        if (data === 'admin_set_freetest_total_limit') {
+          if (!isFromAdmin) return;
+          await bot.answerCallbackQuery(query.id).catch(() => {});
+          this.userSessionStates.set(sessionKey, { action: 'admin_set_freetest_total_limit' });
+          const current = botCfg.freeTestTotalLimit !== undefined ? Number(botCfg.freeTestTotalLimit) : 0;
+          await bot.sendMessage(
+            buyerChatId,
+            `📊 <b>تنظیم سقف کل صدور اکانت تست در ربات شما:</b>\n\n` +
+              `مقدار فعلی: <b>${current === 0 ? 'نامحدود (تا سقف سهمیه اصلی همکار)' : `${current} عدد`}</b>\n\n` +
+              `لطفاً سقف کل مورد نظر را به عدد ارسال کنید (مثلاً <code>20</code> یا <code>50</code>؛ و عدد <code>0</code> برای بدون محدودیت داخلی):`,
+            {
+              parse_mode: 'HTML',
+              reply_markup: {
+                keyboard: [[{ text: 'بازگشت به منوی اصلی', style: 'danger' } as any]],
+                resize_keyboard: true
+              }
+            }
+          );
           return;
         }
 

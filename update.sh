@@ -65,40 +65,57 @@ ensure_swap_and_memory() {
 # Refresh shell working directory inode so Node.js & PM2 never fail with uv_cwd ENOENT
 ensure_valid_cwd() {
     local target_dir="${1:-}"
-    if ! pwd -P &>/dev/null || ! ls . &>/dev/null; then
-        cd /root 2>/dev/null || cd "$HOME" 2>/dev/null || cd /tmp
-        if [ -n "$target_dir" ] && [ -d "$target_dir" ]; then
-            cd "$target_dir" 2>/dev/null || true
-        elif [ -d "/root/sanaei-bot" ]; then
-            cd "/root/sanaei-bot" 2>/dev/null || true
-        elif [ -d "/root/Bot-sana" ]; then
-            cd "/root/Bot-sana" 2>/dev/null || true
-        fi
-    else
+    local script_dir=""
+    if [ -n "${BASH_SOURCE[0]:-}" ]; then
+        script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P 2>/dev/null || true)"
+    fi
+
+    if [ -n "$target_dir" ] && [ -d "$target_dir" ]; then
+        cd /tmp 2>/dev/null && cd "$target_dir" 2>/dev/null || cd "$target_dir" 2>/dev/null || true
+    elif [ -f "package.json" ] && [ -f "server.ts" ]; then
         local phys_dir
         phys_dir=$(pwd -P 2>/dev/null)
         if [ -n "$phys_dir" ] && [ -d "$phys_dir" ]; then
             cd /tmp 2>/dev/null && cd "$phys_dir" 2>/dev/null || cd "$phys_dir" 2>/dev/null || true
         fi
+    elif [ -n "$script_dir" ] && [ -f "$script_dir/package.json" ]; then
+        cd "$script_dir" 2>/dev/null || true
+    elif [ -d "/root/sanaei-bot" ] && [ -f "/root/sanaei-bot/package.json" ]; then
+        cd "/root/sanaei-bot" 2>/dev/null || true
+    elif [ -d "/root/Bot-sana" ] && [ -f "/root/Bot-sana/package.json" ]; then
+        cd "/root/Bot-sana" 2>/dev/null || true
     fi
     export PWD=$(pwd -P 2>/dev/null || pwd)
+}
+
+is_real_db_file() {
+    local f="$1"
+    [ -f "$f" ] || return 1
+    grep -q '"botToken"' "$f" 2>/dev/null || return 1
+    if grep -q "123456789:ABC" "$f" 2>/dev/null || grep -q '"botToken":""' "$f" 2>/dev/null; then
+        return 1
+    fi
+    return 0
 }
 
 # Ensure swap memory and valid working directory early
 ensure_swap_and_memory
 ensure_valid_cwd
 
-# 1. Critical Database & Config Backup
+# 1. Critical Database & Config Backup (never overwrite a valid backup with dummy db.json)
 echo -e "\n${YELLOW}🔹 1. Protecting and backing up current database & configurations...${NC}"
-if [ -f "db.json" ]; then
-    cp db.json /tmp/sanaei_db_backup.json 2>/dev/null
-    cp db.json ./db.json.bak 2>/dev/null
-    echo -e "${GREEN}✅ Database db.json backed up safely to /tmp/sanaei_db_backup.json${NC}"
+if is_real_db_file "db.json"; then
+    cp db.json /tmp/sanaei_db_backup.json 2>/dev/null || true
+    cp db.json /root/.sanaei_safe_db_backup.json 2>/dev/null || true
+    cp db.json ./db.json.bak 2>/dev/null || true
+    echo -e "${GREEN}✅ Real database db.json backed up safely to /tmp/sanaei_db_backup.json & /root/.sanaei_safe_db_backup.json${NC}"
+elif [ -f "db.json" ]; then
+    echo -e "${YELLOW}ℹ️ Current db.json contains template/empty token; preserving existing external backups without overwriting.${NC}"
 fi
 
 if [ -f ".env" ]; then
-    cp .env /tmp/sanaei_env_backup.env 2>/dev/null
-    cp .env ./.env.bak 2>/dev/null
+    cp .env /tmp/sanaei_env_backup.env 2>/dev/null || true
+    cp .env ./.env.bak 2>/dev/null || true
     echo -e "${GREEN}✅ Environment file .env backed up safely.${NC}"
 fi
 
@@ -122,24 +139,39 @@ git reset --hard origin/main || git reset --hard origin/master
 ensure_valid_cwd
 ensure_swap_and_memory
 
-# 4. Restore Database & Configs immediately
+# 4. Restore Database & Configs immediately from the first verified real (non-dummy) backup
 echo -e "\n${YELLOW}🔹 4. Restoring database records and credentials...${NC}"
-if [ -f "/tmp/sanaei_db_backup.json" ]; then
-    # Verify backup is not dummy
-    if grep -q "123456789:ABC" /tmp/sanaei_db_backup.json; then
-        echo -e "${YELLOW}ℹ️ Backup contained default template. Checking backups folder...${NC}"
-    else
-        cp /tmp/sanaei_db_backup.json ./db.json
-        echo -e "${GREEN}✅ Database db.json restored successfully with your real bot token & data.${NC}"
+RESTORED_DB=0
+for cand in "/tmp/sanaei_db_backup.json" "/root/.sanaei_safe_db_backup.json" "/tmp/db.json.bak" "./db.json.bak" "../db.json.bak"; do
+    if is_real_db_file "$cand"; then
+        cp "$cand" ./db.json
+        echo -e "${GREEN}✅ Database db.json restored successfully from $cand.${NC}"
+        RESTORED_DB=1
+        break
     fi
-elif [ -f "./db.json.bak" ]; then
-    cp ./db.json.bak ./db.json
-    echo -e "${GREEN}✅ Database restored from db.json.bak.${NC}"
+done
+
+if [ "$RESTORED_DB" -eq 0 ] && [ -d "./backups" ]; then
+    for bfile in $(ls -1t ./backups/backup_*.json 2>/dev/null); do
+        if is_real_db_file "$bfile"; then
+            cp "$bfile" ./db.json
+            echo -e "${GREEN}✅ Database db.json restored from snapshot $bfile.${NC}"
+            RESTORED_DB=1
+            break
+        fi
+    done
+fi
+
+if [ "$RESTORED_DB" -eq 0 ]; then
+    echo -e "${YELLOW}⚠️ No real non-dummy backup found in /tmp, /root/.sanaei_safe_db_backup.json, or ./backups/.${NC}"
 fi
 
 if [ -f "/tmp/sanaei_env_backup.env" ]; then
     cp /tmp/sanaei_env_backup.env ./.env
     echo -e "${GREEN}✅ Configuration .env restored successfully.${NC}"
+elif [ -f "./.env.bak" ]; then
+    cp ./.env.bak ./.env
+    echo -e "${GREEN}✅ Configuration .env restored from .env.bak.${NC}"
 fi
 
 # Ensure package.json exists in current directory, restore from GitHub if missing

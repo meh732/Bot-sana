@@ -65,11 +65,37 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
   const [accountingData, setAccountingData] = useState<any>(null);
   const [categories, setCategories] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
-  const [freeTestInfo, setFreeTestInfo] = useState<{ enabled: boolean; volumeGb: number; durationDays: number }>({
+  const [freeTestInfo, setFreeTestInfo] = useState<{
+    enabled: boolean;
+    volumeGb: number;
+    durationDays: number;
+    usedCount?: number;
+    limit?: number;
+    remaining?: number | null;
+    blocked?: boolean;
+    canTake?: boolean;
+    options?: Array<{
+      id: string;
+      name: string;
+      categoryId?: string;
+      categoryName?: string;
+      panelType: string;
+      panelLabel: string;
+      volumeGb: number;
+      durationDays: number;
+    }>;
+  }>({
     enabled: true,
     volumeGb: 1,
-    durationDays: 3
+    durationDays: 3,
+    usedCount: 0,
+    limit: 0,
+    remaining: null,
+    blocked: false,
+    canTake: true,
+    options: []
   });
+  const [selectedFreeTestOptionId, setSelectedFreeTestOptionId] = useState<string>('');
 
   // Navigation tabs
   const [activeTab, setActiveTab] = useState<'store' | 'debt' | 'purchases' | 'ledger' | 'reports' | 'api' | 'bot'>('store');
@@ -89,9 +115,15 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
     cardHolder: '',
     autoDeliverAfterPayment: false,
     freeTestEnabled: true,
+    freeTestMaxPerBuyer: 1,
+    freeTestTotalLimit: 0,
+    freeTestAllowedOptionIds: [],
     customRetailPrices: {},
     customVolumeRetailPricePerGb: 3500
   });
+  const [availableBotFreeTestOptions, setAvailableBotFreeTestOptions] = useState<any[]>([]);
+  const [sellerBotFreeTestQuota, setSellerBotFreeTestQuota] = useState<any>(null);
+  const [botFreeTestUsedCount, setBotFreeTestUsedCount] = useState<number>(0);
   const [botStatus, setBotStatus] = useState<any>({
     isOnline: false,
     botUsername: '',
@@ -405,7 +437,14 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
         setAccountingData(data.accounting);
         setCategories(data.categories || []);
         setProducts(data.products || []);
-        if (data.freeTest) setFreeTestInfo(data.freeTest);
+        if (data.freeTest) {
+          setFreeTestInfo(data.freeTest);
+          if (Array.isArray(data.freeTest.options) && data.freeTest.options.length > 0) {
+            setSelectedFreeTestOptionId(prev =>
+              prev && data.freeTest.options.some((o: any) => o.id === prev) ? prev : data.freeTest.options[0].id
+            );
+          }
+        }
         if (data.customVolume) {
           setCustomVolumeInfo(data.customVolume);
           if (data.customVolume.defaultPanel) {
@@ -461,6 +500,9 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
         }
         if (data.products) setBotProducts(Array.isArray(data.products) ? data.products : []);
         if (data.customVolume) setBotCustomVolume(data.customVolume || { wholesalePricePerGb: 3000 });
+        if (Array.isArray(data.availableFreeTestOptions)) setAvailableBotFreeTestOptions(data.availableFreeTestOptions);
+        if (data.sellerFreeTestQuota) setSellerBotFreeTestQuota(data.sellerFreeTestQuota);
+        if (typeof data.botFreeTestUsed === 'number') setBotFreeTestUsedCount(data.botFreeTestUsed);
       }
     } catch (e) {
       console.error('Error fetching reseller bot config', e);
@@ -700,7 +742,10 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
       const res = await fetch(`/api/seller-portal/free-test/${chatId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ customName: freeTestClientName.trim() })
+        body: JSON.stringify({
+          customName: freeTestClientName.trim(),
+          optionId: selectedFreeTestOptionId || undefined
+        })
       });
       const data = await res.json();
       if (data.success) {
@@ -1163,21 +1208,35 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
             {freeTestInfo.enabled && (
               <div className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30 rounded-3xl p-4 sm:p-5 flex items-center justify-between flex-wrap gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 bg-amber-500/20 border border-amber-500/30 rounded-2xl flex items-center justify-center text-amber-400">
+                  <div className="w-12 h-12 bg-amber-500/20 border border-amber-500/30 rounded-2xl flex items-center justify-center text-amber-400 shrink-0">
                     <Gift className="w-6 h-6" />
                   </div>
                   <div>
-                    <h3 className="font-bold text-slate-100 text-sm">اکانت تست رایگان برای جذب مشتری</h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-bold text-slate-100 text-sm">اکانت تست رایگان برای جذب مشتری</h3>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                        {freeTestInfo.limit && freeTestInfo.limit > 0
+                          ? `سهمیه: ${freeTestInfo.usedCount || 0} از ${freeTestInfo.limit} (باقی‌مانده: ${freeTestInfo.remaining ?? 0})`
+                          : `سهمیه: نامحدود (استفاده‌شده: ${freeTestInfo.usedCount || 0})`}
+                      </span>
+                    </div>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      حجم تست: {freeTestInfo.volumeGb} GB | مدت اعتبار: {freeTestInfo.durationDays} روز (بدون کسر از اعتبار)
+                      {freeTestInfo.options && freeTestInfo.options.length > 1
+                        ? `${freeTestInfo.options.length} گروه تست فعال (${freeTestInfo.options.map(o => o.name).join('، ')})`
+                        : `حجم تست: ${freeTestInfo.volumeGb} GB | مدت اعتبار: ${freeTestInfo.durationDays} روز (بدون کسر از اعتبار)`}
                     </p>
                   </div>
                 </div>
                 <button
                   onClick={() => setShowFreeTestModal(true)}
-                  className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-xl shadow-md transition flex items-center gap-1.5"
+                  disabled={freeTestInfo.canTake === false}
+                  className={`px-4 py-2.5 font-bold text-xs rounded-xl shadow-md transition flex items-center gap-1.5 ${
+                    freeTestInfo.canTake === false
+                      ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                      : 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                  }`}
                 >
-                  <span>ساخت اکانت تست</span>
+                  <span>{freeTestInfo.canTake === false ? 'سهمیه تست تکمیل شد' : 'ساخت اکانت تست'}</span>
                   <Zap className="w-4 h-4 fill-current" />
                 </button>
               </div>
@@ -2892,20 +2951,129 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                   </div>
                 </div>
 
-                {/* Free test toggle for reseller bot */}
-                <div className="pt-2 flex items-center justify-between bg-slate-950 p-4 rounded-2xl border border-slate-800">
-                  <div>
-                    <h5 className="text-xs font-bold text-slate-200">🎁 فعال بودن اکانت تست رایگان برای مشتریان در ربات شما</h5>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      مشتریان جدید ربات شما می‌توانند یک‌بار اکانت تست رایگان ۱ گیگابایتی دریافت کنند.
-                    </p>
+                {/* Free test settings for reseller bot (quota, per-buyer count & allowed groups) */}
+                <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h5 className="text-xs font-bold text-slate-200">🎁 تنظیمات اکانت تست رایگان در ربات اختصاصی شما</h5>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        تعیین کنید هر کاربر ربات شما چند بار بتواند تست بگیرد و سقف کل صدور تست در ربات چقدر باشد.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={botConfig.freeTestEnabled !== false}
+                      onChange={(e) => setBotConfig({ ...botConfig, freeTestEnabled: e.target.checked })}
+                      className="w-5 h-5 accent-cyan-500 cursor-pointer shrink-0"
+                    />
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={botConfig.freeTestEnabled !== false}
-                    onChange={(e) => setBotConfig({ ...botConfig, freeTestEnabled: e.target.checked })}
-                    className="w-5 h-5 accent-cyan-500 cursor-pointer"
-                  />
+
+                  {sellerBotFreeTestQuota && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2">
+                      <span className="text-slate-400">🏦 سهمیه کل همکار شما (از پنل اصلی):</span>
+                      <span className="font-bold text-amber-400">
+                        {sellerBotFreeTestQuota.blocked
+                          ? 'غیرفعال توسط مدیر'
+                          : sellerBotFreeTestQuota.limit === 0
+                            ? `${sellerBotFreeTestQuota.used} عدد استفاده‌شده (نامحدود)`
+                            : `${sellerBotFreeTestQuota.used} از ${sellerBotFreeTestQuota.limit} عدد (باقی‌مانده: ${sellerBotFreeTestQuota.remaining})`}
+                      </span>
+                      <span className="text-slate-600">|</span>
+                      <span className="text-slate-400">صادرشده در این ربات: <b className="text-cyan-400">{botFreeTestUsedCount}</b> عدد</span>
+                    </div>
+                  )}
+
+                  {botConfig.freeTestEnabled !== false && (
+                    <div className="space-y-3 pt-2 border-t border-slate-800/80">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+                          <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                            🔢 تعداد دفعات مجاز تست برای هر کاربر ربات
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min={0}
+                              value={botConfig?.freeTestMaxPerBuyer ?? 1}
+                              onChange={(e) =>
+                                setBotConfig({
+                                  ...botConfig,
+                                  freeTestMaxPerBuyer: Math.max(0, parseInt(e.target.value, 10) || 0)
+                                })
+                              }
+                              className="w-24 bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-1.5 text-xs text-cyan-300 font-mono font-bold outline-none text-center"
+                            />
+                            <span className="text-[11px] text-slate-400">بار (۰ = نامحدود)</span>
+                          </div>
+                        </div>
+
+                        <div className="bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+                          <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                            📊 سقف کل صدور اکانت تست در این ربات
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min={0}
+                              value={botConfig?.freeTestTotalLimit ?? 0}
+                              onChange={(e) =>
+                                setBotConfig({
+                                  ...botConfig,
+                                  freeTestTotalLimit: Math.max(0, parseInt(e.target.value, 10) || 0)
+                                })
+                              }
+                              className="w-24 bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-1.5 text-xs text-amber-300 font-mono font-bold outline-none text-center"
+                            />
+                            <span className="text-[11px] text-slate-400">عدد (۰ = تا سقف سهمیه اصلی)</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {availableBotFreeTestOptions.length > 1 && (
+                        <div className="bg-slate-900/70 p-3 rounded-xl border border-slate-800 space-y-2">
+                          <label className="block text-[11px] font-bold text-slate-300">
+                            🗂️ انتخاب گروه‌های تست مجاز برای ارائه به مشتریان ربات شما (خالی = همه گروه‌های فعال):
+                          </label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {availableBotFreeTestOptions.map((opt: any) => {
+                              const currentAllowed: string[] = Array.isArray(botConfig?.freeTestAllowedOptionIds)
+                                ? botConfig.freeTestAllowedOptionIds
+                                : [];
+                              const checked = currentAllowed.includes(opt.id);
+                              return (
+                                <label
+                                  key={opt.id}
+                                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-xs cursor-pointer transition ${
+                                    checked
+                                      ? 'bg-cyan-950/60 border-cyan-500/60 text-cyan-200'
+                                      : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => {
+                                      const next = e.target.checked
+                                        ? Array.from(new Set([...currentAllowed, opt.id]))
+                                        : currentAllowed.filter(id => id !== opt.id);
+                                      setBotConfig({ ...botConfig, freeTestAllowedOptionIds: next });
+                                    }}
+                                    className="w-4 h-4 accent-cyan-500 shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="font-bold truncate">{opt.name}</div>
+                                    <div className="text-[10px] text-slate-400 truncate">
+                                      {opt.panelLabel} • {opt.volumeGb}GB • {opt.durationDays} روز
+                                    </div>
+                                  </div>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Section: Referral System & Rewards (زیرمجموعه‌گیری و پاداش دعوت) */}
@@ -3983,63 +4151,119 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
       )}
 
       {/* Free Test Modal */}
-      {showFreeTestModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 dir-rtl">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div className="flex items-center gap-2">
-                <Gift className="w-5 h-5 text-amber-400" />
-                <h2 className="font-bold text-slate-100 text-base">ساخت اکانت تست رایگان برای مشتری</h2>
+      {showFreeTestModal && (() => {
+        const ftOpts = Array.isArray(freeTestInfo.options) && freeTestInfo.options.length > 0
+          ? freeTestInfo.options
+          : [{
+              id: 'default',
+              name: 'تست رایگان',
+              panelType: 'sanaei',
+              panelLabel: 'پنل پیش‌فرض',
+              volumeGb: freeTestInfo.volumeGb,
+              durationDays: freeTestInfo.durationDays
+            }];
+        const activeOpt = ftOpts.find(o => o.id === selectedFreeTestOptionId) || ftOpts[0];
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 dir-rtl">
+            <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+                <div className="flex items-center gap-2">
+                  <Gift className="w-5 h-5 text-amber-400" />
+                  <h2 className="font-bold text-slate-100 text-base">ساخت اکانت تست رایگان برای مشتری</h2>
+                </div>
+                <button onClick={() => setShowFreeTestModal(false)} className="text-slate-400 hover:text-slate-200">
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button onClick={() => setShowFreeTestModal(false)} className="text-slate-400 hover:text-slate-200">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-400">حجم تست:</span>
-                <span className="font-bold text-slate-100">{freeTestInfo.volumeGb} گیگابایت</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">مدت اعتبار:</span>
-                <span className="font-bold text-slate-100">{freeTestInfo.durationDays} روز</span>
-              </div>
-              <div className="flex justify-between pt-2 border-t border-slate-800/80 text-emerald-400 font-bold">
-                <span>هزینه همکار:</span>
-                <span>۰ تومان (کاملاً رایگان)</span>
-              </div>
-            </div>
+              {ftOpts.length > 1 && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-slate-300">🗂️ انتخاب گروه / سرور اکانت تست:</label>
+                  <div className="grid grid-cols-1 gap-2">
+                    {ftOpts.map(opt => {
+                      const isSel = opt.id === activeOpt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSelectedFreeTestOptionId(opt.id)}
+                          className={`text-right p-3 rounded-2xl border transition ${
+                            isSel
+                              ? 'bg-amber-500/15 border-amber-500 text-slate-100'
+                              : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-xs">🎁 {opt.name}</span>
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-amber-300">
+                              {opt.volumeGb} GB • {opt.durationDays} روز
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-1">🌐 {opt.panelLabel}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">عنوان تست برای مشتری (اختیاری)</label>
-              <input
-                type="text"
-                value={freeTestClientName}
-                onChange={(e) => setFreeTestClientName(e.target.value)}
-                placeholder="مثال: رضا - تست"
-                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 text-xs focus:outline-none focus:border-amber-500"
-              />
-            </div>
+              <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-400">گروه / سرور:</span>
+                  <span className="font-bold text-amber-300">{activeOpt.name} ({activeOpt.panelLabel})</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">حجم تست:</span>
+                  <span className="font-bold text-slate-100">{activeOpt.volumeGb} گیگابایت</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">مدت اعتبار:</span>
+                  <span className="font-bold text-slate-100">{activeOpt.durationDays} روز</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">سهمیه تست شما:</span>
+                  <span className="font-bold text-cyan-300">
+                    {freeTestInfo.limit && freeTestInfo.limit > 0
+                      ? `${freeTestInfo.usedCount || 0} از ${freeTestInfo.limit} (باقی‌مانده: ${freeTestInfo.remaining ?? 0})`
+                      : `نامحدود (استفاده‌شده: ${freeTestInfo.usedCount || 0})`}
+                  </span>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-slate-800/80 text-emerald-400 font-bold">
+                  <span>هزینه همکار:</span>
+                  <span>۰ تومان (کاملاً رایگان)</span>
+                </div>
+              </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                onClick={() => setShowFreeTestModal(false)}
-                className="px-4 py-2.5 bg-slate-800 text-slate-300 text-xs font-medium rounded-xl"
-              >
-                انصراف
-              </button>
-              <button
-                onClick={handleCreateFreeTest}
-                disabled={creatingFreeTest}
-                className="px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-xl shadow-lg transition flex items-center gap-1.5"
-              >
-                {creatingFreeTest ? <span>در حال ساخت تست...</span> : <span>ساخت و دریافت آنی تست</span>}
-              </button>
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">عنوان تست برای مشتری (اختیاری)</label>
+                <input
+                  type="text"
+                  value={freeTestClientName}
+                  onChange={(e) => setFreeTestClientName(e.target.value)}
+                  placeholder="مثال: رضا - تست"
+                  className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 text-xs focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  onClick={() => setShowFreeTestModal(false)}
+                  className="px-4 py-2.5 bg-slate-800 text-slate-300 text-xs font-medium rounded-xl"
+                >
+                  انصراف
+                </button>
+                <button
+                  onClick={handleCreateFreeTest}
+                  disabled={creatingFreeTest || freeTestInfo.canTake === false}
+                  className="px-5 py-2.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-bold text-xs rounded-xl shadow-lg transition flex items-center gap-1.5"
+                >
+                  {creatingFreeTest ? <span>در حال ساخت تست...</span> : <span>ساخت و دریافت آنی تست</span>}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Renew Purchase Modal */}
       {renewingPurchase && (

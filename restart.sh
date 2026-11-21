@@ -25,8 +25,24 @@ echo -e "${BLUE}===============================================${NC}"
 echo -e "${YELLOW}   🔄 Bot Restart & Process Cleanup Utility    ${NC}"
 echo -e "${BLUE}===============================================${NC}"
 
+# 0. Resolve valid project directory
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P 2>/dev/null || pwd)"
+if [ -f "package.json" ] && [ -f "server.ts" ]; then
+    TARGET_DIR="$(pwd -P 2>/dev/null || pwd)"
+elif [ -f "$SCRIPT_DIR/package.json" ]; then
+    TARGET_DIR="$SCRIPT_DIR"
+elif [ -d "/root/sanaei-bot" ]; then
+    TARGET_DIR="/root/sanaei-bot"
+elif [ -d "/root/Bot-sana" ]; then
+    TARGET_DIR="/root/Bot-sana"
+else
+    TARGET_DIR="$(pwd -P 2>/dev/null || pwd)"
+fi
+cd "$TARGET_DIR" 2>/dev/null || true
+export PWD="$TARGET_DIR"
+
 # 1. Detect port and kill duplicate processes
-TARGET_PORT=3000
+TARGET_PORT=2020
 if [ -f ".env" ]; then
     ENV_PORT=$(grep "^PORT=" .env | cut -d '=' -f2 | tr -d ' ' | tr -d '\r')
     if [ -n "$ENV_PORT" ]; then
@@ -79,7 +95,7 @@ if command -v pm2 &> /dev/null
 then
     echo -e "${YELLOW}ℹ️ PM2 detected. Restarting service with PM2...${NC}"
     pm2 delete "sanaei-bot" 2>/dev/null || true
-    PORT=$TARGET_PORT NODE_ENV=production pm2 start dist/server.cjs --name "sanaei-bot" -f --node-args="--max-old-space-size=450" --max-restarts 10 --restart-delay 2000
+    PORT=$TARGET_PORT NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$TARGET_DIR" --node-args="--max-old-space-size=450" --max-restarts 10 --restart-delay 2000
     pm2 save 2>/dev/null || true
     sleep 3
     pm2 status sanaei-bot 2>/dev/null || true

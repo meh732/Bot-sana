@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 export interface PanelConfig {
@@ -67,8 +68,26 @@ export type PanelType =
   | 'rebecca_mrocean' 
   | 'rebecca_panel4'
   | 'mrocean_panel4'
+  | 'sanaei_rebecca_mrocean'
+  | 'sanaei_rebecca_panel4'
+  | 'sanaei_mrocean_panel4'
+  | 'rebecca_mrocean_panel4'
   | 'all' 
-  | 'both';
+  | 'both'
+  | (string & {});
+
+export interface FreeTestOption {
+  id: string;
+  name: string;
+  categoryId?: string;
+  panelType: PanelType;
+  volumeGb: number;
+  durationDays: number;
+  inboundIds?: (number | string)[];
+  rebeccaInboundTags?: string[];
+  panel4InboundIds?: (number | string)[];
+  enabled?: boolean;
+}
 
 export interface Product {
   id: string;
@@ -198,6 +217,9 @@ export interface SellerBotConfig {
   freeTestEnabled?: boolean;
   freeTestVolumeGb?: number;
   freeTestDurationDays?: number;
+  freeTestMaxPerBuyer?: number;
+  freeTestTotalLimit?: number;
+  freeTestAllowedOptionIds?: string[];
   referralRewardToman?: number;
   coupons?: {
     code: string;
@@ -214,6 +236,7 @@ export interface SellerBotConfig {
     name?: string;
     joinedAt: string;
     testUsed?: boolean;
+    testCount?: number;
     balance?: number;
     referredBy?: number;
     referralRewarded?: boolean;
@@ -237,6 +260,8 @@ export interface User {
   hidePricesInBot?: boolean;
   balance: number;
   testUsed: boolean;
+  testCount?: number;
+  freeTestLimit?: number | null; // undefined/null = default global limit, 0 = unlimited, -1 = disabled, >0 = exact max count
   registeredAt: string;
   referredBy?: number;
   referralsMade?: number;
@@ -304,6 +329,9 @@ export interface AppState {
   freeTestRebeccaInbounds?: string[];
   freeTestRebeccaTags?: string[];
   freeTestPanel4InboundIds?: (number | string)[];
+  freeTestOptions?: FreeTestOption[];
+  freeTestMaxPerUser?: number; // Default max tests per regular user (default 1; 0 = unlimited)
+  freeTestDefaultSellerQuota?: number; // Default total free tests per reseller (0 = unlimited, -1 = disabled, >0 = max)
   forceJoinEnabled?: boolean;
   forceJoinChannels?: { id: string; name: string; url: string }[];
   adminIds: number[];
@@ -323,7 +351,38 @@ export interface AppState {
   lastDailyReportSent?: number;
 }
 
-const DB_PATH = path.join(process.cwd(), 'db.json');
+function resolveAppRoot(): string {
+  const cwd = process.cwd();
+  if (fs.existsSync(path.join(cwd, 'package.json')) || fs.existsSync(path.join(cwd, 'db.json'))) {
+    return cwd;
+  }
+  if (typeof __dirname !== 'undefined') {
+    const parentDir = path.resolve(__dirname, '..');
+    if (fs.existsSync(path.join(parentDir, 'package.json')) || fs.existsSync(path.join(parentDir, 'db.json'))) {
+      return parentDir;
+    }
+  }
+  return cwd;
+}
+
+const APP_ROOT = resolveAppRoot();
+const DB_PATH = path.join(APP_ROOT, 'db.json');
+const SAFE_EXTERNAL_BACKUP_PATH = path.join(os.homedir(), '.sanaei_safe_db_backup.json');
+
+function isDummyOrEmptyToken(token?: string | null): boolean {
+  if (!token || typeof token !== 'string') return true;
+  const trimmed = token.trim();
+  if (!trimmed || !trimmed.includes(':')) return true;
+  if (
+    trimmed === '123456789:ABCdefGHIjklMNOpqrSTUvwxYZ123456789' ||
+    trimmed.startsWith('123456789:ABC') ||
+    trimmed.startsWith('123456:') ||
+    trimmed.startsWith('000000000:')
+  ) {
+    return true;
+  }
+  return false;
+}
 
 const defaultState: AppState = {
   botToken: '',
@@ -354,6 +413,9 @@ const defaultState: AppState = {
   freeTestDurationDays: 3,
   freeTestEnabled: true,
   freeTestPanel: 'sanaei',
+  freeTestOptions: [],
+  freeTestMaxPerUser: 1,
+  freeTestDefaultSellerQuota: 0,
   adminIds: [],
   referralRewardToman: 0,
   cardNumber: '۶۰۳۷۹۹۷۹۱۲۳۴۵۶۷۸',
@@ -406,6 +468,10 @@ class Database {
           balance: typeof u.balance === 'number' && !isNaN(u.balance) ? u.balance : Number(u.balance || 0),
           debt: typeof u.debt === 'number' && !isNaN(u.debt) ? u.debt : Number(u.debt || 0),
           testUsed: Boolean(u.testUsed),
+          testCount: typeof u.testCount === 'number' && !isNaN(u.testCount) && u.testCount >= 0 ? Math.floor(u.testCount) : (u.testUsed ? 1 : 0),
+          freeTestLimit: u.freeTestLimit !== undefined && u.freeTestLimit !== null && u.freeTestLimit !== '' && !isNaN(Number(u.freeTestLimit))
+            ? Math.floor(Number(u.freeTestLimit))
+            : undefined,
           registeredAt: u.registeredAt || u.joinedAt || new Date().toISOString(),
           purchases: Array.isArray(u.purchases) ? u.purchases.map((p: any) => ({
             ...p,
@@ -483,6 +549,36 @@ class Database {
       sanitized.coupons = [];
     }
 
+    // Sanitize freeTestOptions & free test quota defaults
+    if (!Array.isArray(sanitized.freeTestOptions)) {
+      sanitized.freeTestOptions = [];
+    } else {
+      sanitized.freeTestOptions = sanitized.freeTestOptions
+        .filter((opt: any) => opt && (opt.id || opt.name))
+        .map((opt: any, idx: number) => ({
+          id: opt.id ? String(opt.id) : `ft_${Date.now()}_${idx}`,
+          name: String(opt.name || 'تست رایگان').trim(),
+          categoryId: opt.categoryId ? String(opt.categoryId) : undefined,
+          panelType: (opt.panelType ? String(opt.panelType).trim() : 'sanaei') as PanelType,
+          volumeGb: Math.max(0.05, Number(opt.volumeGb || sanitized.freeTestVolumeGb || 1)),
+          durationDays: Math.max(1, Number(opt.durationDays || sanitized.freeTestDurationDays || 1)),
+          inboundIds: Array.isArray(opt.inboundIds) ? opt.inboundIds : undefined,
+          rebeccaInboundTags: Array.isArray(opt.rebeccaInboundTags) ? opt.rebeccaInboundTags : undefined,
+          panel4InboundIds: Array.isArray(opt.panel4InboundIds) ? opt.panel4InboundIds : undefined,
+          enabled: opt.enabled !== false,
+        }));
+    }
+    if (sanitized.freeTestMaxPerUser === undefined || isNaN(Number(sanitized.freeTestMaxPerUser))) {
+      sanitized.freeTestMaxPerUser = 1;
+    } else {
+      sanitized.freeTestMaxPerUser = Math.max(-1, Math.floor(Number(sanitized.freeTestMaxPerUser)));
+    }
+    if (sanitized.freeTestDefaultSellerQuota === undefined || isNaN(Number(sanitized.freeTestDefaultSellerQuota))) {
+      sanitized.freeTestDefaultSellerQuota = 0;
+    } else {
+      sanitized.freeTestDefaultSellerQuota = Math.max(-1, Math.floor(Number(sanitized.freeTestDefaultSellerQuota)));
+    }
+
     // Sanitize pendingPayments & prune abandoned entries older than 14 days
     if (!Array.isArray(sanitized.pendingPayments)) {
       sanitized.pendingPayments = [];
@@ -513,73 +609,119 @@ class Database {
   }
 
   private load() {
+    let dbExistedOnDisk = false;
+    let loadFailed = false;
     try {
       if (fs.existsSync(DB_PATH)) {
+        dbExistedOnDisk = true;
         const data = fs.readFileSync(DB_PATH, 'utf-8');
         const parsed = JSON.parse(data);
         this.state = this.sanitizeState(parsed);
-      } else {
-        this.save();
       }
     } catch (e) {
+      loadFailed = true;
       console.error('Failed to load db.json', e);
+      try {
+        if (fs.existsSync(DB_PATH)) {
+          fs.copyFileSync(DB_PATH, `${DB_PATH}.corrupt.${Date.now()}.bak`);
+        }
+      } catch {}
       this.state = { ...defaultState };
     }
 
-    // Auto-Recovery Guard: If db.json contains dummy or empty bot token, check backups to restore real data
-    const isDummyOrEmpty = !this.state.botToken || 
-                           this.state.botToken === '123456789:ABCdefGHIjklMNOpqrSTUvwxYZ123456789' ||
-                           this.state.botToken.startsWith('123456789:ABC');
-
-    if (isDummyOrEmpty) {
+    // Auto-Recovery Guard: If db.json contains dummy or empty bot token (or is missing/corrupt), check backups to restore real data
+    if (isDummyOrEmptyToken(this.state.botToken)) {
       const candidatePaths: string[] = [];
-      const backupsDir = path.join(process.cwd(), 'backups');
-      if (fs.existsSync(backupsDir)) {
+
+      const collectBackupsFromDir = (dir: string) => {
+        if (!fs.existsSync(dir)) return;
         try {
-          const files = fs.readdirSync(backupsDir)
+          const files = fs.readdirSync(dir)
             .filter(f => f.startsWith('backup_') && f.endsWith('.json'))
-            .map(f => path.join(backupsDir, f))
+            .map(f => path.join(dir, f))
             .sort((a, b) => {
               try { return fs.statSync(b).mtime.getTime() - fs.statSync(a).mtime.getTime(); } catch { return 0; }
             });
           candidatePaths.push(...files);
-        } catch (e) {}
-      }
+        } catch {}
+      };
 
+      // Priority 1: External safe backups that survive git reset --hard
       candidatePaths.push(
-        path.join(process.cwd(), 'db.json.bak'),
-        path.join(process.cwd(), '..', 'db.json.bak'),
+        SAFE_EXTERNAL_BACKUP_PATH,
+        '/root/.sanaei_safe_db_backup.json',
         '/tmp/sanaei_db_backup.json',
+        '/tmp/db.json.bak',
+        path.join(APP_ROOT, 'db.json.bak'),
+        path.join(APP_ROOT, '..', 'db.json.bak'),
         '/tmp/sanaei_backup.json',
         '/tmp/sanaei-bot-db.json',
-        '/tmp/db.json.bak',
         '/tmp/db_backup.json',
         '/root/db.json.bak',
-        '/root/sanaei-bot/db.json.bak'
+        '/root/sanaei-bot/db.json.bak',
+        '/root/Bot-sana/db.json.bak',
+        '/root/sanaei-bot/db.json',
+        '/root/Bot-sana/db.json'
       );
 
+      // Priority 2: Timestamped backups folder across known locations
+      collectBackupsFromDir(path.join(APP_ROOT, 'backups'));
+      collectBackupsFromDir('/root/sanaei-bot/backups');
+      collectBackupsFromDir('/root/Bot-sana/backups');
+
+      const seenPaths = new Set<string>();
       for (const bPath of candidatePaths) {
-        if (fs.existsSync(bPath)) {
+        const resolved = path.resolve(bPath);
+        if (resolved === path.resolve(DB_PATH) || seenPaths.has(resolved)) continue;
+        seenPaths.add(resolved);
+
+        if (fs.existsSync(resolved)) {
           try {
-            const rawContent = fs.readFileSync(bPath, 'utf8');
+            const rawContent = fs.readFileSync(resolved, 'utf8');
             const candidateParsed = JSON.parse(rawContent);
             const token = candidateParsed.botToken ? String(candidateParsed.botToken).trim() : '';
-            if (token && !token.startsWith('123456789:ABC') && token.includes(':')) {
-              console.log(`[Database Recovery] Successfully restored database and bot token from backup: ${bPath}`);
+            if (!isDummyOrEmptyToken(token)) {
+              console.log(`[Database Recovery] Successfully restored database and bot token from backup: ${resolved}`);
               this.state = this.sanitizeState(candidateParsed);
-              this.save();
+              this.saveImmediate();
               break;
             }
-          } catch (err) {}
+          } catch {}
         }
       }
 
-      if ((!this.state.botToken || this.state.botToken.startsWith('123456789:ABC')) && process.env.BOT_TOKEN) {
-        this.state.botToken = process.env.BOT_TOKEN.trim();
-        this.save();
-        console.log('[Database Recovery] Restored botToken from environment variable BOT_TOKEN.');
+      if (isDummyOrEmptyToken(this.state.botToken)) {
+        const envToken = (process.env.BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+        if (!isDummyOrEmptyToken(envToken)) {
+          this.state.botToken = envToken;
+          this.saveImmediate();
+          console.log('[Database Recovery] Restored botToken from environment variable.');
+        } else if (!dbExistedOnDisk && !loadFailed) {
+          this.saveImmediate();
+        }
       }
+    } else {
+      // Loaded a real non-dummy database; immediately ensure safe external snapshot is synced
+      this.syncExternalSafeBackup(true);
     }
+  }
+
+  private lastExternalSafeBackupTime = 0;
+
+  private syncExternalSafeBackup(force: boolean = false) {
+    try {
+      if (isDummyOrEmptyToken(this.state?.botToken)) return;
+      const now = Date.now();
+      if (!force && now - this.lastExternalSafeBackupTime < 30000) return;
+      this.lastExternalSafeBackupTime = now;
+      const tmpSafe = `${SAFE_EXTERNAL_BACKUP_PATH}.tmp`;
+      const payload = JSON.stringify(this.state);
+      fs.writeFile(tmpSafe, payload, 'utf8', (err) => {
+        if (!err) {
+          fs.rename(tmpSafe, SAFE_EXTERNAL_BACKUP_PATH, () => {});
+        }
+      });
+    } catch {}
   }
 
   private lastBackupTime = 0;
@@ -593,7 +735,7 @@ class Database {
       }
       this.lastBackupTime = now;
 
-      const BACKUPS_DIR = path.join(process.cwd(), 'backups');
+      const BACKUPS_DIR = path.join(APP_ROOT, 'backups');
       if (!fs.existsSync(BACKUPS_DIR)) {
         fs.mkdirSync(BACKUPS_DIR, { recursive: true });
       }
@@ -632,7 +774,7 @@ class Database {
 
   public createManualBackup() {
     try {
-      const BACKUPS_DIR = path.join(process.cwd(), 'backups');
+      const BACKUPS_DIR = path.join(APP_ROOT, 'backups');
       if (!fs.existsSync(BACKUPS_DIR)) {
         fs.mkdirSync(BACKUPS_DIR, { recursive: true });
       }
@@ -667,6 +809,7 @@ class Database {
       const tempPath = `${DB_PATH}.tmp`;
       fs.writeFileSync(tempPath, data, 'utf8');
       fs.renameSync(tempPath, DB_PATH);
+      this.syncExternalSafeBackup(false);
     } catch (e: any) {
       console.error('Failed to save db.json immediately:', e.message);
     }
@@ -693,6 +836,7 @@ class Database {
             fs.writeFileSync(DB_PATH, data, 'utf8');
           }
         });
+        this.syncExternalSafeBackup(false);
       } catch (e: any) {
         console.error('Failed to save db.json asynchronously:', e.message);
       }

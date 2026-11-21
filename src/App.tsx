@@ -185,6 +185,7 @@ function TabBtn({ active, onClick, children, icon, collapsed }: any) {
 
 function SettingsView() {
   const [state, setState] = useState<any>(null);
+  const [loadError, setLoadError] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const [activeSection, setActiveSection] = useState<'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'general' | 'coupons' | 'backups'>('sanaei');
   const [inbounds, setInbounds] = useState<any[]>([]);
@@ -232,6 +233,138 @@ function SettingsView() {
   const [newFjId, setNewFjId] = useState('');
   const [newFjName, setNewFjName] = useState('');
   const [newFjUrl, setNewFjUrl] = useState('');
+
+  // Multi-panel & Category/Group Free Test Options builder state
+  const [editingFtOptId, setEditingFtOptId] = useState<string | null>(null);
+  const [ftOptName, setFtOptName] = useState('');
+  const [ftOptCategoryId, setFtOptCategoryId] = useState('');
+  const [ftOptPanels, setFtOptPanels] = useState<string[]>(['sanaei']);
+  const [ftOptVolGb, setFtOptVolGb] = useState('1');
+  const [ftOptDays, setFtOptDays] = useState('1');
+  const [ftOptSanaeiIds, setFtOptSanaeiIds] = useState('');
+  const [ftOptRebeccaTags, setFtOptRebeccaTags] = useState('');
+  const [ftOptPanel4Ids, setFtOptPanel4Ids] = useState('');
+
+  const parsePanelTokensClient = (panelType?: string): string[] => {
+    const raw = String(panelType || 'sanaei').trim().toLowerCase();
+    const tokens = new Set(raw.split(/[_\s+,|]+/).filter(Boolean));
+    if (tokens.has('xui')) tokens.add('sanaei');
+    const out: string[] = [];
+    if (tokens.has('sanaei') || tokens.has('both') || tokens.has('all')) out.push('sanaei');
+    if (tokens.has('rebecca') || tokens.has('both') || tokens.has('all')) out.push('rebecca');
+    if (tokens.has('mrocean') || tokens.has('all')) out.push('mrocean');
+    if (tokens.has('panel4') || tokens.has('all')) out.push('panel4');
+    return out.length > 0 ? out : ['sanaei'];
+  };
+
+  const buildPanelTypeClient = (panels: string[]): string => {
+    const order = ['sanaei', 'rebecca', 'mrocean', 'panel4'];
+    const unique = order.filter(p => panels.includes(p));
+    if (unique.length === 0) return 'sanaei';
+    if (unique.length === 4) return 'all';
+    return unique.join('_');
+  };
+
+  const formatPanelTypeFaClient = (panelType?: string): string => {
+    const labels: Record<string, string> = {
+      sanaei: '🔵 سنایی',
+      rebecca: '🟣 ربکا',
+      mrocean: '🌊 مستر اوشن',
+      panel4: '🔸 پنل ۴'
+    };
+    const panels = parsePanelTokensClient(panelType);
+    return panels.map(p => labels[p] || p).join(' + ');
+  };
+
+  const persistFreeTestOptions = async (updatedOptions: any[]) => {
+    setState((prev: any) => ({ ...prev, freeTestOptions: updatedOptions }));
+    try {
+      await fetch('/api/update-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ freeTestOptions: updatedOptions })
+      });
+    } catch (e) {
+      console.error('Failed to persist freeTestOptions:', e);
+    }
+  };
+
+  const resetFtOptForm = () => {
+    setEditingFtOptId(null);
+    setFtOptName('');
+    setFtOptCategoryId('');
+    setFtOptPanels(['sanaei']);
+    setFtOptVolGb(String(state?.freeTestVolumeGb || 1));
+    setFtOptDays(String(state?.freeTestDurationDays || 1));
+    setFtOptSanaeiIds('');
+    setFtOptRebeccaTags('');
+    setFtOptPanel4Ids('');
+  };
+
+  const handleSaveFreeTestOption = async () => {
+    const selectedCat = (state?.categories || []).find((c: any) => String(c.id) === String(ftOptCategoryId));
+    const finalName = (ftOptName.trim() || selectedCat?.name || '').trim();
+    if (!finalName) {
+      alert('لطفاً نام گروه/پلن تست (مثلاً گروه اقتصادی یا VIP) را وارد کنید یا یک دسته‌بندی انتخاب نمایید.');
+      return;
+    }
+    if (ftOptPanels.length === 0) {
+      alert('حداقل یک پنل باید برای این پلن تست انتخاب شود.');
+      return;
+    }
+    const vol = Math.max(0.05, Number(ftOptVolGb) || 1);
+    const days = Math.max(1, Number(ftOptDays) || 1);
+    const parsedSanaei = ftOptSanaeiIds.split(',').map(s => s.trim()).filter(Boolean).map(s => isNaN(Number(s)) ? s : Number(s));
+    const parsedRebecca = ftOptRebeccaTags.split(',').map(s => s.trim()).filter(Boolean);
+    const parsedP4 = ftOptPanel4Ids.split(',').map(s => s.trim()).filter(Boolean).map(s => isNaN(Number(s)) ? s : Number(s));
+
+    const newOpt = {
+      id: editingFtOptId || `ft_${Date.now()}`,
+      name: finalName,
+      categoryId: ftOptCategoryId || undefined,
+      panelType: buildPanelTypeClient(ftOptPanels),
+      volumeGb: vol,
+      durationDays: days,
+      inboundIds: parsedSanaei.length > 0 ? parsedSanaei : undefined,
+      rebeccaInboundTags: parsedRebecca.length > 0 ? parsedRebecca : undefined,
+      panel4InboundIds: parsedP4.length > 0 ? parsedP4 : undefined,
+      enabled: true
+    };
+
+    const existing = Array.isArray(state?.freeTestOptions) ? [...state.freeTestOptions] : [];
+    const updated = editingFtOptId
+      ? existing.map((o: any) => (o.id === editingFtOptId ? { ...o, ...newOpt } : o))
+      : [...existing, newOpt];
+
+    await persistFreeTestOptions(updated);
+    resetFtOptForm();
+  };
+
+  const handleEditFreeTestOption = (opt: any) => {
+    setEditingFtOptId(opt.id);
+    setFtOptName(opt.name || '');
+    setFtOptCategoryId(opt.categoryId || '');
+    setFtOptPanels(parsePanelTokensClient(opt.panelType));
+    setFtOptVolGb(String(opt.volumeGb || 1));
+    setFtOptDays(String(opt.durationDays || 1));
+    setFtOptSanaeiIds(Array.isArray(opt.inboundIds) ? opt.inboundIds.join(', ') : '');
+    setFtOptRebeccaTags(Array.isArray(opt.rebeccaInboundTags) ? opt.rebeccaInboundTags.join(', ') : '');
+    setFtOptPanel4Ids(Array.isArray(opt.panel4InboundIds) ? opt.panel4InboundIds.join(', ') : '');
+  };
+
+  const handleToggleFreeTestOption = async (optId: string) => {
+    const existing = Array.isArray(state?.freeTestOptions) ? state.freeTestOptions : [];
+    const updated = existing.map((o: any) => (o.id === optId ? { ...o, enabled: o.enabled === false } : o));
+    await persistFreeTestOptions(updated);
+  };
+
+  const handleDeleteFreeTestOption = async (optId: string) => {
+    if (!confirm('آیا از حذف این پلن تست رایگان مطمئن هستید؟')) return;
+    const existing = Array.isArray(state?.freeTestOptions) ? state.freeTestOptions : [];
+    const updated = existing.filter((o: any) => o.id !== optId);
+    if (editingFtOptId === optId) resetFtOptForm();
+    await persistFreeTestOptions(updated);
+  };
 
   const refreshAppState = async () => {
     try {
@@ -552,15 +685,29 @@ function SettingsView() {
     setState({ ...state, forceJoinChannels: channels.filter((_:any, i:number) => i !== idx) });
   };
 
-  useEffect(() => {
+  const loadInitialState = () => {
+    setLoadError('');
     fetch('/api/state')
-      .then(r => r.json())
+      .then(async r => {
+        if (!r.ok) {
+          throw new Error(`HTTP ${r.status}`);
+        }
+        return r.json();
+      })
       .then(data => {
         setState(data);
         if (data.adminIds) {
           setAdminIdsStr(data.adminIds.join(', '));
         }
+      })
+      .catch(err => {
+        console.error('Error loading /api/state:', err);
+        setLoadError(err?.message || 'خطا در برقراری ارتباط با سرور');
       });
+  };
+
+  useEffect(() => {
+    loadInitialState();
 
     fetchLocalBackups();
 
@@ -584,7 +731,23 @@ function SettingsView() {
       .catch(() => {});
   }, []);
 
-  if (!state) return <div className="text-center p-8">Loading...</div>;
+  if (!state) {
+    if (loadError) {
+      return (
+        <div className="bg-white rounded-2xl border border-red-200 p-8 text-center max-w-md mx-auto my-8 shadow-sm" dir="rtl">
+          <p className="text-red-600 font-bold mb-2">❌ خطا در بارگذاری اطلاعات پنل ({loadError})</p>
+          <p className="text-slate-500 text-sm mb-4">لطفاً اتصال سرور یا وضعیت سرویس را بررسی کرده و دوباره تلاش کنید.</p>
+          <button
+            onClick={loadInitialState}
+            className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700"
+          >
+            تلاش مجدد
+          </button>
+        </div>
+      );
+    }
+    return <div className="text-center p-8 text-slate-600">در حال بارگذاری پنل مدیریت...</div>;
+  }
 
   const saveGeneral = async () => {
     setSaving(true);
@@ -609,6 +772,10 @@ function SettingsView() {
         freeTestInboundIds: state.freeTestInboundIds || [],
         freeTestRebeccaInbounds: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds || [],
         freeTestRebeccaTags: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds || [],
+        freeTestPanel4InboundIds: state.freeTestPanel4InboundIds || [],
+        freeTestOptions: Array.isArray(state.freeTestOptions) ? state.freeTestOptions : [],
+        freeTestMaxPerUser: state.freeTestMaxPerUser !== undefined ? Number(state.freeTestMaxPerUser) : 1,
+        freeTestDefaultSellerQuota: state.freeTestDefaultSellerQuota !== undefined ? Number(state.freeTestDefaultSellerQuota) : 0,
         supportUsername: state.supportUsername,
         referralRewardToman: Number(state.referralRewardToman) || 0,
         cardNumber: state.cardNumber,
@@ -2073,40 +2240,322 @@ function SettingsView() {
                 </select>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-4">
+                {/* Multi-panel checkboxes for default free test */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">پنل ارائه دهنده تست رایگان</label>
-                  <select 
-                    value={state.freeTestPanel || 'sanaei'} 
-                    onChange={e => setState({...state, freeTestPanel: e.target.value})} 
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold bg-white" 
-                  >
-                    <option value="sanaei">🔵 فقط پنل سنایی (Sanaei)</option>
-                    <option value="rebecca">🟣 فقط پنل ربکا (Rebecca)</option>
-                    <option value="mrocean">🌊 فقط پنل مستر اوشن (MR OCEAN)</option>
-                    <option value="both">🚀 هر دو پنل به صورت همزمان (Both)</option>
-                  </select>
+                  <label className="block text-xs font-bold text-slate-700 mb-2">
+                    🌐 پنل‌های فعال همزمان برای تست رایگان پیش‌فرض (می‌توانید چند پنل را همزمان انتخاب کنید):
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {[
+                      { key: 'sanaei', label: '🔵 سنایی (Sanaei)', activeClass: 'bg-blue-50 border-blue-400 text-blue-800' },
+                      { key: 'rebecca', label: '🟣 ربکا (Rebecca)', activeClass: 'bg-purple-50 border-purple-400 text-purple-800' },
+                      { key: 'mrocean', label: '🌊 مستر اوشن', activeClass: 'bg-cyan-50 border-cyan-400 text-cyan-800' },
+                      { key: 'panel4', label: '🔸 پنل ۴ (Panel 4)', activeClass: 'bg-amber-50 border-amber-400 text-amber-800' }
+                    ].map(p => {
+                      const selectedPanels = parsePanelTokensClient(state.freeTestPanel || 'sanaei');
+                      const isChecked = selectedPanels.includes(p.key);
+                      return (
+                        <label
+                          key={p.key}
+                          className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold cursor-pointer transition select-none ${
+                            isChecked ? p.activeClass : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              let next = e.target.checked
+                                ? [...selectedPanels, p.key]
+                                : selectedPanels.filter(k => k !== p.key);
+                              if (next.length === 0) next = [p.key];
+                              setState({ ...state, freeTestPanel: buildPanelTypeClient(next) });
+                            }}
+                            className="rounded w-4 h-4 accent-indigo-600"
+                          />
+                          <span>{p.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    پنل‌های انتخابی فعلی: <span className="font-bold text-indigo-700">{formatPanelTypeFaClient(state.freeTestPanel)}</span>
+                  </p>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">حجم تست (گیگابایت)</label>
-                  <input 
-                    type="number" 
-                    value={state.freeTestVolumeGb || 1} 
-                    onChange={e => setState({...state, freeTestVolumeGb: e.target.value})} 
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold bg-white" 
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">حجم تست پیش‌فرض (گیگابایت)</label>
+                    <input 
+                      type="number" 
+                      step="0.1"
+                      value={state.freeTestVolumeGb ?? 1} 
+                      onChange={e => setState({...state, freeTestVolumeGb: e.target.value})} 
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold bg-white" 
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">مدت اعتبار پیش‌فرض (روز)</label>
+                    <input 
+                      type="number" 
+                      value={state.freeTestDurationDays ?? 1} 
+                      onChange={e => setState({...state, freeTestDurationDays: e.target.value})} 
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold bg-white" 
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">🔢 تعداد تست مجاز هر کاربر عادی</label>
+                    <input 
+                      type="number" 
+                      min={-1}
+                      value={state.freeTestMaxPerUser ?? 1} 
+                      onChange={e => setState({...state, freeTestMaxPerUser: e.target.value === '' ? 1 : Number(e.target.value)})} 
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold bg-white" 
+                    />
+                    <p className="text-[10px] text-slate-400 mt-0.5">پیش‌فرض: ۱ بار | ۰ = نامحدود | ۱- = مسدود</p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">🤝 سهمیه پیش‌فرض تست هر همکار</label>
+                    <input 
+                      type="number" 
+                      min={-1}
+                      value={state.freeTestDefaultSellerQuota ?? 0} 
+                      onChange={e => setState({...state, freeTestDefaultSellerQuota: e.target.value === '' ? 0 : Number(e.target.value)})} 
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold bg-white" 
+                    />
+                    <p className="text-[10px] text-slate-400 mt-0.5">۰ = نامحدود | ۱- = غیرفعال | عدد = سقف کل</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Simultaneous Multi-Panel & Category/Group Free Test Options Manager */}
+              <div className="bg-white p-4 rounded-xl border border-indigo-200/80 space-y-4 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-bold text-indigo-900">
+                      🗂️ تعریف گروه‌ها و پلن‌های تست رایگان همزمان (اقتصادی / VIP / چند پنل)
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      می‌توانید برای هر گروه (مثلاً گروه اقتصادی، VIP و...) همزمان یک یا چند پنل فعال تعریف کنید تا کاربر یا همکار هنگام دریافت تست، گروه دلخواه را انتخاب کند.
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    {(state.freeTestOptions || []).filter((o: any) => o && o.enabled !== false).length} گروه فعال
+                  </span>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">مدت اعتبار تست (روز)</label>
-                  <input 
-                    type="number" 
-                    value={state.freeTestDurationDays || 1} 
-                    onChange={e => setState({...state, freeTestDurationDays: e.target.value})} 
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold bg-white" 
-                  />
+                {/* Builder form */}
+                <div className="bg-slate-50/90 p-3.5 rounded-xl border border-slate-200 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">انتخاب از دسته‌بندی محصولات (اختیاری)</label>
+                      <select
+                        value={ftOptCategoryId}
+                        onChange={(e) => {
+                          const cid = e.target.value;
+                          setFtOptCategoryId(cid);
+                          const cat = (state.categories || []).find((c: any) => String(c.id) === cid);
+                          if (cat && !ftOptName.trim()) {
+                            setFtOptName(cat.name);
+                          }
+                        }}
+                        className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
+                      >
+                        <option value="">-- گروه سفارشی / بدون اتصال به دسته --</option>
+                        {(state.categories || []).map((cat: any) => (
+                          <option key={cat.id} value={cat.id}>{cat.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">عنوان گروه تست (نمایش به کاربر)</label>
+                      <input
+                        type="text"
+                        value={ftOptName}
+                        onChange={e => setFtOptName(e.target.value)}
+                        placeholder="مثلاً: گروه اقتصادی یا گروه VIP"
+                        className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">حجم تست (گیگابایت)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={ftOptVolGb}
+                        onChange={e => setFtOptVolGb(e.target.value)}
+                        className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs bg-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">مدت تست (روز)</label>
+                      <input
+                        type="number"
+                        value={ftOptDays}
+                        onChange={e => setFtOptDays(e.target.value)}
+                        className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs bg-white font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1.5">پنل‌های همزمان برای این گروه تست:</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {[
+                        { key: 'sanaei', label: '🔵 سنایی' },
+                        { key: 'rebecca', label: '🟣 ربکا' },
+                        { key: 'mrocean', label: '🌊 مستر اوشن' },
+                        { key: 'panel4', label: '🔸 پنل ۴' }
+                      ].map(p => {
+                        const checked = ftOptPanels.includes(p.key);
+                        return (
+                          <label
+                            key={p.key}
+                            className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-bold cursor-pointer transition ${
+                              checked ? 'bg-indigo-50 border-indigo-400 text-indigo-800' : 'bg-white border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={e => {
+                                setFtOptPanels(prev =>
+                                  e.target.checked
+                                    ? Array.from(new Set([...prev, p.key]))
+                                    : prev.filter(k => k !== p.key)
+                                );
+                              }}
+                              className="w-4 h-4 accent-indigo-600"
+                            />
+                            <span>{p.label}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-1">اینباندهای سنایی (اختیاری، با کاما)</label>
+                      <input
+                        type="text"
+                        value={ftOptSanaeiIds}
+                        onChange={e => setFtOptSanaeiIds(e.target.value)}
+                        dir="ltr"
+                        placeholder="مثلاً: 1, 2"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-1">تگ‌های ربکا (اختیاری، با کاما)</label>
+                      <input
+                        type="text"
+                        value={ftOptRebeccaTags}
+                        onChange={e => setFtOptRebeccaTags(e.target.value)}
+                        dir="ltr"
+                        placeholder="مثلاً: vless-tcp"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-1">سرویس/اینباند پنل ۴ (اختیاری، با کاما)</label>
+                      <input
+                        type="text"
+                        value={ftOptPanel4Ids}
+                        onChange={e => setFtOptPanel4Ids(e.target.value)}
+                        dir="ltr"
+                        placeholder="مثلاً: 4"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleSaveFreeTestOption}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition shadow-xs"
+                    >
+                      {editingFtOptId ? '💾 ذخیره ویرایش گروه تست' : '➕ افزودن گروه تست همزمان'}
+                    </button>
+                    {editingFtOptId && (
+                      <button
+                        type="button"
+                        onClick={resetFtOptForm}
+                        className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-bold transition"
+                      >
+                        انصراف از ویرایش
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {/* Existing options list */}
+                {Array.isArray(state.freeTestOptions) && state.freeTestOptions.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {state.freeTestOptions.map((opt: any) => {
+                      const linkedCat = (state.categories || []).find((c: any) => String(c.id) === String(opt.categoryId));
+                      const isActive = opt.enabled !== false;
+                      return (
+                        <div
+                          key={opt.id}
+                          className={`p-3 rounded-xl border flex flex-col justify-between gap-2 transition ${
+                            isActive ? 'bg-indigo-50/40 border-indigo-200' : 'bg-slate-50 border-slate-200 opacity-65'
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-slate-900 text-xs sm:text-sm">🎁 {opt.name}</span>
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+                                {isActive ? 'فعال' : 'غیرفعال'}
+                              </span>
+                            </div>
+                            {linkedCat && (
+                              <p className="text-[11px] text-indigo-700 font-semibold">🗂️ متصل به دسته: {linkedCat.name}</p>
+                            )}
+                            <p className="text-[11px] text-slate-600">
+                              🌐 پنل‌ها: <b>{formatPanelTypeFaClient(opt.panelType)}</b>
+                            </p>
+                            <p className="text-[11px] text-slate-500 font-mono">
+                              📊 {opt.volumeGb} GB | ⏳ {opt.durationDays} روز
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/70">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleFreeTestOption(opt.id)}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-slate-300 hover:bg-slate-100 text-slate-700"
+                            >
+                              {isActive ? '⏸ غیرفعال' : '▶️ فعال‌سازی'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEditFreeTestOption(opt)}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700"
+                            >
+                              ✏️ ویرایش
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteFreeTestOption(opt.id)}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700"
+                            >
+                              🗑 حذف
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400 text-center py-2">
+                    هنوز گروه تست جداگانه‌ای تعریف نشده است؛ در این حالت از تنظیمات تست پیش‌فرض بالا استفاده می‌شود.
+                  </p>
+                )}
               </div>
 
               {/* Free test specific inbounds */}
@@ -2251,6 +2700,29 @@ function SettingsView() {
                     placeholder="ورودی دستی (مثلاً: vless-tcp, shadowsocks-tcp)"
                   />
                   <p className="text-[11px] text-slate-400 mt-0.5">تگ‌های تعیین‌شده برای تست رایگان ربکا (در صورت خالی بودن همه اینباندها استفاده می‌شوند).</p>
+                </div>
+
+                {/* Panel 4 Inbounds Input */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                    🔸 شناسه سرویس/اینباند اختصاصی تست رایگان پنل ۴ (اختیاری):
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      Array.isArray(state.freeTestPanel4InboundIds) && state.freeTestPanel4InboundIds.length > 0
+                        ? state.freeTestPanel4InboundIds.join(', ')
+                        : ''
+                    }
+                    onChange={e => {
+                      const ids = e.target.value.split(',').map(s => s.trim()).filter(Boolean).map(s => isNaN(Number(s)) ? s : Number(s));
+                      setState({ ...state, freeTestPanel4InboundIds: ids });
+                    }}
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-mono bg-white"
+                    dir="ltr"
+                    placeholder="ورودی دستی (مثلاً: 4 یا 4, 7)"
+                  />
+                  <p className="text-[11px] text-slate-400 mt-0.5">در صورت خالی بودن، از سرویس/اینباند پیش‌فرض پنل ۴ استفاده می‌شود.</p>
                 </div>
               </div>
             </div>
@@ -3733,17 +4205,53 @@ function UsersView() {
     const res = await fetch(`/api/users/${chatId}/reset-test`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ testUsed: !currentStatus })
+      body: JSON.stringify({ testUsed: !currentStatus, testCount: currentStatus ? 0 : 1 })
     });
     const data = await res.json();
     if(data.success) {
-      setUsers(users.map(u => u.chatId === chatId ? {...u, testUsed: !currentStatus} : u));
+      setUsers(users.map(u => u.chatId === chatId ? {...u, testUsed: data.testUsed, testCount: data.testCount} : u));
+    }
+  };
+
+  const editUserTestQuota = async (u: any) => {
+    const currentLimit = u.freeTestLimit !== undefined && u.freeTestLimit !== null ? String(u.freeTestLimit) : '';
+    const input = prompt(
+      `سقف تعداد تست رایگان برای کاربر ${u.username ? '@' + u.username : u.chatId} را وارد کنید:\n` +
+      `• عدد مثبت (مثلاً 2 یا 5) = تعداد دفعات مجاز\n` +
+      `• عدد 0 = نامحدود\n` +
+      `• عدد -1 = مسدود کردن تست\n` +
+      `• خالی گذاشتن = استفاده از پیش‌فرض تنظیمات کل\n\n` +
+      `(تعداد تست استفاده‌شده فعلی: ${u.testCount ?? (u.testUsed ? 1 : 0)})`,
+      currentLimit
+    );
+    if (input === null) return;
+    const trimmed = input.trim();
+    const payload: any = { freeTestLimit: trimmed === '' ? null : Number(trimmed) };
+    if (trimmed !== '' && isNaN(payload.freeTestLimit)) {
+      alert('مقدار وارد شده معتبر نیست.');
+      return;
+    }
+    const shouldReset = (u.testCount || u.testUsed)
+      ? confirm('آیا شمارنده تست‌های استفاده‌شده این کاربر نیز به صفر بازنشانی شود؟')
+      : false;
+    if (shouldReset) {
+      payload.testUsed = false;
+      payload.testCount = 0;
+    }
+    const res = await fetch(`/api/users/${u.chatId}/reset-test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (data.success && data.user) {
+      setUsers(users.map(item => item.chatId === u.chatId ? data.user : item));
     }
   };
 
   return (
     <div className="max-w-5xl mx-auto" dir="rtl">
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
         <table className="w-full text-right">
           <thead className="bg-slate-50 border-b">
             <tr>
@@ -3755,16 +4263,22 @@ function UsersView() {
             </tr>
           </thead>
           <tbody>
-            {users.map(u => (
+            {users.map(u => {
+              const usedTests = typeof u.testCount === 'number' ? u.testCount : (u.testUsed ? 1 : 0);
+              const customLimit = u.freeTestLimit !== undefined && u.freeTestLimit !== null ? Number(u.freeTestLimit) : null;
+              const limitLabel = customLimit === null ? 'پیش‌فرض' : customLimit === 0 ? 'نامحدود' : customLimit < 0 ? 'مسدود' : `${customLimit}`;
+              return (
               <tr key={u.chatId} className="border-b last:border-0 hover:bg-slate-50 transition">
                 <td className="px-6 py-4">
                   <div className="font-medium text-slate-900" dir="ltr">{u.username ? `@${u.username}` : 'No Username'}</div>
                   <div className="text-sm text-slate-500 font-mono" dir="ltr">{u.chatId}</div>
-                  <div className="mt-1">
-                    {u.testUsed ? (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-amber-50 text-amber-700 border border-amber-200 font-semibold">🚫 تست استفاده شده</span>
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                    {customLimit !== null && customLimit < 0 ? (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-rose-50 text-rose-700 border border-rose-200 font-semibold">⛔ تست مسدود</span>
+                    ) : u.testUsed && (customLimit === null || (customLimit > 0 && usedTests >= customLimit)) ? (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-amber-50 text-amber-700 border border-amber-200 font-semibold">🚫 تست: {usedTests} / {limitLabel}</span>
                     ) : (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-teal-50 text-teal-700 border border-teal-200 font-semibold">✅ تست مجاز</span>
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-teal-50 text-teal-700 border border-teal-200 font-semibold">🎁 تست: {usedTests} / {limitLabel}</span>
                     )}
                   </div>
                 </td>
@@ -3788,9 +4302,12 @@ function UsersView() {
                   )}
                 </td>
                 <td className="px-6 py-4 text-sm text-slate-500">{new Date(u.registeredAt).toLocaleDateString('fa-IR')}</td>
-                <td className="px-6 py-4 text-left flex items-center justify-end gap-2">
-                  <button onClick={() => toggleTest(u.chatId, !!u.testUsed)} className={`px-2.5 py-1.5 rounded-md font-medium text-xs transition ${u.testUsed ? 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200' : 'bg-slate-50 text-slate-400 hover:bg-slate-150 border border-slate-200'}`}>
-                    {u.testUsed ? '🔄 فعال‌سازی تست مجدد' : 'علامت تست‌شده'}
+                <td className="px-6 py-4 text-left flex flex-wrap items-center justify-end gap-2">
+                  <button onClick={() => editUserTestQuota(u)} className="px-2.5 py-1.5 rounded-md font-medium text-xs transition bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200">
+                    🔢 سهمیه تست
+                  </button>
+                  <button onClick={() => toggleTest(u.chatId, !!u.testUsed)} className={`px-2.5 py-1.5 rounded-md font-medium text-xs transition ${u.testUsed ? 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200' : 'bg-slate-50 text-slate-500 hover:bg-slate-100 border border-slate-200'}`}>
+                    {u.testUsed ? '🔄 ریست تست' : 'علامت تست‌شده'}
                   </button>
                   <button onClick={() => toggleSeller(u.chatId, !!u.isSeller)} className="px-3 py-1.5 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-md font-medium text-xs transition">
                     تغییر نقش
@@ -3806,7 +4323,8 @@ function UsersView() {
                   )}
                 </td>
               </tr>
-            ))}
+              );
+            })}
             {users.length === 0 && (
               <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-500">هنوز کاربری ثبت نشده است.</td></tr>
             )}
@@ -4215,6 +4733,51 @@ function SellersView() {
         setUsers(users.map((u) => (u.chatId === chatId ? data.user : u)));
       }
       alert('تغییرات با موفقیت ذخیره گردید.');
+    }
+  };
+
+  const editSellerFreeTestQuota = async (u: any) => {
+    const usedCount = typeof u.testCount === 'number' ? u.testCount : (u.testUsed ? 1 : 0);
+    const currentVal = u.freeTestLimit !== undefined && u.freeTestLimit !== null ? String(u.freeTestLimit) : '';
+    const input = prompt(
+      `🎁 تنظیم سهمیه تست رایگان همکار (${u.username ? '@' + u.username : u.chatId}):\n` +
+      `این سقف برای دریافت تست در پورتال وب همکار، ربات اختصاصی همکار و ربات اصلی اعمال می‌شود.\n\n` +
+      `• عدد مثبت (مثلاً 10 یا 25) = حداکثر تعداد اکانت تست مجاز\n` +
+      `• عدد 0 = نامحدود\n` +
+      `• عدد -1 = غیرفعال کردن تست رایگان برای این همکار\n` +
+      `• خالی گذاشتن = استفاده از پیش‌فرض تنظیمات کل\n\n` +
+      `تست استفاده‌شده تاکنون: ${usedCount} عدد`,
+      currentVal
+    );
+    if (input === null) return;
+    const trimmed = input.trim();
+    const parsed = trimmed === '' ? null : Math.floor(Number(trimmed));
+    if (trimmed !== '' && (parsed === null || isNaN(parsed))) {
+      alert('لطفاً یک عدد صحیح وارد کنید.');
+      return;
+    }
+    const resetTestCount = usedCount > 0
+      ? confirm('آیا شمارنده تست‌های استفاده‌شده این همکار نیز به صفر بازنشانی شود؟')
+      : false;
+
+    const res = await fetch(`/api/users/${u.chatId}/seller-limits`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        freeTestLimit: parsed,
+        resetTestCount
+      })
+    });
+    const data = await res.json();
+    if (data.success) {
+      if (data.users) {
+        setUsers(data.users);
+      } else if (data.user) {
+        setUsers(users.map(item => item.chatId === u.chatId ? data.user : item));
+      }
+      alert('✅ سهمیه تست رایگان همکار با موفقیت به‌روزرسانی شد.');
+    } else {
+      alert('خطا: ' + (data.message || 'عملیات ناموفق بود'));
     }
   };
 
@@ -4858,6 +5421,20 @@ function SellersView() {
                     <div className="text-xs text-blue-600 font-semibold mt-0.5 bg-blue-50 px-1 py-0.5 rounded block">
                       تخفیف فروشنده: <span className="font-mono">{u.sellerDiscount || 0}%</span>
                     </div>
+                    <div className="text-xs text-amber-700 font-semibold mt-0.5 bg-amber-50 px-1.5 py-0.5 rounded block border border-amber-200/70">
+                      🎁 سهمیه تست: <span className="font-mono">
+                        {typeof u.testCount === 'number' ? u.testCount : (u.testUsed ? 1 : 0)}
+                      </span> از{' '}
+                      <span className="font-bold">
+                        {u.freeTestLimit === undefined || u.freeTestLimit === null
+                          ? 'پیش‌فرض'
+                          : Number(u.freeTestLimit) === 0
+                            ? 'نامحدود'
+                            : Number(u.freeTestLimit) < 0
+                              ? 'مسدود'
+                              : `${u.freeTestLimit} عدد`}
+                      </span>
+                    </div>
                   </td>
                   <td className="px-6 py-4">
                     <div className="font-mono text-slate-800 font-bold text-sm">
@@ -4870,7 +5447,14 @@ function SellersView() {
                       {(u.totalSales || 0).toLocaleString()} تومان
                     </div>
                   </td>
-                  <td className="px-6 py-4 text-left flex items-center justify-end gap-2 h-20">
+                  <td className="px-6 py-4 text-left flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      onClick={() => editSellerFreeTestQuota(u)}
+                      className="px-2.5 py-1.5 bg-amber-50 text-amber-800 hover:bg-amber-100 rounded-md font-medium text-xs transition border border-amber-300"
+                      title="تعیین تعداد اکانت تست مجاز برای این همکار (در پورتال و ربات)"
+                    >
+                      🎁 سهمیه تست
+                    </button>
                     <button
                       onClick={() => toggleUnlimitedLimit(u.chatId, !!isUnlimited)}
                       className={`px-2.5 py-1.5 rounded-md font-medium text-xs transition border ${

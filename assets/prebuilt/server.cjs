@@ -37,7 +37,7 @@ var require_main = __commonJS({
   "node_modules/dotenv/lib/main.js"(exports2, module2) {
     var fs5 = require("fs");
     var path5 = require("path");
-    var os = require("os");
+    var os2 = require("os");
     var crypto7 = require("crypto");
     var TIPS = [
       "\u25C8 encrypted .env [www.dotenvx.com]",
@@ -183,7 +183,7 @@ var require_main = __commonJS({
       return null;
     }
     function _resolveHome(envPath) {
-      return envPath[0] === "~" ? path5.join(os.homedir(), envPath.slice(1)) : envPath;
+      return envPath[0] === "~" ? path5.join(os2.homedir(), envPath.slice(1)) : envPath;
     }
     function _configVault(options) {
       const debug = parseBoolean(process.env.DOTENV_CONFIG_DEBUG || options && options.debug);
@@ -27855,6 +27855,28 @@ var require_lib4 = __commonJS({
 });
 
 // server/db.ts
+function resolveAppRoot() {
+  const cwd = process.cwd();
+  if (import_fs.default.existsSync(import_path.default.join(cwd, "package.json")) || import_fs.default.existsSync(import_path.default.join(cwd, "db.json"))) {
+    return cwd;
+  }
+  if (typeof __dirname !== "undefined") {
+    const parentDir = import_path.default.resolve(__dirname, "..");
+    if (import_fs.default.existsSync(import_path.default.join(parentDir, "package.json")) || import_fs.default.existsSync(import_path.default.join(parentDir, "db.json"))) {
+      return parentDir;
+    }
+  }
+  return cwd;
+}
+function isDummyOrEmptyToken(token) {
+  if (!token || typeof token !== "string") return true;
+  const trimmed = token.trim();
+  if (!trimmed || !trimmed.includes(":")) return true;
+  if (trimmed === "123456789:ABCdefGHIjklMNOpqrSTUvwxYZ123456789" || trimmed.startsWith("123456789:ABC") || trimmed.startsWith("123456:") || trimmed.startsWith("000000000:")) {
+    return true;
+  }
+  return false;
+}
 function recordUserTransaction(user, tx) {
   user.transactions = user.transactions || [];
   const newTx = {
@@ -27892,12 +27914,15 @@ function ensureSellerApiKey(user, saveIfChanged = true) {
   }
   return user.apiKey;
 }
-var import_fs, import_path, DB_PATH, defaultState, Database, db;
+var import_fs, import_os, import_path, APP_ROOT, DB_PATH, SAFE_EXTERNAL_BACKUP_PATH, defaultState, Database, db;
 var init_db = __esm({
   "server/db.ts"() {
     import_fs = __toESM(require("fs"), 1);
+    import_os = __toESM(require("os"), 1);
     import_path = __toESM(require("path"), 1);
-    DB_PATH = import_path.default.join(process.cwd(), "db.json");
+    APP_ROOT = resolveAppRoot();
+    DB_PATH = import_path.default.join(APP_ROOT, "db.json");
+    SAFE_EXTERNAL_BACKUP_PATH = import_path.default.join(import_os.default.homedir(), ".sanaei_safe_db_backup.json");
     defaultState = {
       botToken: "",
       panel: {},
@@ -27927,6 +27952,9 @@ var init_db = __esm({
       freeTestDurationDays: 3,
       freeTestEnabled: true,
       freeTestPanel: "sanaei",
+      freeTestOptions: [],
+      freeTestMaxPerUser: 1,
+      freeTestDefaultSellerQuota: 0,
       adminIds: [],
       referralRewardToman: 0,
       cardNumber: "\u06F6\u06F0\u06F3\u06F7\u06F9\u06F9\u06F7\u06F9\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8",
@@ -27942,6 +27970,7 @@ var init_db = __esm({
     Database = class {
       constructor() {
         this.userMap = /* @__PURE__ */ new Map();
+        this.lastExternalSafeBackupTime = 0;
         this.lastBackupTime = 0;
         this.saveTimer = null;
         this.pendingSave = false;
@@ -27973,6 +28002,8 @@ var init_db = __esm({
             balance: typeof u.balance === "number" && !isNaN(u.balance) ? u.balance : Number(u.balance || 0),
             debt: typeof u.debt === "number" && !isNaN(u.debt) ? u.debt : Number(u.debt || 0),
             testUsed: Boolean(u.testUsed),
+            testCount: typeof u.testCount === "number" && !isNaN(u.testCount) && u.testCount >= 0 ? Math.floor(u.testCount) : u.testUsed ? 1 : 0,
+            freeTestLimit: u.freeTestLimit !== void 0 && u.freeTestLimit !== null && u.freeTestLimit !== "" && !isNaN(Number(u.freeTestLimit)) ? Math.floor(Number(u.freeTestLimit)) : void 0,
             registeredAt: u.registeredAt || u.joinedAt || (/* @__PURE__ */ new Date()).toISOString(),
             purchases: Array.isArray(u.purchases) ? u.purchases.map((p) => ({
               ...p,
@@ -28037,6 +28068,32 @@ var init_db = __esm({
         if (!Array.isArray(sanitized.coupons)) {
           sanitized.coupons = [];
         }
+        if (!Array.isArray(sanitized.freeTestOptions)) {
+          sanitized.freeTestOptions = [];
+        } else {
+          sanitized.freeTestOptions = sanitized.freeTestOptions.filter((opt) => opt && (opt.id || opt.name)).map((opt, idx) => ({
+            id: opt.id ? String(opt.id) : `ft_${Date.now()}_${idx}`,
+            name: String(opt.name || "\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646").trim(),
+            categoryId: opt.categoryId ? String(opt.categoryId) : void 0,
+            panelType: opt.panelType ? String(opt.panelType).trim() : "sanaei",
+            volumeGb: Math.max(0.05, Number(opt.volumeGb || sanitized.freeTestVolumeGb || 1)),
+            durationDays: Math.max(1, Number(opt.durationDays || sanitized.freeTestDurationDays || 1)),
+            inboundIds: Array.isArray(opt.inboundIds) ? opt.inboundIds : void 0,
+            rebeccaInboundTags: Array.isArray(opt.rebeccaInboundTags) ? opt.rebeccaInboundTags : void 0,
+            panel4InboundIds: Array.isArray(opt.panel4InboundIds) ? opt.panel4InboundIds : void 0,
+            enabled: opt.enabled !== false
+          }));
+        }
+        if (sanitized.freeTestMaxPerUser === void 0 || isNaN(Number(sanitized.freeTestMaxPerUser))) {
+          sanitized.freeTestMaxPerUser = 1;
+        } else {
+          sanitized.freeTestMaxPerUser = Math.max(-1, Math.floor(Number(sanitized.freeTestMaxPerUser)));
+        }
+        if (sanitized.freeTestDefaultSellerQuota === void 0 || isNaN(Number(sanitized.freeTestDefaultSellerQuota))) {
+          sanitized.freeTestDefaultSellerQuota = 0;
+        } else {
+          sanitized.freeTestDefaultSellerQuota = Math.max(-1, Math.floor(Number(sanitized.freeTestDefaultSellerQuota)));
+        }
         if (!Array.isArray(sanitized.pendingPayments)) {
           sanitized.pendingPayments = [];
         } else {
@@ -28060,25 +28117,32 @@ var init_db = __esm({
         return sanitized;
       }
       load() {
+        let dbExistedOnDisk = false;
+        let loadFailed = false;
         try {
           if (import_fs.default.existsSync(DB_PATH)) {
+            dbExistedOnDisk = true;
             const data = import_fs.default.readFileSync(DB_PATH, "utf-8");
             const parsed = JSON.parse(data);
             this.state = this.sanitizeState(parsed);
-          } else {
-            this.save();
           }
         } catch (e) {
+          loadFailed = true;
           console.error("Failed to load db.json", e);
+          try {
+            if (import_fs.default.existsSync(DB_PATH)) {
+              import_fs.default.copyFileSync(DB_PATH, `${DB_PATH}.corrupt.${Date.now()}.bak`);
+            }
+          } catch {
+          }
           this.state = { ...defaultState };
         }
-        const isDummyOrEmpty = !this.state.botToken || this.state.botToken === "123456789:ABCdefGHIjklMNOpqrSTUvwxYZ123456789" || this.state.botToken.startsWith("123456789:ABC");
-        if (isDummyOrEmpty) {
+        if (isDummyOrEmptyToken(this.state.botToken)) {
           const candidatePaths = [];
-          const backupsDir = import_path.default.join(process.cwd(), "backups");
-          if (import_fs.default.existsSync(backupsDir)) {
+          const collectBackupsFromDir = (dir) => {
+            if (!import_fs.default.existsSync(dir)) return;
             try {
-              const files = import_fs.default.readdirSync(backupsDir).filter((f) => f.startsWith("backup_") && f.endsWith(".json")).map((f) => import_path.default.join(backupsDir, f)).sort((a, b) => {
+              const files = import_fs.default.readdirSync(dir).filter((f) => f.startsWith("backup_") && f.endsWith(".json")).map((f) => import_path.default.join(dir, f)).sort((a, b) => {
                 try {
                   return import_fs.default.statSync(b).mtime.getTime() - import_fs.default.statSync(a).mtime.getTime();
                 } catch {
@@ -28086,41 +28150,77 @@ var init_db = __esm({
                 }
               });
               candidatePaths.push(...files);
-            } catch (e) {
+            } catch {
             }
-          }
+          };
           candidatePaths.push(
-            import_path.default.join(process.cwd(), "db.json.bak"),
-            import_path.default.join(process.cwd(), "..", "db.json.bak"),
+            SAFE_EXTERNAL_BACKUP_PATH,
+            "/root/.sanaei_safe_db_backup.json",
             "/tmp/sanaei_db_backup.json",
+            "/tmp/db.json.bak",
+            import_path.default.join(APP_ROOT, "db.json.bak"),
+            import_path.default.join(APP_ROOT, "..", "db.json.bak"),
             "/tmp/sanaei_backup.json",
             "/tmp/sanaei-bot-db.json",
-            "/tmp/db.json.bak",
             "/tmp/db_backup.json",
             "/root/db.json.bak",
-            "/root/sanaei-bot/db.json.bak"
+            "/root/sanaei-bot/db.json.bak",
+            "/root/Bot-sana/db.json.bak",
+            "/root/sanaei-bot/db.json",
+            "/root/Bot-sana/db.json"
           );
+          collectBackupsFromDir(import_path.default.join(APP_ROOT, "backups"));
+          collectBackupsFromDir("/root/sanaei-bot/backups");
+          collectBackupsFromDir("/root/Bot-sana/backups");
+          const seenPaths = /* @__PURE__ */ new Set();
           for (const bPath of candidatePaths) {
-            if (import_fs.default.existsSync(bPath)) {
+            const resolved = import_path.default.resolve(bPath);
+            if (resolved === import_path.default.resolve(DB_PATH) || seenPaths.has(resolved)) continue;
+            seenPaths.add(resolved);
+            if (import_fs.default.existsSync(resolved)) {
               try {
-                const rawContent = import_fs.default.readFileSync(bPath, "utf8");
+                const rawContent = import_fs.default.readFileSync(resolved, "utf8");
                 const candidateParsed = JSON.parse(rawContent);
                 const token = candidateParsed.botToken ? String(candidateParsed.botToken).trim() : "";
-                if (token && !token.startsWith("123456789:ABC") && token.includes(":")) {
-                  console.log(`[Database Recovery] Successfully restored database and bot token from backup: ${bPath}`);
+                if (!isDummyOrEmptyToken(token)) {
+                  console.log(`[Database Recovery] Successfully restored database and bot token from backup: ${resolved}`);
                   this.state = this.sanitizeState(candidateParsed);
-                  this.save();
+                  this.saveImmediate();
                   break;
                 }
-              } catch (err) {
+              } catch {
               }
             }
           }
-          if ((!this.state.botToken || this.state.botToken.startsWith("123456789:ABC")) && process.env.BOT_TOKEN) {
-            this.state.botToken = process.env.BOT_TOKEN.trim();
-            this.save();
-            console.log("[Database Recovery] Restored botToken from environment variable BOT_TOKEN.");
+          if (isDummyOrEmptyToken(this.state.botToken)) {
+            const envToken = (process.env.BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || "").trim();
+            if (!isDummyOrEmptyToken(envToken)) {
+              this.state.botToken = envToken;
+              this.saveImmediate();
+              console.log("[Database Recovery] Restored botToken from environment variable.");
+            } else if (!dbExistedOnDisk && !loadFailed) {
+              this.saveImmediate();
+            }
           }
+        } else {
+          this.syncExternalSafeBackup(true);
+        }
+      }
+      syncExternalSafeBackup(force = false) {
+        try {
+          if (isDummyOrEmptyToken(this.state?.botToken)) return;
+          const now = Date.now();
+          if (!force && now - this.lastExternalSafeBackupTime < 3e4) return;
+          this.lastExternalSafeBackupTime = now;
+          const tmpSafe = `${SAFE_EXTERNAL_BACKUP_PATH}.tmp`;
+          const payload = JSON.stringify(this.state);
+          import_fs.default.writeFile(tmpSafe, payload, "utf8", (err) => {
+            if (!err) {
+              import_fs.default.rename(tmpSafe, SAFE_EXTERNAL_BACKUP_PATH, () => {
+              });
+            }
+          });
+        } catch {
         }
       }
       triggerAutoBackup() {
@@ -28130,7 +28230,7 @@ var init_db = __esm({
             return;
           }
           this.lastBackupTime = now;
-          const BACKUPS_DIR = import_path.default.join(process.cwd(), "backups");
+          const BACKUPS_DIR = import_path.default.join(APP_ROOT, "backups");
           if (!import_fs.default.existsSync(BACKUPS_DIR)) {
             import_fs.default.mkdirSync(BACKUPS_DIR, { recursive: true });
           }
@@ -28158,7 +28258,7 @@ var init_db = __esm({
       }
       createManualBackup() {
         try {
-          const BACKUPS_DIR = import_path.default.join(process.cwd(), "backups");
+          const BACKUPS_DIR = import_path.default.join(APP_ROOT, "backups");
           if (!import_fs.default.existsSync(BACKUPS_DIR)) {
             import_fs.default.mkdirSync(BACKUPS_DIR, { recursive: true });
           }
@@ -28184,6 +28284,7 @@ var init_db = __esm({
           const tempPath = `${DB_PATH}.tmp`;
           import_fs.default.writeFileSync(tempPath, data, "utf8");
           import_fs.default.renameSync(tempPath, DB_PATH);
+          this.syncExternalSafeBackup(false);
         } catch (e) {
           console.error("Failed to save db.json immediately:", e.message);
         }
@@ -28208,6 +28309,7 @@ var init_db = __esm({
                 import_fs.default.writeFileSync(DB_PATH, data, "utf8");
               }
             });
+            this.syncExternalSafeBackup(false);
           } catch (e) {
             console.error("Failed to save db.json asynchronously:", e.message);
           }
@@ -80332,13 +80434,18 @@ var init_xui = __esm({
         const msg = String(err?.message || "");
         return ["ECONNREFUSED", "ETIMEDOUT", "ECONNABORTED", "ENOTFOUND", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN"].includes(code) || msg.includes("timeout") || msg.includes("ECONNREFUSED") || msg.includes("ETIMEDOUT");
       }
+      isPlaceholderPanelUrl(url2) {
+        if (!url2 || typeof url2 !== "string") return true;
+        const trimmed = url2.trim().toLowerCase();
+        return !trimmed || trimmed.includes("test-xui.com") || trimmed.includes("example.com");
+      }
       async getAuthOptions(panelOverride) {
         const state = db.getState();
         const panel = panelOverride || state.panel;
         const hasApiKey = panel.apiKey && panel.apiKey.trim() !== "";
         const hasUserPass = panel.username && panel.username.trim() !== "" && (panel.password && panel.password.trim() !== "");
-        if (!panel.url || !hasApiKey && !hasUserPass) {
-          throw new Error("\u0645\u0634\u062E\u0635\u0627\u062A \u067E\u0646\u0644 \u06A9\u0627\u0645\u0644 \u0646\u06CC\u0633\u062A. \u0644\u0637\u0641\u0627 \u0622\u0628\u0631\u0633 \u06A9\u0627\u0645\u0644 \u067E\u0646\u0644 \u0631\u0627 \u0628\u0647 \u0647\u0645\u0631\u0627\u0647 \xAB\u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u0648 \u0631\u0645\u0632 \u0648\u0631\u0648\u062F\xBB \u0648 \u06CC\u0627 \xAB\u06A9\u0644\u06CC\u062F API Key\xBB \u0648\u0627\u0631\u062F \u0646\u0645\u0627\u06CC\u06CC\u062F.");
+        if (!panel.url || this.isPlaceholderPanelUrl(panel.url) || !hasApiKey && !hasUserPass) {
+          throw new Error("\u0645\u0634\u062E\u0635\u0627\u062A \u067E\u0646\u0644 \u06A9\u0627\u0645\u0644 \u0646\u06CC\u0633\u062A. \u0644\u0637\u0641\u0627 \u0622\u062F\u0631\u0633 \u06A9\u0627\u0645\u0644 \u067E\u0646\u0644 \u0631\u0627 \u0628\u0647 \u0647\u0645\u0631\u0627\u0647 \xAB\u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u0648 \u0631\u0645\u0632 \u0648\u0631\u0648\u062F\xBB \u0648 \u06CC\u0627 \xAB\u06A9\u0644\u06CC\u062F API Key\xBB \u0648\u0627\u0631\u062F \u0646\u0645\u0627\u06CC\u06CC\u062F.");
         }
         if (panel.url !== this.lastPanelUrl || panel.username !== this.lastPanelUser || panel.password !== this.lastPanelPass || panel.apiKey !== this.lastPanelApiKey) {
           console.log("[X-UI] Panel connection configurations changed. Cleared cookie session cache.");
@@ -80569,7 +80676,7 @@ var init_xui = __esm({
             const panel = (state.panel?.panelType !== "rebecca" ? state.panel : {}) || {};
             const hasApiKey = panel.apiKey && panel.apiKey.trim() !== "";
             const hasUserPass = panel.username && panel.username.trim() !== "" && (panel.password && panel.password.trim() !== "");
-            if (!panel.url || !hasApiKey && !hasUserPass) {
+            if (!panel.url || this.isPlaceholderPanelUrl(panel.url) || !hasApiKey && !hasUserPass) {
               return [];
             }
             const opts = await this.getAuthOptions();
@@ -81620,7 +81727,7 @@ var init_xui = __esm({
       async getOnlineClients() {
         try {
           const state = db.getState();
-          if (!state.panel?.url) {
+          if (!state.panel?.url || this.isPlaceholderPanelUrl(state.panel.url)) {
             return { onlineCount: 0, totalClients: 0, clients: [] };
           }
           const opts = await this.getAuthOptions();
@@ -83349,17 +83456,28 @@ var init_panel4 = __esm({
 });
 
 // server/multiPanel.ts
+function getPanelTokens(panelType) {
+  const raw = String(panelType || "").trim().toLowerCase();
+  if (!raw) return /* @__PURE__ */ new Set();
+  const tokens = new Set(raw.split(/[_\s+,|]+/).filter(Boolean));
+  if (tokens.has("xui")) tokens.add("sanaei");
+  return tokens;
+}
 function isSanaeiPanel(panelType) {
-  return ["sanaei", "both", "sanaei_rebecca", "sanaei_mrocean", "sanaei_panel4", "all"].includes(panelType || "");
+  const tokens = getPanelTokens(panelType);
+  return tokens.has("sanaei") || tokens.has("both") || tokens.has("all");
 }
 function isRebeccaPanel(panelType) {
-  return ["rebecca", "both", "sanaei_rebecca", "rebecca_mrocean", "rebecca_panel4", "all"].includes(panelType || "");
+  const tokens = getPanelTokens(panelType);
+  return tokens.has("rebecca") || tokens.has("both") || tokens.has("all");
 }
 function isMrOceanPanel(panelType) {
-  return ["mrocean", "sanaei_mrocean", "rebecca_mrocean", "mrocean_panel4", "all"].includes(panelType || "");
+  const tokens = getPanelTokens(panelType);
+  return tokens.has("mrocean") || tokens.has("all");
 }
 function isPanel4(panelType) {
-  return ["panel4", "sanaei_panel4", "rebecca_panel4", "mrocean_panel4", "all"].includes(panelType || "");
+  const tokens = getPanelTokens(panelType);
+  return tokens.has("panel4") || tokens.has("all");
 }
 var MultiPanelService, multiPanel;
 var init_multiPanel = __esm({
@@ -85251,6 +85369,188 @@ var init_pdfGenerator = __esm({
   }
 });
 
+// server/freeTestHelper.ts
+function panelTypeToPanels(panelType) {
+  const panels = [];
+  if (isSanaeiPanel(panelType)) panels.push("sanaei");
+  if (isRebeccaPanel(panelType)) panels.push("rebecca");
+  if (isMrOceanPanel(panelType)) panels.push("mrocean");
+  if (isPanel4(panelType)) panels.push("panel4");
+  return panels.length > 0 ? panels : ["sanaei"];
+}
+function formatPanelsLabel(panelType) {
+  const panels = panelTypeToPanels(panelType);
+  if (panels.length === 4) return "\u0647\u0631 \u06F4 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646";
+  return panels.map((p) => PANEL_LABELS[p]).join(" + ");
+}
+function getEffectiveFreeTestOptions(state, allowedOptionIds) {
+  const categoriesMap = /* @__PURE__ */ new Map();
+  for (const cat of state.categories || []) {
+    if (cat?.id) categoriesMap.set(String(cat.id), cat.name || String(cat.id));
+  }
+  const configured = Array.isArray(state.freeTestOptions) ? state.freeTestOptions.filter((o) => o && o.enabled !== false) : [];
+  let resolved = [];
+  if (configured.length > 0) {
+    resolved = configured.map((opt, idx) => {
+      const catName = opt.categoryId ? categoriesMap.get(String(opt.categoryId)) : void 0;
+      const pType = opt.panelType || state.freeTestPanel || "sanaei";
+      const panels = panelTypeToPanels(pType);
+      return {
+        id: String(opt.id || `ft_${idx}`),
+        name: String(opt.name || catName || "\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646").trim(),
+        categoryId: opt.categoryId ? String(opt.categoryId) : void 0,
+        categoryName: catName,
+        panelType: pType,
+        panels,
+        panelLabel: formatPanelsLabel(pType),
+        volumeGb: Math.max(0.05, Number(opt.volumeGb || state.freeTestVolumeGb || 1)),
+        durationDays: Math.max(1, Number(opt.durationDays || state.freeTestDurationDays || 1)),
+        inboundIds: Array.isArray(opt.inboundIds) && opt.inboundIds.length > 0 ? opt.inboundIds : state.freeTestInboundIds,
+        rebeccaInboundTags: Array.isArray(opt.rebeccaInboundTags) && opt.rebeccaInboundTags.length > 0 ? opt.rebeccaInboundTags : state.freeTestRebeccaTags || state.freeTestRebeccaInbounds,
+        panel4InboundIds: Array.isArray(opt.panel4InboundIds) && opt.panel4InboundIds.length > 0 ? opt.panel4InboundIds : state.freeTestPanel4InboundIds,
+        enabled: true
+      };
+    });
+  } else {
+    const defaultPanel = state.freeTestPanel || "sanaei";
+    resolved = [
+      {
+        id: "default",
+        name: "\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646",
+        panelType: defaultPanel,
+        panels: panelTypeToPanels(defaultPanel),
+        panelLabel: formatPanelsLabel(defaultPanel),
+        volumeGb: Math.max(0.05, Number(state.freeTestVolumeGb || 1)),
+        durationDays: Math.max(1, Number(state.freeTestDurationDays || 1)),
+        inboundIds: state.freeTestInboundIds,
+        rebeccaInboundTags: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds,
+        panel4InboundIds: state.freeTestPanel4InboundIds,
+        enabled: true,
+        isDefaultFallback: true
+      }
+    ];
+  }
+  if (Array.isArray(allowedOptionIds) && allowedOptionIds.length > 0) {
+    const allowedSet = new Set(allowedOptionIds.map((id) => String(id)));
+    const filtered = resolved.filter((opt) => allowedSet.has(opt.id));
+    if (filtered.length > 0) {
+      return filtered;
+    }
+  }
+  return resolved;
+}
+function getUsedTestCount(entity) {
+  if (!entity) return 0;
+  if (typeof entity.testCount === "number" && !isNaN(entity.testCount) && entity.testCount >= 0) {
+    return Math.floor(entity.testCount);
+  }
+  return entity.testUsed ? 1 : 0;
+}
+function getUserTestQuotaInfo(user, state) {
+  const used = getUsedTestCount(user);
+  const hasCustomLimit = user.freeTestLimit !== void 0 && user.freeTestLimit !== null && !isNaN(Number(user.freeTestLimit));
+  let limit;
+  if (hasCustomLimit) {
+    limit = Math.floor(Number(user.freeTestLimit));
+  } else if (user.isSeller) {
+    limit = state.freeTestDefaultSellerQuota !== void 0 && !isNaN(Number(state.freeTestDefaultSellerQuota)) ? Math.floor(Number(state.freeTestDefaultSellerQuota)) : 0;
+  } else {
+    limit = state.freeTestMaxPerUser !== void 0 && !isNaN(Number(state.freeTestMaxPerUser)) ? Math.floor(Number(state.freeTestMaxPerUser)) : 1;
+  }
+  if (limit < 0) {
+    return {
+      used,
+      limit,
+      remaining: 0,
+      blocked: true,
+      canTake: false,
+      isCustomLimit: hasCustomLimit
+    };
+  }
+  if (limit === 0) {
+    return {
+      used,
+      limit: 0,
+      remaining: null,
+      blocked: false,
+      canTake: true,
+      isCustomLimit: hasCustomLimit
+    };
+  }
+  const remaining = Math.max(0, limit - used);
+  return {
+    used,
+    limit,
+    remaining,
+    blocked: false,
+    canTake: remaining > 0,
+    isCustomLimit: hasCustomLimit
+  };
+}
+function getSellerBotFreeTestUsage(seller) {
+  const orders = seller?.sellerBot?.orders;
+  if (!Array.isArray(orders)) return 0;
+  return orders.filter((o) => o && o.type === "free_test" && o.status === "approved").length;
+}
+function getBuyerTestQuotaInfo(buyer, botCfg, seller, state) {
+  const buyerUsed = getUsedTestCount(buyer);
+  const buyerLimit = botCfg.freeTestMaxPerBuyer !== void 0 && !isNaN(Number(botCfg.freeTestMaxPerBuyer)) ? Math.floor(Number(botCfg.freeTestMaxPerBuyer)) : 1;
+  const botUsed = getSellerBotFreeTestUsage(seller);
+  const botLimit = botCfg.freeTestTotalLimit !== void 0 && !isNaN(Number(botCfg.freeTestTotalLimit)) ? Math.floor(Number(botCfg.freeTestTotalLimit)) : 0;
+  const sellerQuota = getUserTestQuotaInfo(seller, state);
+  const buyerRemaining = buyerLimit < 0 ? 0 : buyerLimit === 0 ? null : Math.max(0, buyerLimit - buyerUsed);
+  const botRemaining = botLimit < 0 ? 0 : botLimit === 0 ? null : Math.max(0, botLimit - botUsed);
+  let canTake = true;
+  let reason;
+  if (sellerQuota.blocked || !sellerQuota.canTake) {
+    canTake = false;
+    reason = "\u274C \u0633\u0647\u0645\u06CC\u0647 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0627\u06CC\u0646 \u0641\u0631\u0648\u0634\u06AF\u0627\u0647 \u0628\u0647 \u067E\u0627\u06CC\u0627\u0646 \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u0628\u0627 \u067E\u0634\u062A\u06CC\u0628\u0627\u0646\u06CC \u0641\u0631\u0648\u0634\u06AF\u0627\u0647 \u062A\u0645\u0627\u0633 \u0628\u06AF\u06CC\u0631\u06CC\u062F.";
+  } else if (botLimit < 0 || botLimit > 0 && botUsed >= botLimit) {
+    canTake = false;
+    reason = "\u274C \u0633\u0642\u0641 \u0645\u062C\u0627\u0632 \u0627\u0631\u0627\u0626\u0647 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062F\u0631 \u0627\u06CC\u0646 \u0631\u0628\u0627\u062A \u0628\u0647 \u067E\u0627\u06CC\u0627\u0646 \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u0628\u0627 \u067E\u0634\u062A\u06CC\u0628\u0627\u0646\u06CC \u062A\u0645\u0627\u0633 \u0628\u06AF\u06CC\u0631\u06CC\u062F.";
+  } else if (buyerLimit < 0) {
+    canTake = false;
+    reason = "\u274C \u062F\u0631\u06CC\u0627\u0641\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062F\u0631 \u0627\u06CC\u0646 \u0631\u0628\u0627\u062A \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A.";
+  } else if (buyerLimit > 0 && buyerUsed >= buyerLimit) {
+    canTake = false;
+    reason = buyerLimit === 1 ? "\u26A0\uFE0F \u0634\u0645\u0627 \u0642\u0628\u0644\u0627\u064B \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062E\u0648\u062F \u0631\u0627 \u062F\u0631\u06CC\u0627\u0641\u062A \u06A9\u0631\u062F\u0647\u200C\u0627\u06CC\u062F!" : `\u26A0\uFE0F \u0634\u0645\u0627 \u062D\u062F\u0627\u06A9\u062B\u0631 \u0633\u0647\u0645\u06CC\u0647 \u0645\u062C\u0627\u0632 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062E\u0648\u062F (${buyerUsed} \u0627\u0632 ${buyerLimit} \u0628\u0627\u0631) \u0631\u0627 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0631\u062F\u0647\u200C\u0627\u06CC\u062F!`;
+  }
+  return {
+    buyerUsed,
+    buyerLimit,
+    buyerRemaining,
+    botUsed,
+    botLimit,
+    botRemaining,
+    sellerQuota,
+    canTake,
+    reason
+  };
+}
+function incrementUserTestCount(user, state) {
+  const nextCount = getUsedTestCount(user) + 1;
+  user.testCount = nextCount;
+  const quota = getUserTestQuotaInfo(user, state);
+  user.testUsed = quota.limit > 0 ? nextCount >= quota.limit : nextCount > 0;
+}
+function formatQuotaSummaryFa(quota) {
+  if (quota.blocked) return "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644 (\u0645\u0633\u062F\u0648\u062F)";
+  if (quota.limit === 0) return `${quota.used} \u0628\u0627\u0631 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0634\u062F\u0647 (\u0646\u0627\u0645\u062D\u062F\u0648\u062F)`;
+  return `${quota.used} \u0627\u0632 ${quota.limit} \u0628\u0627\u0631 (\u0628\u0627\u0642\u06CC\u200C\u0645\u0627\u0646\u062F\u0647: ${quota.remaining})`;
+}
+var PANEL_LABELS;
+var init_freeTestHelper = __esm({
+  "server/freeTestHelper.ts"() {
+    init_multiPanel();
+    PANEL_LABELS = {
+      sanaei: "\u0633\u0646\u0627\u06CC\u06CC",
+      rebecca: "\u0631\u0628\u06A9\u0627",
+      mrocean: "\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646",
+      panel4: "\u067E\u0646\u0644 \u06F4"
+    };
+  }
+});
+
 // server/resellerBotManager.ts
 var resellerBotManager_exports = {};
 __export(resellerBotManager_exports, {
@@ -85342,6 +85642,7 @@ var init_resellerBotManager = __esm({
     init_accounting();
     init_multiPanel();
     init_rebecca();
+    init_freeTestHelper();
     ResellerBotManager = class {
       constructor() {
         this.activeBots = /* @__PURE__ */ new Map();
@@ -87155,61 +87456,101 @@ ${refLink}`
               );
               return;
             }
-            if (text === "\u{1F381} \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646" || text === "\u{1F381} \u062F\u0631\u06CC\u0627\u0641\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646") {
-              this.userSessionStates.delete(sessionKey);
-              if (botCfg.freeTestEnabled === false) {
-                await bot2.sendMessage(buyerChatId, "\u26A0\uFE0F \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0645\u06CC\u200C\u0628\u0627\u0634\u062F.");
+            const issueBuyerFreeTest = async (targetBuyerChatId, targetSeller, targetBuyerRecord, targetIsAdmin, optionId) => {
+              const targetBotCfg = targetSeller.sellerBot;
+              const state = db.getState();
+              if (state.freeTestEnabled === false || targetBotCfg.freeTestEnabled === false) {
+                await bot2.sendMessage(targetBuyerChatId, "\u26A0\uFE0F \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0645\u06CC\u200C\u0628\u0627\u0634\u062F.");
                 return;
               }
-              if (buyerRecord.testUsed && !isUserAdmin2) {
+              const quotaCheck = getBuyerTestQuotaInfo(targetBuyerRecord, targetBotCfg, targetSeller, state);
+              if (!targetIsAdmin && !quotaCheck.canTake) {
                 await bot2.sendMessage(
-                  buyerChatId,
-                  "\u26A0\uFE0F \u0634\u0645\u0627 \u0642\u0628\u0644\u0627\u064B \u06CC\u06A9\u200C\u0628\u0627\u0631 \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062F\u0631\u06CC\u0627\u0641\u062A \u0646\u0645\u0648\u062F\u0647\u200C\u0627\u06CC\u062F. \u062C\u0647\u062A \u0627\u062F\u0627\u0645\u0647 \u0627\u0633\u062A\u0641\u0627\u062F\u0647\u060C \u0644\u0637\u0641\u0627\u064B \u0627\u0632 \u0645\u0646\u0648\u06CC \xAB\u{1F6D2} \u062E\u0631\u06CC\u062F \u0633\u0631\u0648\u06CC\u0633\xBB \u0627\u0642\u062F\u0627\u0645 \u0646\u0645\u0627\u06CC\u06CC\u062F."
+                  targetBuyerChatId,
+                  quotaCheck.reason || "\u26A0\uFE0F \u0633\u0647\u0645\u06CC\u0647 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0634\u0645\u0627 \u0628\u0647 \u067E\u0627\u06CC\u0627\u0646 \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u0627\u0632 \u0645\u0646\u0648\u06CC \xAB\u{1F6D2} \u062E\u0631\u06CC\u062F \u0633\u0631\u0648\u06CC\u0633\xBB \u0627\u0642\u062F\u0627\u0645 \u0646\u0645\u0627\u06CC\u06CC\u062F."
                 );
                 return;
               }
-              await bot2.sendMessage(buyerChatId, "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0634\u0645\u0627 \u062F\u0631 \u0633\u0631\u0648\u0631...");
+              if (targetIsAdmin && (quotaCheck.sellerQuota.blocked || !quotaCheck.sellerQuota.canTake)) {
+                await bot2.sendMessage(
+                  targetBuyerChatId,
+                  quotaCheck.sellerQuota.blocked ? "\u274C \u062F\u0633\u062A\u0631\u0633\u06CC \u0635\u062F\u0648\u0631 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0631\u0627\u06CC \u062D\u0633\u0627\u0628 \u0647\u0645\u06A9\u0627\u0631 \u0634\u0645\u0627 \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631\u06CC\u062A \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A." : `\u274C \u0633\u0642\u0641 \u0645\u062C\u0627\u0632 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062D\u0633\u0627\u0628 \u0647\u0645\u06A9\u0627\u0631 \u0634\u0645\u0627 (${quotaCheck.sellerQuota.used} \u0627\u0632 ${quotaCheck.sellerQuota.limit}) \u0628\u0647 \u067E\u0627\u06CC\u0627\u0646 \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A.`
+                );
+                return;
+              }
+              const options = getEffectiveFreeTestOptions(state, targetBotCfg.freeTestAllowedOptionIds);
+              if (!optionId && options.length > 1) {
+                const inline_keyboard = options.map((opt) => [
+                  {
+                    text: `\u{1F381} ${opt.name} (${opt.volumeGb}GB \u2022 ${opt.durationDays} \u0631\u0648\u0632) \u2014 ${opt.panelLabel}`,
+                    callback_data: `buyer_free_test_opt_${opt.id}`,
+                    style: "primary"
+                  }
+                ]);
+                const remainingTxt = targetIsAdmin ? "\u0645\u062F\u06CC\u0631 \u0631\u0628\u0627\u062A" : quotaCheck.buyerLimit === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F" : `${quotaCheck.buyerRemaining} \u0627\u0632 ${quotaCheck.buyerLimit} \u0628\u0627\u0631`;
+                await bot2.sendMessage(
+                  targetBuyerChatId,
+                  `\u{1F381} <b>\u0627\u0646\u062A\u062E\u0627\u0628 \u06AF\u0631\u0648\u0647 / \u0633\u0631\u0648\u0631 \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646</b>
+
+\u{1F522} \u0633\u0647\u0645\u06CC\u0647 \u0628\u0627\u0642\u06CC\u200C\u0645\u0627\u0646\u062F\u0647 \u0634\u0645\u0627: <b>${escapeHtml(remainingTxt)}</b>
+
+\u0644\u0637\u0641\u0627\u064B \u06CC\u06A9\u06CC \u0627\u0632 \u06AF\u0631\u0648\u0647\u200C\u0647\u0627\u06CC \u062A\u0633\u062A \u0641\u0639\u0627\u0644 \u0632\u06CC\u0631 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
+                  { parse_mode: "HTML", reply_markup: { inline_keyboard } }
+                );
+                return;
+              }
+              const selectedOption = (optionId ? options.find((o) => o.id === optionId) : null) || options[0];
+              const volGb = selectedOption.isDefaultFallback ? targetBotCfg.freeTestVolumeGb || selectedOption.volumeGb || 1 : selectedOption.volumeGb;
+              const durDays = selectedOption.isDefaultFallback ? targetBotCfg.freeTestDurationDays || selectedOption.durationDays || 1 : selectedOption.durationDays;
+              await bot2.sendMessage(targetBuyerChatId, `\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \xAB${selectedOption.name}\xBB \u0634\u0645\u0627 \u062F\u0631 \u0633\u0631\u0648\u0631...`);
               try {
-                const state = db.getState();
-                const volGb = botCfg.freeTestVolumeGb || state.freeTestVolumeGb || 1;
-                const durDays = botCfg.freeTestDurationDays || state.freeTestDurationDays || 1;
-                const cleanCustom = `test_${buyerChatId}_${Date.now().toString().slice(-4)}`;
+                const cleanCustom = `test_${targetBuyerChatId}_${Date.now().toString().slice(-4)}`;
+                const optionTitle = selectedOption.isDefaultFallback ? `\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 (${volGb}GB - ${durDays} \u0631\u0648\u0632)` : `\u062A\u0633\u062A ${selectedOption.name} (${volGb}GB - ${durDays} \u0631\u0648\u0632)`;
+                const testInboundIds = selectedOption.inboundIds && selectedOption.inboundIds.length > 0 ? selectedOption.inboundIds : state.freeTestInboundId ? [state.freeTestInboundId] : void 0;
                 const clientResult = await multiPanel.createClientConfig({
-                  user: seller,
+                  user: targetSeller,
                   product: {
-                    name: `\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 (${volGb}GB - ${durDays} \u0631\u0648\u0632)`,
+                    name: optionTitle,
                     volumeGb: volGb,
                     durationDays: durDays,
-                    panelType: state.freeTestPanel || "sanaei",
-                    inboundIds: state.freeTestInboundIds,
+                    panelType: selectedOption.panelType || "sanaei",
+                    inboundIds: testInboundIds,
+                    rebeccaInboundTags: selectedOption.rebeccaInboundTags,
+                    panel4InboundIds: selectedOption.panel4InboundIds,
                     limitIp: 1
                   },
                   customName: cleanCustom
                 });
-                buyerRecord.testUsed = true;
+                const nextBuyerCount = getUsedTestCount(targetBuyerRecord) + 1;
+                targetBuyerRecord.testCount = nextBuyerCount;
+                const buyerCap = targetBotCfg.freeTestMaxPerBuyer !== void 0 ? Number(targetBotCfg.freeTestMaxPerBuyer) : 1;
+                targetBuyerRecord.testUsed = buyerCap > 0 ? nextBuyerCount >= buyerCap : true;
+                incrementUserTestCount(targetSeller, state);
                 const mainSub = clientResult.subUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || clientResult.mroceanSubUrl || clientResult.panel4SubUrl || "";
                 const testPurchase = {
                   id: clientResult.clientEmail,
-                  name: `\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 (${volGb}GB - ${durDays} \u0631\u0648\u0632)`,
+                  name: optionTitle,
                   price: 0,
                   subId: clientResult.subId,
                   subUrl: mainSub,
                   sanaeiSubUrl: clientResult.sanaeiSubUrl,
                   rebeccaSubUrl: clientResult.rebeccaSubUrl,
                   mroceanSubUrl: clientResult.mroceanSubUrl,
+                  mroceanPortalUrl: clientResult.mroceanPortalUrl,
                   panel4SubUrl: clientResult.panel4SubUrl,
+                  panel4Details: clientResult.panel4Details,
                   panelType: clientResult.panelType,
                   volumeGb: volGb,
                   durationDays: durDays,
                   createdAt: (/* @__PURE__ */ new Date()).toISOString()
                 };
-                seller.purchases = seller.purchases || [];
-                seller.purchases.push(testPurchase);
+                targetSeller.purchases = targetSeller.purchases || [];
+                targetSeller.purchases.push(testPurchase);
                 const testOrder = {
                   id: `ord_test_${Date.now()}`,
-                  buyerChatId,
-                  buyerUsername: buyerRecord.username,
-                  buyerName: buyerRecord.name,
+                  buyerChatId: targetBuyerChatId,
+                  buyerUsername: targetBuyerRecord.username,
+                  buyerName: targetBuyerRecord.name,
                   type: "free_test",
                   productName: testPurchase.name,
                   volumeGb: volGb,
@@ -87223,13 +87564,17 @@ ${refLink}`
                   deliveredPurchaseId: testPurchase.id,
                   deliveredSubUrl: mainSub
                 };
-                if (!botCfg.orders) botCfg.orders = [];
-                botCfg.orders.push(testOrder);
-                db.saveUser(seller);
-                await this.sendBuyerServiceInfo(bot2, seller, buyerChatId, { order: testOrder, purchase: testPurchase });
+                if (!targetBotCfg.orders) targetBotCfg.orders = [];
+                targetBotCfg.orders.push(testOrder);
+                db.saveUser(targetSeller);
+                await this.sendBuyerServiceInfo(bot2, targetSeller, targetBuyerChatId, { order: testOrder, purchase: testPurchase });
               } catch (testErr) {
-                await bot2.sendMessage(buyerChatId, "\u274C \u062E\u0637\u0627 \u062F\u0631 \u0635\u062F\u0648\u0631 \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u0628\u0627 \u067E\u0634\u062A\u06CC\u0628\u0627\u0646\u06CC \u062F\u0631 \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627\u0634\u06CC\u062F.");
+                await bot2.sendMessage(targetBuyerChatId, "\u274C \u062E\u0637\u0627 \u062F\u0631 \u0635\u062F\u0648\u0631 \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u0628\u0627 \u067E\u0634\u062A\u06CC\u0628\u0627\u0646\u06CC \u062F\u0631 \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627\u0634\u06CC\u062F.");
               }
+            };
+            if (text === "\u{1F381} \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646" || text === "\u{1F381} \u062F\u0631\u06CC\u0627\u0641\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646") {
+              this.userSessionStates.delete(sessionKey);
+              await issueBuyerFreeTest(buyerChatId, seller, buyerRecord, isUserAdmin2);
               return;
             }
             if (text === "\u{1F4CB} \u0644\u06CC\u0633\u062A \u062E\u0631\u06CC\u062F\u0647\u0627\u06CC \u0645\u0646" || text === "\u{1F464} \u0633\u0631\u0648\u06CC\u0633\u200C\u0647\u0627\u06CC \u0645\u0646") {
@@ -87402,6 +87747,44 @@ ${refLink}`
                 await bot2.sendMessage(
                   buyerChatId,
                   botCfg.welcomeMessage ? `\u2705 \u0645\u062A\u0646 \u062E\u0648\u0634\u200C\u0622\u0645\u062F\u06AF\u0648\u06CC\u06CC \u0633\u0641\u0627\u0631\u0634\u06CC \u0627\u0633\u062A\u0627\u0631\u062A \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F.` : `\u2705 \u0645\u062A\u0646 \u062E\u0648\u0634\u200C\u0622\u0645\u062F\u06AF\u0648\u06CC\u06CC \u0628\u0647 \u062D\u0627\u0644\u062A \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 (\u0628\u0627 \u0646\u0627\u0645 \u0631\u0628\u0627\u062A <b>${escapeHtml(this.getEffectiveBotName(seller))}</b>) \u0628\u0627\u0632\u06AF\u0631\u062F\u0627\u0646\u062F\u0647 \u0634\u062F.`,
+                  { parse_mode: "HTML", reply_markup: getMainKeyboard(seller, true) }
+                );
+                await sendAdminPanelMenu(buyerChatId, seller);
+                return;
+              }
+              if (session.action === "admin_set_freetest_per_buyer") {
+                const norm = text.replace(/[۰-۹]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1728)).replace(/[٠-٩]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1632)).trim();
+                const parsed = parseInt(norm, 10);
+                if (isNaN(parsed) || parsed < 0) {
+                  await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9 \u0639\u062F\u062F \u0635\u062D\u06CC\u062D \u0646\u0627\u0645\u0646\u0641\u06CC \u0627\u0631\u0633\u0627\u0644 \u06A9\u0646\u06CC\u062F (\u0645\u062B\u0644\u0627\u064B <code>1</code>\u060C <code>2</code> \u06CC\u0627 <code>0</code> \u0628\u0631\u0627\u06CC \u0646\u0627\u0645\u062D\u062F\u0648\u062F):", { parse_mode: "HTML" });
+                  return;
+                }
+                botCfg.freeTestMaxPerBuyer = parsed;
+                db.saveUser(seller);
+                db.saveImmediate();
+                this.userSessionStates.delete(sessionKey);
+                await bot2.sendMessage(
+                  buyerChatId,
+                  `\u2705 \u062A\u0639\u062F\u0627\u062F \u062F\u0641\u0639\u0627\u062A \u0645\u062C\u0627\u0632 \u062F\u0631\u06CC\u0627\u0641\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0631\u0627\u06CC \u0647\u0631 \u06A9\u0627\u0631\u0628\u0631 \u062F\u0631 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u0628\u0647 <b>${parsed === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F" : `${parsed} \u0628\u0627\u0631`}</b> \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F.`,
+                  { parse_mode: "HTML", reply_markup: getMainKeyboard(seller, true) }
+                );
+                await sendAdminPanelMenu(buyerChatId, seller);
+                return;
+              }
+              if (session.action === "admin_set_freetest_total_limit") {
+                const norm = text.replace(/[۰-۹]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1728)).replace(/[٠-٩]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1632)).trim();
+                const parsed = parseInt(norm, 10);
+                if (isNaN(parsed) || parsed < 0) {
+                  await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9 \u0639\u062F\u062F \u0635\u062D\u06CC\u062D \u0646\u0627\u0645\u0646\u0641\u06CC \u0627\u0631\u0633\u0627\u0644 \u06A9\u0646\u06CC\u062F (\u0645\u062B\u0644\u0627\u064B <code>20</code> \u06CC\u0627 <code>0</code> \u0628\u0631\u0627\u06CC \u0628\u062F\u0648\u0646 \u0645\u062D\u062F\u0648\u062F\u06CC\u062A \u062F\u0627\u062E\u0644\u06CC):", { parse_mode: "HTML" });
+                  return;
+                }
+                botCfg.freeTestTotalLimit = parsed;
+                db.saveUser(seller);
+                db.saveImmediate();
+                this.userSessionStates.delete(sessionKey);
+                await bot2.sendMessage(
+                  buyerChatId,
+                  `\u2705 \u0633\u0642\u0641 \u06A9\u0644 \u0635\u062F\u0648\u0631 \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u062F\u0631 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u0628\u0647 <b>${parsed === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F (\u062A\u0627 \u0633\u0642\u0641 \u0633\u0647\u0645\u06CC\u0647 \u0627\u0635\u0644\u06CC \u0647\u0645\u06A9\u0627\u0631)" : `${parsed} \u0639\u062F\u062F`}</b> \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F.`,
                   { parse_mode: "HTML", reply_markup: getMainKeyboard(seller, true) }
                 );
                 await sendAdminPanelMenu(buyerChatId, seller);
@@ -88233,6 +88616,123 @@ ${refLink}`
                 });
                 return;
               }
+            }
+            if (data.startsWith("buyer_free_test_opt_")) {
+              const optId = data.replace("buyer_free_test_opt_", "").trim();
+              await bot2.answerCallbackQuery(query.id, { text: "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0628\u0631\u0631\u0633\u06CC \u0648 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A..." }).catch(() => {
+              });
+              if (!botCfg.buyers) botCfg.buyers = [];
+              let buyerRec = botCfg.buyers.find((b) => b.chatId === buyerChatId);
+              if (!buyerRec) {
+                buyerRec = {
+                  chatId: buyerChatId,
+                  username: query.from?.username,
+                  name: [query.from?.first_name, query.from?.last_name].filter(Boolean).join(" ") || "\u06A9\u0627\u0631\u0628\u0631",
+                  joinedAt: (/* @__PURE__ */ new Date()).toISOString(),
+                  testUsed: false,
+                  testCount: 0,
+                  balance: 0
+                };
+                botCfg.buyers.push(buyerRec);
+              }
+              const state = db.getState();
+              if (state.freeTestEnabled === false || botCfg.freeTestEnabled === false) {
+                await bot2.sendMessage(buyerChatId, "\u26A0\uFE0F \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0645\u06CC\u200C\u0628\u0627\u0634\u062F.");
+                return;
+              }
+              const quotaCheck = getBuyerTestQuotaInfo(buyerRec, botCfg, seller, state);
+              if (!isFromAdmin && !quotaCheck.canTake) {
+                await bot2.sendMessage(
+                  buyerChatId,
+                  quotaCheck.reason || "\u26A0\uFE0F \u0633\u0647\u0645\u06CC\u0647 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0634\u0645\u0627 \u0628\u0647 \u067E\u0627\u06CC\u0627\u0646 \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A."
+                );
+                return;
+              }
+              if (isFromAdmin && (quotaCheck.sellerQuota.blocked || !quotaCheck.sellerQuota.canTake)) {
+                await bot2.sendMessage(
+                  buyerChatId,
+                  quotaCheck.sellerQuota.blocked ? "\u274C \u062F\u0633\u062A\u0631\u0633\u06CC \u0635\u062F\u0648\u0631 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0631\u0627\u06CC \u062D\u0633\u0627\u0628 \u0647\u0645\u06A9\u0627\u0631 \u0634\u0645\u0627 \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631\u06CC\u062A \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A." : `\u274C \u0633\u0642\u0641 \u0645\u062C\u0627\u0632 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062D\u0633\u0627\u0628 \u0647\u0645\u06A9\u0627\u0631 \u0634\u0645\u0627 (${quotaCheck.sellerQuota.used} \u0627\u0632 ${quotaCheck.sellerQuota.limit}) \u0628\u0647 \u067E\u0627\u06CC\u0627\u0646 \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A.`
+                );
+                return;
+              }
+              const options = getEffectiveFreeTestOptions(state, botCfg.freeTestAllowedOptionIds);
+              const selectedOption = options.find((o) => o.id === optId) || options[0];
+              if (!selectedOption) {
+                await bot2.sendMessage(buyerChatId, "\u274C \u06AF\u0632\u06CC\u0646\u0647 \u062A\u0633\u062A \u0627\u0646\u062A\u062E\u0627\u0628\u200C\u0634\u062F\u0647 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+                return;
+              }
+              const volGb = selectedOption.isDefaultFallback ? botCfg.freeTestVolumeGb || selectedOption.volumeGb || 1 : selectedOption.volumeGb;
+              const durDays = selectedOption.isDefaultFallback ? botCfg.freeTestDurationDays || selectedOption.durationDays || 1 : selectedOption.durationDays;
+              await bot2.sendMessage(buyerChatId, `\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \xAB${selectedOption.name}\xBB \u0634\u0645\u0627 \u062F\u0631 \u0633\u0631\u0648\u0631...`);
+              try {
+                const cleanCustom = `test_${buyerChatId}_${Date.now().toString().slice(-4)}`;
+                const optionTitle = selectedOption.isDefaultFallback ? `\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 (${volGb}GB - ${durDays} \u0631\u0648\u0632)` : `\u062A\u0633\u062A ${selectedOption.name} (${volGb}GB - ${durDays} \u0631\u0648\u0632)`;
+                const testInboundIds = selectedOption.inboundIds && selectedOption.inboundIds.length > 0 ? selectedOption.inboundIds : state.freeTestInboundId ? [state.freeTestInboundId] : void 0;
+                const clientResult = await multiPanel.createClientConfig({
+                  user: seller,
+                  product: {
+                    name: optionTitle,
+                    volumeGb: volGb,
+                    durationDays: durDays,
+                    panelType: selectedOption.panelType || "sanaei",
+                    inboundIds: testInboundIds,
+                    rebeccaInboundTags: selectedOption.rebeccaInboundTags,
+                    panel4InboundIds: selectedOption.panel4InboundIds,
+                    limitIp: 1
+                  },
+                  customName: cleanCustom
+                });
+                const nextBuyerCount = getUsedTestCount(buyerRec) + 1;
+                buyerRec.testCount = nextBuyerCount;
+                const buyerCap = botCfg.freeTestMaxPerBuyer !== void 0 ? Number(botCfg.freeTestMaxPerBuyer) : 1;
+                buyerRec.testUsed = buyerCap > 0 ? nextBuyerCount >= buyerCap : true;
+                incrementUserTestCount(seller, state);
+                const mainSub = clientResult.subUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || clientResult.mroceanSubUrl || clientResult.panel4SubUrl || "";
+                const testPurchase = {
+                  id: clientResult.clientEmail,
+                  name: optionTitle,
+                  price: 0,
+                  subId: clientResult.subId,
+                  subUrl: mainSub,
+                  sanaeiSubUrl: clientResult.sanaeiSubUrl,
+                  rebeccaSubUrl: clientResult.rebeccaSubUrl,
+                  mroceanSubUrl: clientResult.mroceanSubUrl,
+                  mroceanPortalUrl: clientResult.mroceanPortalUrl,
+                  panel4SubUrl: clientResult.panel4SubUrl,
+                  panel4Details: clientResult.panel4Details,
+                  panelType: clientResult.panelType,
+                  volumeGb: volGb,
+                  durationDays: durDays,
+                  createdAt: (/* @__PURE__ */ new Date()).toISOString()
+                };
+                seller.purchases = seller.purchases || [];
+                seller.purchases.push(testPurchase);
+                const testOrder = {
+                  id: `ord_test_${Date.now()}`,
+                  buyerChatId,
+                  buyerUsername: buyerRec.username,
+                  buyerName: buyerRec.name,
+                  type: "free_test",
+                  productName: testPurchase.name,
+                  volumeGb: volGb,
+                  durationDays: durDays,
+                  retailPrice: 0,
+                  wholesalePrice: 0,
+                  profit: 0,
+                  status: "approved",
+                  createdAt: testPurchase.createdAt,
+                  approvedAt: testPurchase.createdAt,
+                  deliveredPurchaseId: testPurchase.id,
+                  deliveredSubUrl: mainSub
+                };
+                if (!botCfg.orders) botCfg.orders = [];
+                botCfg.orders.push(testOrder);
+                db.saveUser(seller);
+                await this.sendBuyerServiceInfo(bot2, seller, buyerChatId, { order: testOrder, purchase: testPurchase });
+              } catch (testErr) {
+                await bot2.sendMessage(buyerChatId, "\u274C \u062E\u0637\u0627 \u062F\u0631 \u0635\u062F\u0648\u0631 \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u0628\u0627 \u067E\u0634\u062A\u06CC\u0628\u0627\u0646\u06CC \u062F\u0631 \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627\u0634\u06CC\u062F.");
+              }
+              return;
             }
             if (data === "back_to_categories") {
               await bot2.answerCallbackQuery(query.id).catch(() => {
@@ -89480,13 +89980,21 @@ ${fulfillRes.message}`,
               await bot2.answerCallbackQuery(query.id).catch(() => {
               });
               const effectiveBotName = this.getEffectiveBotName(seller);
+              const state = db.getState();
+              const sellerQuota = getUserTestQuotaInfo(seller, state);
+              const botUsed = getSellerBotFreeTestUsage(seller);
+              const perBuyerMax = botCfg.freeTestMaxPerBuyer !== void 0 ? Number(botCfg.freeTestMaxPerBuyer) : 1;
+              const botTotalCap = botCfg.freeTestTotalLimit !== void 0 ? Number(botCfg.freeTestTotalLimit) : 0;
               const msg = `\u2699\uFE0F <b>\u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0646\u0627\u0645 \u0631\u0628\u0627\u062A\u060C \u0645\u062A\u0646 \u062E\u0648\u0634\u200C\u0622\u0645\u062F\u06AF\u0648\u06CC\u06CC\u060C \u067E\u0634\u062A\u06CC\u0628\u0627\u0646\u06CC \u0648 \u062A\u0633\u062A:</b>
 
 \u{1F916} <b>\u0646\u0627\u0645 \u0646\u0645\u0627\u06CC\u0634\u06CC \u062F\u0631 \u067E\u06CC\u0627\u0645 \u062E\u0648\u0634\u200C\u0622\u0645\u062F\u06AF\u0648\u06CC\u06CC:</b> <b>${escapeHtml(effectiveBotName)}</b>
 \u{1F4DD} <b>\u0645\u062A\u0646 \u062E\u0648\u0634\u200C\u0622\u0645\u062F\u06AF\u0648\u06CC\u06CC \u0627\u0633\u062A\u0627\u0631\u062A:</b> ${botCfg.welcomeMessage ? `\u0633\u0641\u0627\u0631\u0634\u06CC (${escapeHtml(botCfg.welcomeMessage.slice(0, 60))}...)` : `\u067E\u06CC\u0634\u200C\u0641\u0631\u0636 (\u062E\u0648\u0634\u200C\u0622\u0645\u062F\u06AF\u0648\u06CC\u06CC \u0628\u0627 \u0646\u0627\u0645 \u0628\u0627\u062A \xAB${escapeHtml(effectiveBotName)}\xBB)`}
 \u{1F4DE} <b>\u0622\u06CC\u062F\u06CC \u067E\u0634\u062A\u06CC\u0628\u0627\u0646\u06CC:</b> @${escapeHtml((botCfg.supportUsername || seller.username || "").replace(/^@/, ""))}
 \u26A1 <b>\u062A\u062D\u0648\u06CC\u0644 \u0622\u0646\u06CC \u067E\u0633 \u0627\u0632 \u0627\u0631\u0633\u0627\u0644 \u0641\u06CC\u0634:</b> ${botCfg.autoDeliverAfterPayment ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644"}
-\u{1F381} <b>\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0631\u0627\u06CC \u0645\u0634\u062A\u0631\u06CC\u0627\u0646:</b> ${botCfg.freeTestEnabled !== false ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644"}`;
+\u{1F381} <b>\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0631\u0627\u06CC \u0645\u0634\u062A\u0631\u06CC\u0627\u0646:</b> ${botCfg.freeTestEnabled !== false ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644"}
+\u{1F522} <b>\u062A\u0639\u062F\u0627\u062F \u062A\u0633\u062A \u0645\u062C\u0627\u0632 \u0628\u0631\u0627\u06CC \u0647\u0631 \u06A9\u0627\u0631\u0628\u0631:</b> <b>${perBuyerMax === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F" : perBuyerMax < 0 ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644" : `${perBuyerMax} \u0628\u0627\u0631`}</b>
+\u{1F4CA} <b>\u0633\u0642\u0641 \u06A9\u0644 \u062A\u0633\u062A \u062F\u0631 \u0627\u06CC\u0646 \u0631\u0628\u0627\u062A:</b> <b>${botUsed} \u0627\u0632 ${botTotalCap === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F" : `${botTotalCap} \u0639\u062F\u062F`}</b>
+\u{1F3E6} <b>\u0633\u0647\u0645\u06CC\u0647 \u06A9\u0644 \u0647\u0645\u06A9\u0627\u0631 \u0634\u0645\u0627 (\u0627\u0632 \u067E\u0646\u0644 \u0627\u0635\u0644\u06CC):</b> <b>${escapeHtml(formatQuotaSummaryFa(sellerQuota))}</b>`;
               const inline_keyboard = [
                 [
                   { text: "\u{1F3F7} \u062A\u063A\u06CC\u06CC\u0631 \u0646\u0627\u0645 \u0646\u0645\u0627\u06CC\u0634\u06CC \u0631\u0628\u0627\u062A", callback_data: "admin_set_name_btn", style: "primary" },
@@ -89510,9 +90018,59 @@ ${fulfillRes.message}`,
                     style: botCfg.freeTestEnabled !== false ? "danger" : "success"
                   }
                 ],
+                [
+                  { text: "\u{1F522} \u062A\u0639\u062F\u0627\u062F \u062A\u0633\u062A \u0647\u0631 \u06A9\u0627\u0631\u0628\u0631", callback_data: "admin_set_freetest_per_buyer", style: "primary" },
+                  { text: "\u{1F4CA} \u0633\u0642\u0641 \u06A9\u0644 \u062A\u0633\u062A \u0631\u0628\u0627\u062A", callback_data: "admin_set_freetest_total_limit", style: "primary" }
+                ],
                 [{ text: "\u{1F519} \u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u067E\u0646\u0644 \u0645\u062F\u06CC\u0631\u06CC\u062A", callback_data: "admin_main", style: "danger" }]
               ];
               await bot2.sendMessage(buyerChatId, msg, { parse_mode: "HTML", reply_markup: { inline_keyboard } });
+              return;
+            }
+            if (data === "admin_set_freetest_per_buyer") {
+              if (!isFromAdmin) return;
+              await bot2.answerCallbackQuery(query.id).catch(() => {
+              });
+              this.userSessionStates.set(sessionKey, { action: "admin_set_freetest_per_buyer" });
+              const current = botCfg.freeTestMaxPerBuyer !== void 0 ? Number(botCfg.freeTestMaxPerBuyer) : 1;
+              await bot2.sendMessage(
+                buyerChatId,
+                `\u{1F522} <b>\u062A\u0646\u0638\u06CC\u0645 \u062A\u0639\u062F\u0627\u062F \u062F\u0641\u0639\u0627\u062A \u0645\u062C\u0627\u0632 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0631\u0627\u06CC \u0647\u0631 \u06A9\u0627\u0631\u0628\u0631:</b>
+
+\u0645\u0642\u062F\u0627\u0631 \u0641\u0639\u0644\u06CC: <b>${current === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F" : `${current} \u0628\u0627\u0631`}</b>
+
+\u0644\u0637\u0641\u0627\u064B \u0639\u062F\u062F \u062C\u062F\u06CC\u062F \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u06A9\u0646\u06CC\u062F (\u0645\u062B\u0644\u0627\u064B <code>1</code> \u06CC\u0627 <code>2</code> \u06CC\u0627 <code>3</code>\u061B \u0648 \u0639\u062F\u062F <code>0</code> \u0628\u0631\u0627\u06CC \u0646\u0627\u0645\u062D\u062F\u0648\u062F):`,
+                {
+                  parse_mode: "HTML",
+                  reply_markup: {
+                    keyboard: [[{ text: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC", style: "danger" }]],
+                    resize_keyboard: true
+                  }
+                }
+              );
+              return;
+            }
+            if (data === "admin_set_freetest_total_limit") {
+              if (!isFromAdmin) return;
+              await bot2.answerCallbackQuery(query.id).catch(() => {
+              });
+              this.userSessionStates.set(sessionKey, { action: "admin_set_freetest_total_limit" });
+              const current = botCfg.freeTestTotalLimit !== void 0 ? Number(botCfg.freeTestTotalLimit) : 0;
+              await bot2.sendMessage(
+                buyerChatId,
+                `\u{1F4CA} <b>\u062A\u0646\u0638\u06CC\u0645 \u0633\u0642\u0641 \u06A9\u0644 \u0635\u062F\u0648\u0631 \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u062F\u0631 \u0631\u0628\u0627\u062A \u0634\u0645\u0627:</b>
+
+\u0645\u0642\u062F\u0627\u0631 \u0641\u0639\u0644\u06CC: <b>${current === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F (\u062A\u0627 \u0633\u0642\u0641 \u0633\u0647\u0645\u06CC\u0647 \u0627\u0635\u0644\u06CC \u0647\u0645\u06A9\u0627\u0631)" : `${current} \u0639\u062F\u062F`}</b>
+
+\u0644\u0637\u0641\u0627\u064B \u0633\u0642\u0641 \u06A9\u0644 \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u0631\u0627 \u0628\u0647 \u0639\u062F\u062F \u0627\u0631\u0633\u0627\u0644 \u06A9\u0646\u06CC\u062F (\u0645\u062B\u0644\u0627\u064B <code>20</code> \u06CC\u0627 <code>50</code>\u061B \u0648 \u0639\u062F\u062F <code>0</code> \u0628\u0631\u0627\u06CC \u0628\u062F\u0648\u0646 \u0645\u062D\u062F\u0648\u062F\u06CC\u062A \u062F\u0627\u062E\u0644\u06CC):`,
+                {
+                  parse_mode: "HTML",
+                  reply_markup: {
+                    keyboard: [[{ text: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC", style: "danger" }]],
+                    resize_keyboard: true
+                  }
+                }
+              );
               return;
             }
             if (data === "admin_reset_bot_name") {
@@ -91245,9 +91803,9 @@ function isValidTelegramBotToken(token) {
   if (!token || typeof token !== "string") return false;
   const trimmed = token.trim();
   if (trimmed.length < 35 || trimmed.length > 80) return false;
-  if (!/^\d{8,12}:[A-Za-z0-9_-]{32,}$/.test(trimmed)) return false;
+  if (!/^\d{6,15}:[A-Za-z0-9_-]{30,}$/.test(trimmed)) return false;
   const lower = trimmed.toLowerCase();
-  if (lower.includes("123456789:abc") || lower.includes("123456:") || lower.includes("23456789") || lower.includes("000000000:") || lower.includes("your_bot") || lower.includes("telegram_bot") || lower.includes("xxxxxxxx")) {
+  if (lower.startsWith("123456789:") || lower.startsWith("123456:") || lower.startsWith("000000000:") || lower.includes("123456789:abc") || lower.includes("your_bot") || lower.includes("telegram_bot") || lower.includes("xxxxxxxx")) {
     return false;
   }
   return true;
@@ -92758,13 +93316,20 @@ ${paygDetailsList.join("\n\n")}
     const state2 = db.getState();
     const statusText = state2.freeTestEnabled !== false ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644";
     const testPanel = state2.freeTestPanel || state2.activePanelMode || "sanaei";
-    const panelName = getPanelModeLabel(testPanel);
+    const panelName = formatPanelsLabel(testPanel);
+    const activeOpts = getEffectiveFreeTestOptions(state2);
+    const customOptsCount = (state2.freeTestOptions || []).filter((o) => o && o.enabled !== false).length;
+    const maxPerUser = state2.freeTestMaxPerUser !== void 0 ? state2.freeTestMaxPerUser : 1;
+    const sellerDefaultQuota = state2.freeTestDefaultSellerQuota !== void 0 ? state2.freeTestDefaultSellerQuota : 0;
     const msg = `\u{1F381} <b>\u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0648 \u067E\u0627\u062F\u0627\u0634 \u062F\u0639\u0648\u062A</b>:
 
 \u{1F518} \u0648\u0636\u0639\u06CC\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646: <b>${statusText}</b>
-\u{1F310} <b>\u0633\u0631\u0648\u0631/\u067E\u0646\u0644 \u0641\u0639\u0627\u0644 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646:</b> <b>${panelName}</b>
-\u{1F4E6} \u062D\u062C\u0645 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646: <code>${state2.freeTestVolumeGb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</code>
-\u23F0 \u0632\u0645\u0627\u0646 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646: <code>${state2.freeTestDurationDays} \u0631\u0648\u0632</code>
+\u{1F310} <b>\u0633\u0631\u0648\u0631/\u067E\u0646\u0644 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u0633\u062A:</b> <b>${escapeHtml2(panelName)}</b>
+\u{1F5C2}\uFE0F <b>\u06AF\u0631\u0648\u0647\u200C\u0647\u0627/\u067E\u0644\u0646\u200C\u0647\u0627\u06CC \u062A\u0633\u062A \u0647\u0645\u0632\u0645\u0627\u0646:</b> <b>${customOptsCount > 0 ? `${customOptsCount} \u06AF\u0631\u0648\u0647 \u0641\u0639\u0627\u0644 (${activeOpts.map((o) => o.name).join("\u060C ")})` : "\u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u06A9\u200C\u06AF\u0632\u06CC\u0646\u0647 (\u0642\u0627\u0628\u0644 \u062A\u0639\u0631\u06CC\u0641 \u0686\u0646\u062F\u06AF\u0631\u0648\u0647 \u062F\u0631 \u067E\u0646\u0644 \u0648\u0628)"}</b>
+\u{1F464} <b>\u0633\u0642\u0641 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u0633\u062A \u06A9\u0627\u0631\u0628\u0631 \u0639\u0627\u062F\u06CC:</b> <code>${maxPerUser === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F" : maxPerUser < 0 ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644" : `${maxPerUser} \u0628\u0627\u0631`}</code>
+\u{1F91D} <b>\u0633\u0647\u0645\u06CC\u0647 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u0633\u062A \u0647\u0645\u06A9\u0627\u0631\u0627\u0646:</b> <code>${sellerDefaultQuota === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F" : sellerDefaultQuota < 0 ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644" : `${sellerDefaultQuota} \u0639\u062F\u062F`}</code>
+\u{1F4E6} \u062D\u062C\u0645 \u062A\u0633\u062A \u067E\u06CC\u0634\u200C\u0641\u0631\u0636: <code>${state2.freeTestVolumeGb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</code>
+\u23F0 \u0632\u0645\u0627\u0646 \u062A\u0633\u062A \u067E\u06CC\u0634\u200C\u0641\u0631\u0636: <code>${state2.freeTestDurationDays} \u0631\u0648\u0632</code>
 \u{1F194} \u0627\u06CC\u0646\u0628\u0627\u0646\u062F \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u062A\u0633\u062A: <code>${escapeHtml2(String(state2.freeTestInboundId || "\u0639\u0645\u0648\u0645\u06CC"))}</code>
 \u{1F4B0} \u0647\u062F\u06CC\u0647 \u0632\u06CC\u0631\u0645\u062C\u0645\u0648\u0639\u0647\u200C\u06AF\u06CC\u0631\u06CC: <code>${(state2.referralRewardToman || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646</code>`;
     bot.sendMessage(chatId, msg, {
@@ -92778,12 +93343,13 @@ ${paygDetailsList.join("\n\n")}
             { text: `${testPanel === "mrocean" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0641\u0642\u0637 \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646`, callback_data: "admin_set_test_panel_mrocean" }
           ],
           [
+            { text: `${testPanel === "panel4" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0641\u0642\u0637 \u067E\u0646\u0644 \u06F4`, callback_data: "admin_set_test_panel_panel4" },
             { text: `${testPanel === "sanaei_rebecca" || testPanel === "both" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0633\u0646\u0627\u06CC\u06CC + \u0631\u0628\u06A9\u0627`, callback_data: "admin_set_test_panel_sanaei_rebecca" },
-            { text: `${testPanel === "sanaei_mrocean" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0633\u0646\u0627\u06CC\u06CC + \u0627\u0648\u0634\u0646`, callback_data: "admin_set_test_panel_sanaei_mrocean" },
-            { text: `${testPanel === "rebecca_mrocean" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0631\u0628\u06A9\u0627 + \u0627\u0648\u0634\u0646`, callback_data: "admin_set_test_panel_rebecca_mrocean" }
+            { text: `${testPanel === "sanaei_mrocean" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0633\u0646\u0627\u06CC\u06CC + \u0627\u0648\u0634\u0646`, callback_data: "admin_set_test_panel_sanaei_mrocean" }
           ],
           [
-            { text: `${testPanel === "all" ? "\u{1F518}" : "\u26AA\uFE0F"} \u{1F680} \u0647\u0645\u0647 \u06F3 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646 (All Panels)`, callback_data: "admin_set_test_panel_all" }
+            { text: `${testPanel === "rebecca_mrocean" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0631\u0628\u06A9\u0627 + \u0627\u0648\u0634\u0646`, callback_data: "admin_set_test_panel_rebecca_mrocean" },
+            { text: `${testPanel === "all" ? "\u{1F518}" : "\u26AA\uFE0F"} \u{1F680} \u0647\u0645\u0647 \u06F4 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646`, callback_data: "admin_set_test_panel_all" }
           ],
           [{ text: "\u{1F4E6} \u062D\u062C\u0645 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646", callback_data: "set_t_volume" }, { text: "\u23F0 \u0632\u0645\u0627\u0646 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646", callback_data: "set_t_days" }],
           [{ text: "\u{1F194} \u0627\u06CC\u0646\u0628\u0627\u0646\u062F \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u062A\u0633\u062A", callback_data: "set_t_inbound" }],
@@ -92987,9 +93553,12 @@ ${inboundText}
 \u{1F4A1} \u062C\u0647\u062A \u062B\u0628\u062A \u0645\u062F\u06CC\u0631\u06CC\u062A\u060C \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0634\u0646\u0627\u0633\u0647 \u0641\u0648\u0642 \u0631\u0627 \u062F\u0631 \u062F\u0627\u0634\u0628\u0648\u0631\u062F \u062A\u062D\u062A \u0648\u0628 \u06A9\u067E\u06CC \u0648 \u0630\u062E\u06CC\u0631\u0647 \u0646\u0645\u0627\u06CC\u06CC\u062F.
 
 \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9\u06CC \u0627\u0632 \u06AF\u0632\u06CC\u0646\u0647\u200C\u0647\u0627\u06CC \u0632\u06CC\u0631 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F:`;
+    const currentStartState = db.getState();
+    const isStartAdmin = isUserAdmin(chatId, currentStartState);
     bot.sendMessage(chatId, startMsg, {
       parse_mode: "Markdown",
-      reply_markup: getUserReplyKeyboard(user, state, state.adminIds.includes(chatId))
+      reply_markup: getUserReplyKeyboard(user, currentStartState, isStartAdmin)
+    }).catch(() => {
     });
   });
   bot.onText(/\/admin/, (msg) => {
@@ -94636,41 +95205,75 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
         }
       }
       if (!text || text.startsWith("/start") || text === "/admin") return;
-      if (cleanText === "\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646" || cleanText === "\u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A" || text.includes("\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646")) {
-        const user = db.getUser(chatId);
-        if (!user) return;
-        if (user.testUsed) {
-          bot.sendMessage(chatId, "\u274C \u0634\u0645\u0627 \u0642\u0628\u0644\u0627 \u0627\u0632 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062E\u0648\u062F \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0631\u062F\u0647\u200C\u0627\u06CC\u062F.");
+      const issueMainBotFreeTest = async (targetChatId, targetUser, optionId) => {
+        const state3 = db.getState();
+        const targetIsAdmin = isUserAdmin(targetChatId, state3);
+        if (state3.freeTestEnabled === false && !targetIsAdmin) {
+          bot.sendMessage(targetChatId, "\u26A0\uFE0F \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A.");
           return;
         }
-        bot.sendMessage(chatId, "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0634\u0645\u0627...");
+        const quota = getUserTestQuotaInfo(targetUser, state3);
+        if (!targetIsAdmin) {
+          if (quota.blocked) {
+            bot.sendMessage(targetChatId, "\u274C \u0627\u0645\u06A9\u0627\u0646 \u062F\u0631\u06CC\u0627\u0641\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0631\u0627\u06CC \u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.");
+            return;
+          }
+          if (!quota.canTake) {
+            const msgQuota = quota.limit === 1 ? "\u274C \u0634\u0645\u0627 \u0642\u0628\u0644\u0627\u064B \u0627\u0632 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062E\u0648\u062F \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0631\u062F\u0647\u200C\u0627\u06CC\u062F." : `\u274C \u0633\u0642\u0641 \u0645\u062C\u0627\u0632 \u062F\u0631\u06CC\u0627\u0641\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0634\u0645\u0627 (${quota.used} \u0627\u0632 ${quota.limit} \u0628\u0627\u0631) \u062A\u06A9\u0645\u06CC\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.`;
+            bot.sendMessage(targetChatId, msgQuota);
+            return;
+          }
+        }
+        const options = getEffectiveFreeTestOptions(state3);
+        if (!optionId && options.length > 1) {
+          const inline_keyboard = options.map((opt) => [
+            {
+              text: `\u{1F381} ${opt.name} (${opt.volumeGb}GB \u2022 ${opt.durationDays} \u0631\u0648\u0632) \u2014 ${opt.panelLabel}`,
+              callback_data: `free_test_opt_${opt.id}`
+            }
+          ]);
+          const quotaNote = targetIsAdmin ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F (\u0645\u062F\u06CC\u0631)" : formatQuotaSummaryFa(quota);
+          bot.sendMessage(
+            targetChatId,
+            `\u{1F381} <b>\u0627\u0646\u062A\u062E\u0627\u0628 \u06AF\u0631\u0648\u0647 / \u0633\u0631\u0648\u0631 \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646</b>
+
+\u{1F4CA} \u0633\u0647\u0645\u06CC\u0647 \u062A\u0633\u062A \u0634\u0645\u0627: <b>${escapeHtml2(quotaNote)}</b>
+
+\u0644\u0637\u0641\u0627\u064B \u06CC\u06A9\u06CC \u0627\u0632 \u06AF\u0631\u0648\u0647\u200C\u0647\u0627\u06CC \u062A\u0633\u062A \u0641\u0639\u0627\u0644 \u0632\u06CC\u0631 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
+            { parse_mode: "HTML", reply_markup: { inline_keyboard } }
+          );
+          return;
+        }
+        const selectedOption = (optionId ? options.find((o) => o.id === optionId) : null) || options[0];
+        bot.sendMessage(targetChatId, `\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \xAB${selectedOption.name}\xBB \u0634\u0645\u0627...`);
         try {
-          const state3 = db.getState();
-          const testInboundIds = state3.freeTestInboundIds && state3.freeTestInboundIds.length > 0 ? state3.freeTestInboundIds : state3.freeTestInboundId ? [state3.freeTestInboundId] : void 0;
-          const volGb = state3.freeTestVolumeGb !== void 0 ? Number(state3.freeTestVolumeGb) : 0;
-          const durDays = state3.freeTestDurationDays !== void 0 ? Number(state3.freeTestDurationDays) : 0;
-          const cleanUsername = user.username ? sanitizeCustomConfigName(user.username) : "";
-          const emailPrefix = cleanUsername || String(chatId);
+          const testInboundIds = selectedOption.inboundIds && selectedOption.inboundIds.length > 0 ? selectedOption.inboundIds : state3.freeTestInboundId ? [state3.freeTestInboundId] : void 0;
+          const volGb = selectedOption.volumeGb;
+          const durDays = selectedOption.durationDays;
+          const cleanUsername = targetUser.username ? sanitizeCustomConfigName(targetUser.username) : "";
+          const emailPrefix = cleanUsername || String(targetChatId);
           const uniqueSuffix = Date.now().toString().slice(-4);
           const clientEmail = `${emailPrefix}_test_${uniqueSuffix}`;
-          const panelType = state3.freeTestPanel || "sanaei";
+          const panelType = selectedOption.panelType || "sanaei";
+          const optionTitle = selectedOption.isDefaultFallback ? `\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 (${volGb}GB - ${durDays} \u0631\u0648\u0632)` : `\u062A\u0633\u062A ${selectedOption.name} (${volGb}GB - ${durDays} \u0631\u0648\u0632)`;
           const clientResult = await multiPanel.createClientConfig({
-            user,
+            user: targetUser,
             product: {
-              name: `\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 (${volGb}GB - ${durDays} \u0631\u0648\u0632)`,
+              name: optionTitle,
               volumeGb: volGb,
               durationDays: durDays,
               panelType,
               inboundIds: testInboundIds,
-              rebeccaInboundTags: state3.freeTestRebeccaTags && state3.freeTestRebeccaTags.length > 0 ? state3.freeTestRebeccaTags : state3.freeTestRebeccaInbounds,
+              rebeccaInboundTags: selectedOption.rebeccaInboundTags,
+              panel4InboundIds: selectedOption.panel4InboundIds,
               limitIp: 1
             },
             customName: clientEmail
           });
-          user.testUsed = true;
+          incrementUserTestCount(targetUser, state3);
           const testPurchase = {
             id: clientResult.clientEmail,
-            name: `\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 (${volGb}GB - ${durDays} \u0631\u0648\u0632)`,
+            name: optionTitle,
             price: 0,
             subId: clientResult.subId,
             subUrl: clientResult.subUrl,
@@ -94678,22 +95281,37 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
             rebeccaSubUrl: clientResult.rebeccaSubUrl,
             mroceanSubUrl: clientResult.mroceanSubUrl,
             mroceanPortalUrl: clientResult.mroceanPortalUrl,
+            panel4SubUrl: clientResult.panel4SubUrl,
+            panel4Details: clientResult.panel4Details,
             panelType: clientResult.panelType,
             volumeGb: volGb,
             durationDays: durDays,
             createdAt: (/* @__PURE__ */ new Date()).toISOString()
           };
-          user.purchases = user.purchases || [];
-          user.purchases.push(testPurchase);
-          db.saveUser(user);
-          bot.sendMessage(chatId, `\u2705 \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0633\u0627\u062E\u062A\u0647 \u0634\u062F!
+          targetUser.purchases = targetUser.purchases || [];
+          targetUser.purchases.push(testPurchase);
+          db.saveUser(targetUser);
+          const updatedQuota = getUserTestQuotaInfo(targetUser, state3);
+          const remainingLine = updatedQuota.limit > 0 ? `
+\u{1F522} \u0628\u0627\u0642\u06CC\u200C\u0645\u0627\u0646\u062F\u0647 \u0633\u0647\u0645\u06CC\u0647 \u062A\u0633\u062A \u0634\u0645\u0627: <b>${updatedQuota.remaining} \u0639\u062F\u062F</b>` : "";
+          bot.sendMessage(
+            targetChatId,
+            `\u2705 <b>\u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0633\u0627\u062E\u062A\u0647 \u0634\u062F!</b>
 
-\u062D\u062C\u0645: ${volGb}GB
-\u0632\u0645\u0627\u0646: ${durDays} \u0631\u0648\u0632`, { parse_mode: "Markdown" });
-          await sendServiceInfo(chatId, testPurchase);
+\u{1F5C2}\uFE0F \u06AF\u0631\u0648\u0647 / \u0633\u0631\u0648\u0631: <b>${escapeHtml2(selectedOption.name)}</b> (${escapeHtml2(selectedOption.panelLabel)})
+\u{1F4CA} \u062D\u062C\u0645: <b>${volGb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</b>
+\u23F3 \u0632\u0645\u0627\u0646: <b>${durDays} \u0631\u0648\u0632</b>${remainingLine}`,
+            { parse_mode: "HTML" }
+          );
+          await sendServiceInfo(targetChatId, testPurchase);
         } catch (err) {
-          bot.sendMessage(chatId, `\u274C \u062E\u0637\u0627 \u062F\u0631 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A: ${err.message}`);
+          bot.sendMessage(targetChatId, `\u274C \u062E\u0637\u0627 \u062F\u0631 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A: ${err.message}`);
         }
+      };
+      if (cleanText === "\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646" || cleanText === "\u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A" || text.includes("\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646")) {
+        const user = db.getUser(chatId);
+        if (!user) return;
+        await issueMainBotFreeTest(chatId, user);
         return;
       }
       if (cleanText === "\u067E\u0631\u0648\u0641\u0627\u06CC\u0644 \u0648 \u0645\u0648\u062C\u0648\u062F\u06CC" || cleanText === "\u067E\u0631\u0648\u0641\u0627\u06CC\u0644" || text.includes("\u067E\u0631\u0648\u0641\u0627\u06CC\u0644") || text.includes("\u0645\u0648\u062C\u0648\u062F\u06CC")) {
@@ -95237,6 +95855,99 @@ ${refLink}
             return;
           }
         }
+      }
+      if (data && data.startsWith("free_test_opt_")) {
+        const optId = data.replace("free_test_opt_", "").trim();
+        answerQuery({ text: "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0628\u0631\u0631\u0633\u06CC \u0648 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A..." });
+        const freshState = db.getState();
+        const targetIsAdmin = isUserAdmin(chatId, freshState);
+        if (freshState.freeTestEnabled === false && !targetIsAdmin) {
+          bot.sendMessage(chatId, "\u26A0\uFE0F \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A.");
+          return;
+        }
+        const quota = getUserTestQuotaInfo(user, freshState);
+        if (!targetIsAdmin) {
+          if (quota.blocked) {
+            bot.sendMessage(chatId, "\u274C \u0627\u0645\u06A9\u0627\u0646 \u062F\u0631\u06CC\u0627\u0641\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0631\u0627\u06CC \u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.");
+            return;
+          }
+          if (!quota.canTake) {
+            bot.sendMessage(
+              chatId,
+              quota.limit === 1 ? "\u274C \u0634\u0645\u0627 \u0642\u0628\u0644\u0627\u064B \u0627\u0632 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062E\u0648\u062F \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0631\u062F\u0647\u200C\u0627\u06CC\u062F." : `\u274C \u0633\u0642\u0641 \u0645\u062C\u0627\u0632 \u062F\u0631\u06CC\u0627\u0641\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0634\u0645\u0627 (${quota.used} \u0627\u0632 ${quota.limit} \u0628\u0627\u0631) \u062A\u06A9\u0645\u06CC\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.`
+            );
+            return;
+          }
+        }
+        const options = getEffectiveFreeTestOptions(freshState);
+        const selectedOption = options.find((o) => o.id === optId) || options[0];
+        if (!selectedOption) {
+          bot.sendMessage(chatId, "\u274C \u06AF\u0632\u06CC\u0646\u0647 \u062A\u0633\u062A \u0627\u0646\u062A\u062E\u0627\u0628\u200C\u0634\u062F\u0647 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.");
+          return;
+        }
+        bot.sendMessage(chatId, `\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \xAB${selectedOption.name}\xBB \u0634\u0645\u0627...`);
+        try {
+          const testInboundIds = selectedOption.inboundIds && selectedOption.inboundIds.length > 0 ? selectedOption.inboundIds : freshState.freeTestInboundId ? [freshState.freeTestInboundId] : void 0;
+          const volGb = selectedOption.volumeGb;
+          const durDays = selectedOption.durationDays;
+          const cleanUsername = user.username ? sanitizeCustomConfigName(user.username) : "";
+          const emailPrefix = cleanUsername || String(chatId);
+          const uniqueSuffix = Date.now().toString().slice(-4);
+          const clientEmail = `${emailPrefix}_test_${uniqueSuffix}`;
+          const panelType = selectedOption.panelType || "sanaei";
+          const optionTitle = selectedOption.isDefaultFallback ? `\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 (${volGb}GB - ${durDays} \u0631\u0648\u0632)` : `\u062A\u0633\u062A ${selectedOption.name} (${volGb}GB - ${durDays} \u0631\u0648\u0632)`;
+          const clientResult = await multiPanel.createClientConfig({
+            user,
+            product: {
+              name: optionTitle,
+              volumeGb: volGb,
+              durationDays: durDays,
+              panelType,
+              inboundIds: testInboundIds,
+              rebeccaInboundTags: selectedOption.rebeccaInboundTags,
+              panel4InboundIds: selectedOption.panel4InboundIds,
+              limitIp: 1
+            },
+            customName: clientEmail
+          });
+          incrementUserTestCount(user, freshState);
+          const testPurchase = {
+            id: clientResult.clientEmail,
+            name: optionTitle,
+            price: 0,
+            subId: clientResult.subId,
+            subUrl: clientResult.subUrl,
+            sanaeiSubUrl: clientResult.sanaeiSubUrl,
+            rebeccaSubUrl: clientResult.rebeccaSubUrl,
+            mroceanSubUrl: clientResult.mroceanSubUrl,
+            mroceanPortalUrl: clientResult.mroceanPortalUrl,
+            panel4SubUrl: clientResult.panel4SubUrl,
+            panel4Details: clientResult.panel4Details,
+            panelType: clientResult.panelType,
+            volumeGb: volGb,
+            durationDays: durDays,
+            createdAt: (/* @__PURE__ */ new Date()).toISOString()
+          };
+          user.purchases = user.purchases || [];
+          user.purchases.push(testPurchase);
+          db.saveUser(user);
+          const updatedQuota = getUserTestQuotaInfo(user, freshState);
+          const remainingLine = updatedQuota.limit > 0 ? `
+\u{1F522} \u0628\u0627\u0642\u06CC\u200C\u0645\u0627\u0646\u062F\u0647 \u0633\u0647\u0645\u06CC\u0647 \u062A\u0633\u062A \u0634\u0645\u0627: <b>${updatedQuota.remaining} \u0639\u062F\u062F</b>` : "";
+          bot.sendMessage(
+            chatId,
+            `\u2705 <b>\u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0633\u0627\u062E\u062A\u0647 \u0634\u062F!</b>
+
+\u{1F5C2}\uFE0F \u06AF\u0631\u0648\u0647 / \u0633\u0631\u0648\u0631: <b>${escapeHtml2(selectedOption.name)}</b> (${escapeHtml2(selectedOption.panelLabel)})
+\u{1F4CA} \u062D\u062C\u0645: <b>${volGb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</b>
+\u23F3 \u0632\u0645\u0627\u0646: <b>${durDays} \u0631\u0648\u0632</b>${remainingLine}`,
+            { parse_mode: "HTML" }
+          );
+          await sendServiceInfo(chatId, testPurchase);
+        } catch (err) {
+          bot.sendMessage(chatId, `\u274C \u062E\u0637\u0627 \u062F\u0631 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A: ${err.message}`);
+        }
+        return;
       }
       if (data && data.startsWith("approve_pay_")) {
         if (isAdmin) {
@@ -96690,6 +97401,56 @@ ${refLink}
         }
         db.updateState({ freeTestPanel: "mrocean" });
         answerQuery({ text: "\u0633\u0631\u0648\u0631 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0647 \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (MR OCEAN) \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F" });
+        sendTestSettingsMenu(chatId);
+        return;
+      }
+      if (data === "admin_set_test_panel_panel4") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        db.updateState({ freeTestPanel: "panel4" });
+        answerQuery({ text: "\u0633\u0631\u0648\u0631 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0647 \u067E\u0646\u0644 \u06F4 \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F" });
+        sendTestSettingsMenu(chatId);
+        return;
+      }
+      if (data === "admin_set_test_panel_sanaei_rebecca") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        db.updateState({ freeTestPanel: "sanaei_rebecca" });
+        answerQuery({ text: "\u0633\u0631\u0648\u0631 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0647 \u0633\u0646\u0627\u06CC\u06CC + \u0631\u0628\u06A9\u0627 \u0647\u0645\u0632\u0645\u0627\u0646 \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F" });
+        sendTestSettingsMenu(chatId);
+        return;
+      }
+      if (data === "admin_set_test_panel_sanaei_mrocean") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        db.updateState({ freeTestPanel: "sanaei_mrocean" });
+        answerQuery({ text: "\u0633\u0631\u0648\u0631 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0647 \u0633\u0646\u0627\u06CC\u06CC + \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 \u0647\u0645\u0632\u0645\u0627\u0646 \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F" });
+        sendTestSettingsMenu(chatId);
+        return;
+      }
+      if (data === "admin_set_test_panel_rebecca_mrocean") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        db.updateState({ freeTestPanel: "rebecca_mrocean" });
+        answerQuery({ text: "\u0633\u0631\u0648\u0631 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0647 \u0631\u0628\u06A9\u0627 + \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 \u0647\u0645\u0632\u0645\u0627\u0646 \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F" });
+        sendTestSettingsMenu(chatId);
+        return;
+      }
+      if (data === "admin_set_test_panel_all") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        db.updateState({ freeTestPanel: "all" });
+        answerQuery({ text: "\u0633\u0631\u0648\u0631 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0647 \u0647\u0645\u0647 \u06F4 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646 \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F" });
         sendTestSettingsMenu(chatId);
         return;
       }
@@ -98264,6 +99025,7 @@ var init_bot = __esm({
     init_accounting();
     init_pdfGenerator();
     init_dist();
+    init_freeTestHelper();
     bot = null;
     isPolling = false;
     botGeneration = 0;
@@ -98313,6 +99075,7 @@ init_panel4();
 init_multiPanel();
 init_crypto();
 init_resellerBotManager();
+init_freeTestHelper();
 var currentDir = typeof __dirname !== "undefined" ? __dirname : process.cwd();
 process.on("uncaughtException", (err) => {
   console.error("[Process UncaughtException - Prevented Crash]:", err?.message || err);
@@ -98408,6 +99171,10 @@ async function startServer() {
       freeTestInboundIds,
       freeTestRebeccaInbounds,
       freeTestRebeccaTags,
+      freeTestPanel4InboundIds,
+      freeTestOptions,
+      freeTestMaxPerUser,
+      freeTestDefaultSellerQuota,
       referralRewardToman,
       adminIds,
       cardNumber,
@@ -98424,14 +99191,13 @@ async function startServer() {
       customVolumePanelType,
       customVolumeEnabled
     } = req.body;
-    const updates = {
-      botToken,
-      freeTestVolumeGb: Number(freeTestVolumeGb) || 0,
-      freeTestDurationDays: Number(freeTestDurationDays) || 0,
-      freeTestEnabled: freeTestEnabled !== void 0 ? Boolean(freeTestEnabled) : true,
-      freeTestPanel: freeTestPanel || "sanaei",
-      referralRewardToman: Number(referralRewardToman) || 0
-    };
+    const updates = {};
+    if (botToken !== void 0) updates.botToken = botToken;
+    if (freeTestVolumeGb !== void 0) updates.freeTestVolumeGb = Number(freeTestVolumeGb) || 0;
+    if (freeTestDurationDays !== void 0) updates.freeTestDurationDays = Number(freeTestDurationDays) || 0;
+    if (freeTestEnabled !== void 0) updates.freeTestEnabled = Boolean(freeTestEnabled);
+    if (freeTestPanel !== void 0) updates.freeTestPanel = freeTestPanel || "sanaei";
+    if (referralRewardToman !== void 0) updates.referralRewardToman = Number(referralRewardToman) || 0;
     if (cardNumber !== void 0) updates.cardNumber = cardNumber;
     if (cardHolder !== void 0) updates.cardHolder = cardHolder;
     if (supportUsername !== void 0) updates.supportUsername = supportUsername;
@@ -98452,6 +99218,29 @@ async function startServer() {
     }
     if (freeTestInboundIds !== void 0) {
       updates.freeTestInboundIds = parseInboundIds(freeTestInboundIds);
+    }
+    if (freeTestPanel4InboundIds !== void 0) {
+      updates.freeTestPanel4InboundIds = parseInboundIds(freeTestPanel4InboundIds);
+    }
+    if (freeTestMaxPerUser !== void 0 && freeTestMaxPerUser !== "") {
+      updates.freeTestMaxPerUser = Math.max(-1, Math.floor(Number(freeTestMaxPerUser) || 0));
+    }
+    if (freeTestDefaultSellerQuota !== void 0 && freeTestDefaultSellerQuota !== "") {
+      updates.freeTestDefaultSellerQuota = Math.max(-1, Math.floor(Number(freeTestDefaultSellerQuota) || 0));
+    }
+    if (Array.isArray(freeTestOptions)) {
+      updates.freeTestOptions = freeTestOptions.filter((opt) => opt && String(opt.name || "").trim() !== "").map((opt, idx) => ({
+        id: opt.id ? String(opt.id) : `ft_${Date.now()}_${idx}`,
+        name: String(opt.name).trim(),
+        categoryId: opt.categoryId ? String(opt.categoryId) : void 0,
+        panelType: String(opt.panelType || "sanaei").trim(),
+        volumeGb: Math.max(0.05, Number(opt.volumeGb) || 1),
+        durationDays: Math.max(1, Number(opt.durationDays) || 1),
+        inboundIds: Array.isArray(opt.inboundIds) ? parseInboundIds(opt.inboundIds) : void 0,
+        rebeccaInboundTags: Array.isArray(opt.rebeccaInboundTags) ? opt.rebeccaInboundTags.map((t) => String(t).trim()).filter(Boolean) : void 0,
+        panel4InboundIds: Array.isArray(opt.panel4InboundIds) ? parseInboundIds(opt.panel4InboundIds) : void 0,
+        enabled: opt.enabled !== false
+      }));
     }
     if (adminIds !== void 0) {
       updates.adminIds = Array.isArray(adminIds) ? adminIds.map((id) => parseInt(id)).filter((id) => !isNaN(id)) : [];
@@ -99086,15 +99875,44 @@ async function startServer() {
     res.json({ success: true, user, users: db.getState().users });
   });
   api.post("/users/:chatId/reset-test", (req, res) => {
-    const { testUsed } = req.body;
+    const { testUsed, testCount, freeTestLimit } = req.body;
     const user = db.getUser(parseInt(req.params.chatId));
     if (!user) return res.status(404).json({ success: false, message: "User not found" });
-    user.testUsed = !!testUsed;
+    if (freeTestLimit !== void 0) {
+      if (freeTestLimit === null || freeTestLimit === "") {
+        delete user.freeTestLimit;
+      } else {
+        const parsedLimit = Math.floor(Number(freeTestLimit));
+        if (!isNaN(parsedLimit)) {
+          user.freeTestLimit = Math.max(-1, parsedLimit);
+        }
+      }
+    }
+    if (testCount !== void 0 && testCount !== null && testCount !== "") {
+      const parsedCount = Math.max(0, Math.floor(Number(testCount) || 0));
+      user.testCount = parsedCount;
+      user.testUsed = parsedCount > 0 && testUsed !== false;
+    } else if (testUsed !== void 0) {
+      user.testUsed = !!testUsed;
+      if (!testUsed) {
+        user.testCount = 0;
+      } else if (!user.testCount || user.testCount < 1) {
+        user.testCount = 1;
+      }
+    }
     db.saveUser(user);
-    res.json({ success: true, testUsed: user.testUsed });
+    const quota = getUserTestQuotaInfo(user, db.getState());
+    res.json({
+      success: true,
+      testUsed: user.testUsed,
+      testCount: user.testCount || 0,
+      freeTestLimit: user.freeTestLimit ?? null,
+      quota,
+      user
+    });
   });
   api.post("/users/:chatId/seller-limits", async (req, res) => {
-    const { debtLimit, debtVolume, debt, sellerDiscount, sellerDiscounts, isUnlimitedLimit } = req.body;
+    const { debtLimit, debtVolume, debt, sellerDiscount, sellerDiscounts, isUnlimitedLimit, freeTestLimit, resetTestCount } = req.body;
     const user = db.getUser(parseInt(req.params.chatId));
     if (!user) return res.status(404).json({ success: false, message: "\u06A9\u0627\u0631\u0628\u0631 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F" });
     if (debtLimit !== void 0) {
@@ -99136,6 +99954,18 @@ async function startServer() {
     }
     if (sellerDiscount !== void 0) user.sellerDiscount = Number(sellerDiscount) || 0;
     if (sellerDiscounts !== void 0) user.sellerDiscounts = sellerDiscounts;
+    if (freeTestLimit !== void 0) {
+      if (freeTestLimit === null || freeTestLimit === "") {
+        delete user.freeTestLimit;
+      } else {
+        const parsedFt = Math.floor(Number(freeTestLimit));
+        if (!isNaN(parsedFt)) user.freeTestLimit = Math.max(-1, parsedFt);
+      }
+    }
+    if (resetTestCount === true) {
+      user.testCount = 0;
+      user.testUsed = false;
+    }
     if (req.body.portalUsername !== void 0) user.portalUsername = String(req.body.portalUsername).trim();
     if (req.body.portalPassword !== void 0) user.portalPassword = String(req.body.portalPassword).trim();
     db.saveUser(user);
@@ -99500,11 +100330,30 @@ async function startServer() {
           cardNumber: state.cardNumber || "\u06F6\u06F0\u06F3\u06F7\u06F9\u06F9\u06F7\u06F9\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8",
           cardHolder: state.cardHolder || "\u0645\u062F\u06CC\u0631\u06CC\u062A \u062D\u0633\u0627\u0628"
         },
-        freeTest: {
-          enabled: state.freeTestEnabled !== false,
-          volumeGb: state.freeTestVolumeGb !== void 0 ? Number(state.freeTestVolumeGb) : 1,
-          durationDays: state.freeTestDurationDays !== void 0 ? Number(state.freeTestDurationDays) : 3
-        },
+        freeTest: (() => {
+          const sellerQuota = getUserTestQuotaInfo(user, state);
+          const ftOptions = getEffectiveFreeTestOptions(state);
+          return {
+            enabled: state.freeTestEnabled !== false && !sellerQuota.blocked,
+            volumeGb: ftOptions[0]?.volumeGb ?? (state.freeTestVolumeGb !== void 0 ? Number(state.freeTestVolumeGb) : 1),
+            durationDays: ftOptions[0]?.durationDays ?? (state.freeTestDurationDays !== void 0 ? Number(state.freeTestDurationDays) : 3),
+            usedCount: sellerQuota.used,
+            limit: sellerQuota.limit,
+            remaining: sellerQuota.remaining,
+            blocked: sellerQuota.blocked,
+            canTake: state.freeTestEnabled !== false && sellerQuota.canTake,
+            options: ftOptions.map((opt) => ({
+              id: opt.id,
+              name: opt.name,
+              categoryId: opt.categoryId,
+              categoryName: opt.categoryName,
+              panelType: opt.panelType,
+              panelLabel: opt.panelLabel,
+              volumeGb: opt.volumeGb,
+              durationDays: opt.durationDays
+            }))
+          };
+        })(),
         customVolume: {
           enabled: state.customVolumeEnabled !== false,
           pricePerGb: user.customVolumePricePerGb || state.customVolumePricePerGb || 3e3,
@@ -99964,33 +100813,46 @@ async function startServer() {
     try {
       const user = resolveSeller(req.params.chatId);
       if (!user || !user.isSeller) return res.status(404).json({ success: false, message: "\u0647\u0645\u06A9\u0627\u0631 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." });
-      const chatId = user.chatId;
       const state = db.getState();
       if (state.freeTestEnabled === false) {
         return res.status(400).json({ success: false, message: "\u0633\u0631\u0648\u06CC\u0633 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A." });
       }
-      const { customName } = req.body;
-      const volGb = state.freeTestVolumeGb !== void 0 ? Number(state.freeTestVolumeGb) : 1;
-      const durDays = state.freeTestDurationDays !== void 0 ? Number(state.freeTestDurationDays) : 3;
-      const testInboundIds = state.freeTestInboundIds && state.freeTestInboundIds.length > 0 ? state.freeTestInboundIds : state.freeTestInboundId ? [state.freeTestInboundId] : void 0;
-      const panelType = state.freeTestPanel || "sanaei";
+      const sellerQuota = getUserTestQuotaInfo(user, state);
+      if (sellerQuota.blocked) {
+        return res.status(403).json({ success: false, message: "\u062F\u0633\u062A\u0631\u0633\u06CC \u062F\u0631\u06CC\u0627\u0641\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0631\u0627\u06CC \u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631\u06CC\u062A \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A." });
+      }
+      if (!sellerQuota.canTake) {
+        return res.status(403).json({
+          success: false,
+          message: `\u0633\u0642\u0641 \u0645\u062C\u0627\u0632 \u062F\u0631\u06CC\u0627\u0641\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0634\u0645\u0627 (${sellerQuota.used} \u0627\u0632 ${sellerQuota.limit} \u0639\u062F\u062F) \u062A\u06A9\u0645\u06CC\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.`
+        });
+      }
+      const { customName, optionId } = req.body;
+      const options = getEffectiveFreeTestOptions(state);
+      const selectedOption = (optionId ? options.find((o) => o.id === String(optionId)) : null) || options[0];
+      const volGb = selectedOption.volumeGb;
+      const durDays = selectedOption.durationDays;
+      const testInboundIds = selectedOption.inboundIds && selectedOption.inboundIds.length > 0 ? selectedOption.inboundIds : state.freeTestInboundId ? [state.freeTestInboundId] : void 0;
+      const panelType = selectedOption.panelType || "sanaei";
       const cleanCustom = String(customName || `test_${Date.now().toString().slice(-4)}`).trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+      const optionTitle = selectedOption.isDefaultFallback ? `\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 (${volGb}GB - ${durDays} \u0631\u0648\u0632)` : `\u062A\u0633\u062A ${selectedOption.name} (${volGb}GB - ${durDays} \u0631\u0648\u0632)`;
       const clientResult = await multiPanel.createClientConfig({
         user,
         product: {
-          name: `\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 (${volGb}GB - ${durDays} \u0631\u0648\u0632)`,
+          name: optionTitle,
           volumeGb: volGb,
           durationDays: durDays,
           panelType,
           inboundIds: testInboundIds,
-          rebeccaInboundTags: state.freeTestRebeccaTags && state.freeTestRebeccaTags.length > 0 ? state.freeTestRebeccaTags : state.freeTestRebeccaInbounds,
+          rebeccaInboundTags: selectedOption.rebeccaInboundTags,
+          panel4InboundIds: selectedOption.panel4InboundIds,
           limitIp: 1
         },
         customName: cleanCustom
       });
       const newPurchase = {
         id: clientResult.clientEmail,
-        name: `\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 (${volGb}GB - ${durDays} \u0631\u0648\u0632)`,
+        name: optionTitle,
         price: 0,
         subId: clientResult.subId,
         subUrl: clientResult.subUrl,
@@ -100007,9 +100869,10 @@ async function startServer() {
       };
       user.purchases = user.purchases || [];
       user.purchases.push(newPurchase);
+      incrementUserTestCount(user, state);
       db.saveUser(user);
       let qrCodeDataUrl = "";
-      const mainSub = newPurchase.subUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || "";
+      const mainSub = newPurchase.subUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || newPurchase.mroceanSubUrl || newPurchase.panel4SubUrl || "";
       if (mainSub) {
         try {
           qrCodeDataUrl = await import_qrcode3.default.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -100019,15 +100882,22 @@ async function startServer() {
       let cleanMessage = `\u{1F381} <b>\u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0622\u0645\u0627\u062F\u0647 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0627\u0633\u062A</b>
 
 \u{1F464} <b>\u0639\u0646\u0648\u0627\u0646:</b> <code>${customName || newPurchase.name}</code>
+\u{1F5C2}\uFE0F <b>\u06AF\u0631\u0648\u0647 / \u0633\u0631\u0648\u0631:</b> ${selectedOption.name} (${formatPanelsLabel(panelType)})
 \u{1F4CA} <b>\u062D\u062C\u0645 \u062A\u0633\u062A:</b> ${volGb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A
 \u23F3 <b>\u0645\u062F\u062A \u0627\u0639\u062A\u0628\u0627\u0631:</b> ${durDays} \u0631\u0648\u0632
 
 `;
-      if (newPurchase.sanaeiSubUrl) {
-        cleanMessage += `\u{1F517} <b>\u0644\u06CC\u0646\u06A9 \u0627\u062A\u0635\u0627\u0644:</b>
-<code>${newPurchase.sanaeiSubUrl}</code>
-
-`;
+      const multiLinks = [];
+      if (newPurchase.sanaeiSubUrl) multiLinks.push(`\u{1F535} <b>\u0644\u06CC\u0646\u06A9 \u0633\u0646\u0627\u06CC\u06CC:</b>
+<code>${newPurchase.sanaeiSubUrl}</code>`);
+      if (newPurchase.rebeccaSubUrl) multiLinks.push(`\u{1F7E3} <b>\u0644\u06CC\u0646\u06A9 \u0631\u0628\u06A9\u0627:</b>
+<code>${newPurchase.rebeccaSubUrl}</code>`);
+      if (newPurchase.mroceanSubUrl) multiLinks.push(`\u{1F30A} <b>\u0644\u06CC\u0646\u06A9 \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646:</b>
+<code>${newPurchase.mroceanSubUrl}</code>`);
+      if (newPurchase.panel4SubUrl) multiLinks.push(`\u{1F538} <b>\u0644\u06CC\u0646\u06A9 \u067E\u0646\u0644 \u06F4:</b>
+<code>${newPurchase.panel4SubUrl}</code>`);
+      if (multiLinks.length > 0) {
+        cleanMessage += multiLinks.join("\n\n") + "\n\n";
       } else if (newPurchase.subUrl) {
         cleanMessage += `\u{1F517} <b>\u0644\u06CC\u0646\u06A9 \u0627\u062A\u0635\u0627\u0644:</b>
 <code>${newPurchase.subUrl}</code>
@@ -100035,12 +100905,14 @@ async function startServer() {
 `;
       }
       cleanMessage += `\u26A1 <i>\u062C\u0647\u062A \u0627\u062A\u0635\u0627\u0644 \u0644\u06CC\u0646\u06A9 \u0641\u0648\u0642 \u0631\u0627 \u062F\u0631 \u0646\u0631\u0645\u200C\u0627\u0641\u0632\u0627\u0631 \u0648\u0627\u0631\u062F \u0646\u0645\u0627\u06CC\u06CC\u062F.</i>`;
+      const updatedQuota = getUserTestQuotaInfo(user, state);
       res.json({
         success: true,
         message: "\u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0635\u0627\u062F\u0631 \u0634\u062F.",
         purchase: newPurchase,
         qrCodeDataUrl,
-        cleanMessage
+        cleanMessage,
+        freeTestQuota: updatedQuota
       });
     } catch (e) {
       res.status(500).json({ success: false, message: e.message || "\u062E\u0637\u0627 \u062F\u0631 \u0627\u06CC\u062C\u0627\u062F \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A" });
@@ -100153,11 +101025,26 @@ async function startServer() {
       const sortedOrders = [...user.sellerBot?.orders || []].sort(
         (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
       );
+      const availableFreeTestOptions = getEffectiveFreeTestOptions(state).map((opt) => ({
+        id: opt.id,
+        name: opt.name,
+        categoryId: opt.categoryId,
+        categoryName: opt.categoryName,
+        panelType: opt.panelType,
+        panelLabel: opt.panelLabel,
+        volumeGb: opt.volumeGb,
+        durationDays: opt.durationDays
+      }));
+      const sellerFreeTestQuota = getUserTestQuotaInfo(user, state);
+      const botFreeTestUsed = getSellerBotFreeTestUsage(user);
       res.json({
         success: true,
         sellerBot: user.sellerBot ? {
           ...user.sellerBot,
           botName: cleanBotName,
+          freeTestMaxPerBuyer: user.sellerBot.freeTestMaxPerBuyer !== void 0 ? user.sellerBot.freeTestMaxPerBuyer : 1,
+          freeTestTotalLimit: user.sellerBot.freeTestTotalLimit !== void 0 ? user.sellerBot.freeTestTotalLimit : 0,
+          freeTestAllowedOptionIds: Array.isArray(user.sellerBot.freeTestAllowedOptionIds) ? user.sellerBot.freeTestAllowedOptionIds : [],
           orders: sortedOrders,
           buyers: mergedBuyers
         } : {
@@ -100174,11 +101061,17 @@ async function startServer() {
           cardHolder: "",
           autoDeliverAfterPayment: false,
           freeTestEnabled: true,
+          freeTestMaxPerBuyer: 1,
+          freeTestTotalLimit: 0,
+          freeTestAllowedOptionIds: [],
           orders: [],
           buyers: []
         },
         status,
         products,
+        availableFreeTestOptions,
+        sellerFreeTestQuota,
+        botFreeTestUsed,
         customVolume: {
           wholesalePricePerGb: wholesaleVolGbPrice,
           retailPricePerGb: retailVolGbPrice,
@@ -100215,6 +101108,9 @@ async function startServer() {
         freeTestEnabled,
         freeTestVolumeGb,
         freeTestDurationDays,
+        freeTestMaxPerBuyer,
+        freeTestTotalLimit,
+        freeTestAllowedOptionIds,
         referralRewardToman,
         coupons
       } = req.body;
@@ -100241,6 +101137,9 @@ async function startServer() {
         freeTestEnabled: freeTestEnabled !== void 0 ? !!freeTestEnabled : currentBot.freeTestEnabled !== false,
         freeTestVolumeGb: freeTestVolumeGb ? Number(freeTestVolumeGb) : currentBot.freeTestVolumeGb,
         freeTestDurationDays: freeTestDurationDays ? Number(freeTestDurationDays) : currentBot.freeTestDurationDays,
+        freeTestMaxPerBuyer: freeTestMaxPerBuyer !== void 0 && freeTestMaxPerBuyer !== "" ? Math.max(-1, Math.floor(Number(freeTestMaxPerBuyer) || 0)) : currentBot.freeTestMaxPerBuyer !== void 0 ? currentBot.freeTestMaxPerBuyer : 1,
+        freeTestTotalLimit: freeTestTotalLimit !== void 0 && freeTestTotalLimit !== "" ? Math.max(-1, Math.floor(Number(freeTestTotalLimit) || 0)) : currentBot.freeTestTotalLimit !== void 0 ? currentBot.freeTestTotalLimit : 0,
+        freeTestAllowedOptionIds: Array.isArray(freeTestAllowedOptionIds) ? freeTestAllowedOptionIds.map((id) => String(id)).filter(Boolean) : Array.isArray(currentBot.freeTestAllowedOptionIds) ? currentBot.freeTestAllowedOptionIds : [],
         referralRewardToman: referralRewardToman !== void 0 ? Math.max(0, Number(referralRewardToman) || 0) : currentBot.referralRewardToman || 0,
         coupons: Array.isArray(coupons) ? coupons : currentBot.coupons || [],
         orders: currentBot.orders || [],
@@ -101117,30 +102016,33 @@ async function startServer() {
   rootProviderRouter.all("/create", handleProviderPurchaseRequest);
   app.use("/", rootProviderRouter);
   app.use("/api", api);
+  const isValidBuiltDir = (dir) => {
+    try {
+      const idxPath = import_path5.default.join(dir, "index.html");
+      const assetsDir = import_path5.default.join(dir, "assets");
+      if (!import_fs4.default.existsSync(idxPath) || !import_fs4.default.existsSync(assetsDir)) return false;
+      const html = import_fs4.default.readFileSync(idxPath, "utf8");
+      if (html.includes("/src/main.tsx")) return false;
+      return import_fs4.default.existsSync(import_path5.default.join(assetsDir, "app.js")) || import_fs4.default.readdirSync(assetsDir).some((f) => f.endsWith(".js"));
+    } catch {
+      return false;
+    }
+  };
   const candidateDirs = [
-    currentDir,
     import_path5.default.join(currentDir, "dist"),
     import_path5.default.join(process.cwd(), "dist"),
+    currentDir,
     import_path5.default.join(currentDir, "assets", "prebuilt"),
     import_path5.default.join(process.cwd(), "assets", "prebuilt"),
-    process.cwd(),
     import_path5.default.resolve(currentDir, "..", "dist"),
     import_path5.default.resolve(process.cwd(), "..", "dist"),
     import_path5.default.resolve(currentDir, "..", "assets", "prebuilt")
   ];
   let resolvedDistDir = null;
   for (const dir of candidateDirs) {
-    if (import_fs4.default.existsSync(import_path5.default.join(dir, "index.html")) && import_fs4.default.existsSync(import_path5.default.join(dir, "assets"))) {
+    if (isValidBuiltDir(dir)) {
       resolvedDistDir = dir;
       break;
-    }
-  }
-  if (!resolvedDistDir) {
-    for (const dir of candidateDirs) {
-      if (import_fs4.default.existsSync(import_path5.default.join(dir, "index.html"))) {
-        resolvedDistDir = dir;
-        break;
-      }
     }
   }
   const sendEmergencyHtml = (res) => {
@@ -101186,23 +102088,51 @@ async function startServer() {
         });
       }
     }
-    const rootIndex = import_path5.default.join(process.cwd(), "index.html");
-    if (import_fs4.default.existsSync(rootIndex)) {
-      return res.sendFile(rootIndex, (err) => {
-        if (err && !res.headersSent) {
-          sendEmergencyHtml(res);
-        }
-      });
-    }
     sendEmergencyHtml(res);
   };
-  app.get(["/seller", "/seller/*", "/portal", "/portal/*"], (req, res, next) => {
-    if (!resolvedDistDir && process.env.NODE_ENV !== "production") {
-      return next();
+  const isBundledRuntime = import_path5.default.basename(currentDir) === "dist" || process.env.NODE_ENV === "production";
+  let useStaticProduction = isBundledRuntime;
+  if (!useStaticProduction) {
+    try {
+      const { createServer: createViteServer } = await import("vite");
+      const vite = await createViteServer({
+        server: {
+          middlewareMode: true,
+          watch: {
+            ignored: ["**/db.json", "**/db.json.bak", "**/*.json", "**/backups/**", "**/*.log", "**/auto_backup_*"]
+          }
+        },
+        appType: "spa"
+      });
+      app.use(vite.middlewares);
+      app.use("*", async (req, res, next) => {
+        if (req.originalUrl.startsWith("/api")) {
+          return next();
+        }
+        const hasKey = !!extractResellerApiKey(req);
+        const isProviderPath = /^\/(v1|provider|reseller|products|services)/i.test(req.path);
+        if (hasKey || isProviderPath) {
+          return handleProviderRootDispatch(req, res);
+        }
+        try {
+          const indexPath = import_path5.default.resolve(process.cwd(), "index.html");
+          let template = import_fs4.default.readFileSync(indexPath, "utf-8");
+          template = await vite.transformIndexHtml(req.originalUrl, template);
+          res.status(200).set({ "Content-Type": "text/html" }).end(template);
+        } catch (e) {
+          vite.ssrFixStacktrace(e);
+          next(e);
+        }
+      });
+    } catch (viteErr) {
+      console.warn("[Server] Vite dev middleware unavailable, falling back to static dist:", viteErr?.message);
+      useStaticProduction = true;
     }
-    return sendSpaHtml(req, res);
-  });
-  if (process.env.NODE_ENV === "production" || resolvedDistDir) {
+  }
+  if (useStaticProduction) {
+    app.get(["/seller", "/seller/*", "/portal", "/portal/*"], (req, res) => {
+      return sendSpaHtml(req, res);
+    });
     if (resolvedDistDir) {
       app.use(import_express.default.static(resolvedDistDir, {
         setHeaders: (res, filePath) => {
@@ -101224,37 +102154,6 @@ async function startServer() {
         return handleProviderRootDispatch(req, res);
       }
       return sendSpaHtml(req, res);
-    });
-  } else {
-    const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        watch: {
-          ignored: ["**/db.json", "**/db.json.bak", "**/*.json", "**/backups/**", "**/*.log", "**/auto_backup_*"]
-        }
-      },
-      appType: "spa"
-    });
-    app.use(vite.middlewares);
-    app.use("*", async (req, res, next) => {
-      if (req.originalUrl.startsWith("/api")) {
-        return next();
-      }
-      const hasKey = !!extractResellerApiKey(req);
-      const isProviderPath = /^\/(v1|provider|reseller|products|services)/i.test(req.path);
-      if (hasKey || isProviderPath) {
-        return handleProviderRootDispatch(req, res);
-      }
-      try {
-        const indexPath = import_path5.default.resolve(process.cwd(), "index.html");
-        let template = import_fs4.default.readFileSync(indexPath, "utf-8");
-        template = await vite.transformIndexHtml(req.originalUrl, template);
-        res.status(200).set({ "Content-Type": "text/html" }).end(template);
-      } catch (e) {
-        vite.ssrFixStacktrace(e);
-        next(e);
-      }
     });
   }
   const isExplicitPort = Boolean(process.env.PORT);

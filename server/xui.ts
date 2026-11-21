@@ -51,6 +51,12 @@ class XuiClient {
       msg.includes('timeout') || msg.includes('ECONNREFUSED') || msg.includes('ETIMEDOUT');
   }
 
+  private isPlaceholderPanelUrl(url?: string): boolean {
+    if (!url || typeof url !== 'string') return true;
+    const trimmed = url.trim().toLowerCase();
+    return !trimmed || trimmed.includes('test-xui.com') || trimmed.includes('example.com');
+  }
+
   private async getAuthOptions(panelOverride?: any) {
     const state = db.getState();
     const panel = panelOverride || state.panel;
@@ -59,8 +65,8 @@ class XuiClient {
     const hasApiKey = panel.apiKey && panel.apiKey.trim() !== '';
     const hasUserPass = (panel.username && panel.username.trim() !== '') && (panel.password && panel.password.trim() !== '');
 
-    if (!panel.url || (!hasApiKey && !hasUserPass)) {
-      throw new Error('مشخصات پنل کامل نیست. لطفا آبرس کامل پنل را به همراه «نام کاربری و رمز ورود» و یا «کلید API Key» وارد نمایید.');
+    if (!panel.url || this.isPlaceholderPanelUrl(panel.url) || (!hasApiKey && !hasUserPass)) {
+      throw new Error('مشخصات پنل کامل نیست. لطفا آدرس کامل پنل را به همراه «نام کاربری و رمز ورود» و یا «کلید API Key» وارد نمایید.');
     }
     
     // Clear cookie and prefix cache if connection details changed
@@ -331,7 +337,7 @@ class XuiClient {
         const panel = (state.panel?.panelType !== 'rebecca' ? state.panel : {}) || {};
         const hasApiKey = panel.apiKey && panel.apiKey.trim() !== '';
         const hasUserPass = (panel.username && panel.username.trim() !== '') && (panel.password && panel.password.trim() !== '');
-        if (!panel.url || (!hasApiKey && !hasUserPass)) {
+        if (!panel.url || this.isPlaceholderPanelUrl(panel.url) || (!hasApiKey && !hasUserPass)) {
           return [];
         }
 
@@ -1639,7 +1645,7 @@ class XuiClient {
   }> {
     try {
       const state = db.getState();
-      if (!state.panel?.url) {
+      if (!state.panel?.url || this.isPlaceholderPanelUrl(state.panel.url)) {
         return { onlineCount: 0, totalClients: 0, clients: [] };
       }
 

@@ -358,13 +358,27 @@ do_update() {
   TARGET_DIR="$(pwd -P 2>/dev/null || pwd)"
   ensure_valid_cwd "$TARGET_DIR"
 
-  # 1. Secure backup of current database & env FIRST
-  if [ -f "db.json" ]; then
-    echo -e "${GREEN}📦 Backing up database (db.json)...${NC}"
-    cp db.json /tmp/db.json.bak 2>/dev/null || cp db.json ../db.json.bak 2>/dev/null
+  # 1. Secure backup of current database & env FIRST (never overwrite real backups with dummy template)
+  is_real_db_file() {
+    local f="$1"
+    [ -f "$f" ] || return 1
+    grep -q '"botToken"' "$f" 2>/dev/null || return 1
+    if grep -q "123456789:ABC" "$f" 2>/dev/null || grep -q '"botToken":""' "$f" 2>/dev/null; then
+      return 1
+    fi
+    return 0
+  }
+
+  if is_real_db_file "db.json"; then
+    echo -e "${GREEN}📦 Backing up real database (db.json)...${NC}"
+    cp db.json /tmp/db.json.bak 2>/dev/null || cp db.json ../db.json.bak 2>/dev/null || true
+    cp db.json /root/.sanaei_safe_db_backup.json 2>/dev/null || true
+    cp db.json /tmp/sanaei_db_backup.json 2>/dev/null || true
+  elif [ -f "db.json" ]; then
+    echo -e "${YELLOW}ℹ️ Current db.json is template/empty; keeping existing external backups untouched.${NC}"
   fi
   if [ -f ".env" ]; then
-    cp .env /tmp/.env.bak 2>/dev/null || cp .env ../.env.bak 2>/dev/null
+    cp .env /tmp/.env.bak 2>/dev/null || cp .env ../.env.bak 2>/dev/null || true
   fi
 
   # 2. Stop running services BEFORE git pull/update so 100% of VPS RAM is free and no process gets OOM-killed
@@ -387,13 +401,26 @@ do_update() {
   ensure_valid_cwd "$TARGET_DIR"
   ensure_swap_and_memory
 
-  # Restore state database safely
-  if [ -f "/tmp/db.json.bak" ]; then
-    cp /tmp/db.json.bak db.json
-    echo -e "${GREEN}✅ Database and user records restored successfully.${NC}"
-  elif [ -f "../db.json.bak" ]; then
-    cp ../db.json.bak db.json
-    echo -e "${GREEN}✅ Database and user records restored successfully.${NC}"
+  # Restore state database safely from first verified real backup
+  RESTORED_DB=0
+  for cand in "/tmp/db.json.bak" "/root/.sanaei_safe_db_backup.json" "/tmp/sanaei_db_backup.json" "../db.json.bak" "./db.json.bak"; do
+    if is_real_db_file "$cand"; then
+      cp "$cand" db.json
+      echo -e "${GREEN}✅ Database and user records restored successfully from $cand.${NC}"
+      RESTORED_DB=1
+      break
+    fi
+  done
+
+  if [ "$RESTORED_DB" -eq 0 ] && [ -d "./backups" ]; then
+    for bfile in $(ls -1t ./backups/backup_*.json 2>/dev/null); do
+      if is_real_db_file "$bfile"; then
+        cp "$bfile" db.json
+        echo -e "${GREEN}✅ Database restored from snapshot $bfile.${NC}"
+        RESTORED_DB=1
+        break
+      fi
+    done
   fi
 
   if [ -f "/tmp/.env.bak" ]; then

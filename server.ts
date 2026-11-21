@@ -17,6 +17,13 @@ import { panel4 } from "./server/panel4.js";
 import { multiPanel } from "./server/multiPanel.js";
 import { encryptData, decryptData } from "./server/crypto.js";
 import { resellerBotManager } from "./server/resellerBotManager.js";
+import {
+  getEffectiveFreeTestOptions,
+  getUserTestQuotaInfo,
+  getSellerBotFreeTestUsage,
+  incrementUserTestCount,
+  formatPanelsLabel
+} from "./server/freeTestHelper.js";
 
 const currentDir = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
 
@@ -150,6 +157,10 @@ async function startServer() {
       freeTestInboundIds,
       freeTestRebeccaInbounds,
       freeTestRebeccaTags,
+      freeTestPanel4InboundIds,
+      freeTestOptions,
+      freeTestMaxPerUser,
+      freeTestDefaultSellerQuota,
       referralRewardToman, 
       adminIds, 
       cardNumber, 
@@ -167,14 +178,13 @@ async function startServer() {
       customVolumeEnabled
     } = req.body;
     
-    const updates: any = { 
-      botToken, 
-      freeTestVolumeGb: Number(freeTestVolumeGb) || 0, 
-      freeTestDurationDays: Number(freeTestDurationDays) || 0,
-      freeTestEnabled: freeTestEnabled !== undefined ? Boolean(freeTestEnabled) : true,
-      freeTestPanel: freeTestPanel || 'sanaei',
-      referralRewardToman: Number(referralRewardToman) || 0 
-    };
+    const updates: any = {};
+    if (botToken !== undefined) updates.botToken = botToken;
+    if (freeTestVolumeGb !== undefined) updates.freeTestVolumeGb = Number(freeTestVolumeGb) || 0;
+    if (freeTestDurationDays !== undefined) updates.freeTestDurationDays = Number(freeTestDurationDays) || 0;
+    if (freeTestEnabled !== undefined) updates.freeTestEnabled = Boolean(freeTestEnabled);
+    if (freeTestPanel !== undefined) updates.freeTestPanel = freeTestPanel || 'sanaei';
+    if (referralRewardToman !== undefined) updates.referralRewardToman = Number(referralRewardToman) || 0;
 
     if (cardNumber !== undefined) updates.cardNumber = cardNumber;
     if (cardHolder !== undefined) updates.cardHolder = cardHolder;
@@ -196,6 +206,33 @@ async function startServer() {
     }
     if (freeTestInboundIds !== undefined) {
       updates.freeTestInboundIds = parseInboundIds(freeTestInboundIds);
+    }
+    if (freeTestPanel4InboundIds !== undefined) {
+      updates.freeTestPanel4InboundIds = parseInboundIds(freeTestPanel4InboundIds);
+    }
+    if (freeTestMaxPerUser !== undefined && freeTestMaxPerUser !== '') {
+      updates.freeTestMaxPerUser = Math.max(-1, Math.floor(Number(freeTestMaxPerUser) || 0));
+    }
+    if (freeTestDefaultSellerQuota !== undefined && freeTestDefaultSellerQuota !== '') {
+      updates.freeTestDefaultSellerQuota = Math.max(-1, Math.floor(Number(freeTestDefaultSellerQuota) || 0));
+    }
+    if (Array.isArray(freeTestOptions)) {
+      updates.freeTestOptions = freeTestOptions
+        .filter((opt: any) => opt && String(opt.name || '').trim() !== '')
+        .map((opt: any, idx: number) => ({
+          id: opt.id ? String(opt.id) : `ft_${Date.now()}_${idx}`,
+          name: String(opt.name).trim(),
+          categoryId: opt.categoryId ? String(opt.categoryId) : undefined,
+          panelType: String(opt.panelType || 'sanaei').trim(),
+          volumeGb: Math.max(0.05, Number(opt.volumeGb) || 1),
+          durationDays: Math.max(1, Number(opt.durationDays) || 1),
+          inboundIds: Array.isArray(opt.inboundIds) ? parseInboundIds(opt.inboundIds) : undefined,
+          rebeccaInboundTags: Array.isArray(opt.rebeccaInboundTags)
+            ? opt.rebeccaInboundTags.map((t: any) => String(t).trim()).filter(Boolean)
+            : undefined,
+          panel4InboundIds: Array.isArray(opt.panel4InboundIds) ? parseInboundIds(opt.panel4InboundIds) : undefined,
+          enabled: opt.enabled !== false,
+        }));
     }
 
     if (adminIds !== undefined) {
@@ -948,16 +985,48 @@ async function startServer() {
   });
 
   api.post("/users/:chatId/reset-test", (req, res) => {
-    const { testUsed } = req.body;
+    const { testUsed, testCount, freeTestLimit } = req.body;
     const user = db.getUser(parseInt(req.params.chatId));
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
-    user.testUsed = !!testUsed;
+
+    if (freeTestLimit !== undefined) {
+      if (freeTestLimit === null || freeTestLimit === '') {
+        delete user.freeTestLimit;
+      } else {
+        const parsedLimit = Math.floor(Number(freeTestLimit));
+        if (!isNaN(parsedLimit)) {
+          user.freeTestLimit = Math.max(-1, parsedLimit);
+        }
+      }
+    }
+
+    if (testCount !== undefined && testCount !== null && testCount !== '') {
+      const parsedCount = Math.max(0, Math.floor(Number(testCount) || 0));
+      user.testCount = parsedCount;
+      user.testUsed = parsedCount > 0 && testUsed !== false;
+    } else if (testUsed !== undefined) {
+      user.testUsed = !!testUsed;
+      if (!testUsed) {
+        user.testCount = 0;
+      } else if (!user.testCount || user.testCount < 1) {
+        user.testCount = 1;
+      }
+    }
+
     db.saveUser(user);
-    res.json({ success: true, testUsed: user.testUsed });
+    const quota = getUserTestQuotaInfo(user, db.getState());
+    res.json({
+      success: true,
+      testUsed: user.testUsed,
+      testCount: user.testCount || 0,
+      freeTestLimit: user.freeTestLimit ?? null,
+      quota,
+      user
+    });
   });
 
   api.post("/users/:chatId/seller-limits", async (req, res) => {
-    const { debtLimit, debtVolume, debt, sellerDiscount, sellerDiscounts, isUnlimitedLimit } = req.body;
+    const { debtLimit, debtVolume, debt, sellerDiscount, sellerDiscounts, isUnlimitedLimit, freeTestLimit, resetTestCount } = req.body;
     const user = db.getUser(parseInt(req.params.chatId));
     if (!user) return res.status(404).json({ success: false, message: 'کاربر پیدا نشد' });
     
@@ -1001,6 +1070,18 @@ async function startServer() {
     }
     if (sellerDiscount !== undefined) user.sellerDiscount = Number(sellerDiscount) || 0;
     if (sellerDiscounts !== undefined) user.sellerDiscounts = sellerDiscounts;
+    if (freeTestLimit !== undefined) {
+      if (freeTestLimit === null || freeTestLimit === '') {
+        delete user.freeTestLimit;
+      } else {
+        const parsedFt = Math.floor(Number(freeTestLimit));
+        if (!isNaN(parsedFt)) user.freeTestLimit = Math.max(-1, parsedFt);
+      }
+    }
+    if (resetTestCount === true) {
+      user.testCount = 0;
+      user.testUsed = false;
+    }
     if (req.body.portalUsername !== undefined) user.portalUsername = String(req.body.portalUsername).trim();
     if (req.body.portalPassword !== undefined) user.portalPassword = String(req.body.portalPassword).trim();
     
@@ -1427,11 +1508,30 @@ async function startServer() {
           cardNumber: state.cardNumber || '۶۰۳۷۹۹۷۹۱۲۳۴۵۶۷۸',
           cardHolder: state.cardHolder || 'مدیریت حساب'
         },
-        freeTest: {
-          enabled: state.freeTestEnabled !== false,
-          volumeGb: state.freeTestVolumeGb !== undefined ? Number(state.freeTestVolumeGb) : 1,
-          durationDays: state.freeTestDurationDays !== undefined ? Number(state.freeTestDurationDays) : 3
-        },
+        freeTest: (() => {
+          const sellerQuota = getUserTestQuotaInfo(user, state);
+          const ftOptions = getEffectiveFreeTestOptions(state);
+          return {
+            enabled: state.freeTestEnabled !== false && !sellerQuota.blocked,
+            volumeGb: ftOptions[0]?.volumeGb ?? (state.freeTestVolumeGb !== undefined ? Number(state.freeTestVolumeGb) : 1),
+            durationDays: ftOptions[0]?.durationDays ?? (state.freeTestDurationDays !== undefined ? Number(state.freeTestDurationDays) : 3),
+            usedCount: sellerQuota.used,
+            limit: sellerQuota.limit,
+            remaining: sellerQuota.remaining,
+            blocked: sellerQuota.blocked,
+            canTake: state.freeTestEnabled !== false && sellerQuota.canTake,
+            options: ftOptions.map(opt => ({
+              id: opt.id,
+              name: opt.name,
+              categoryId: opt.categoryId,
+              categoryName: opt.categoryName,
+              panelType: opt.panelType,
+              panelLabel: opt.panelLabel,
+              volumeGb: opt.volumeGb,
+              durationDays: opt.durationDays
+            }))
+          };
+        })(),
         customVolume: {
           enabled: state.customVolumeEnabled !== false,
           pricePerGb: user.customVolumePricePerGb || state.customVolumePricePerGb || 3000,
@@ -1929,33 +2029,49 @@ async function startServer() {
     try {
       const user = resolveSeller(req.params.chatId);
       if (!user || !user.isSeller) return res.status(404).json({ success: false, message: 'همکار معتبر نیست.' });
-      const chatId = user.chatId;
 
       const state = db.getState();
       if (state.freeTestEnabled === false) {
         return res.status(400).json({ success: false, message: 'سرویس تست رایگان توسط مدیر غیرفعال است.' });
       }
 
-      const { customName } = req.body;
-      const volGb = state.freeTestVolumeGb !== undefined ? Number(state.freeTestVolumeGb) : 1;
-      const durDays = state.freeTestDurationDays !== undefined ? Number(state.freeTestDurationDays) : 3;
+      const sellerQuota = getUserTestQuotaInfo(user, state);
+      if (sellerQuota.blocked) {
+        return res.status(403).json({ success: false, message: 'دسترسی دریافت اکانت تست رایگان برای حساب شما توسط مدیریت غیرفعال شده است.' });
+      }
+      if (!sellerQuota.canTake) {
+        return res.status(403).json({
+          success: false,
+          message: `سقف مجاز دریافت تست رایگان شما (${sellerQuota.used} از ${sellerQuota.limit} عدد) تکمیل شده است.`
+        });
+      }
 
-      const testInboundIds = (state.freeTestInboundIds && state.freeTestInboundIds.length > 0)
-        ? state.freeTestInboundIds
+      const { customName, optionId } = req.body;
+      const options = getEffectiveFreeTestOptions(state);
+      const selectedOption = (optionId ? options.find(o => o.id === String(optionId)) : null) || options[0];
+
+      const volGb = selectedOption.volumeGb;
+      const durDays = selectedOption.durationDays;
+      const testInboundIds = (selectedOption.inboundIds && selectedOption.inboundIds.length > 0)
+        ? selectedOption.inboundIds
         : (state.freeTestInboundId ? [state.freeTestInboundId] : undefined);
 
-      const panelType = (state.freeTestPanel as any) || 'sanaei';
+      const panelType = selectedOption.panelType || 'sanaei';
       const cleanCustom = String(customName || `test_${Date.now().toString().slice(-4)}`).trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      const optionTitle = selectedOption.isDefaultFallback
+        ? `تست رایگان (${volGb}GB - ${durDays} روز)`
+        : `تست ${selectedOption.name} (${volGb}GB - ${durDays} روز)`;
 
       const clientResult = await multiPanel.createClientConfig({
         user,
         product: {
-          name: `تست رایگان (${volGb}GB - ${durDays} روز)`,
+          name: optionTitle,
           volumeGb: volGb,
           durationDays: durDays,
           panelType,
           inboundIds: testInboundIds,
-          rebeccaInboundTags: (state.freeTestRebeccaTags && state.freeTestRebeccaTags.length > 0) ? state.freeTestRebeccaTags : state.freeTestRebeccaInbounds,
+          rebeccaInboundTags: selectedOption.rebeccaInboundTags,
+          panel4InboundIds: selectedOption.panel4InboundIds,
           limitIp: 1
         },
         customName: cleanCustom
@@ -1963,7 +2079,7 @@ async function startServer() {
 
       const newPurchase: any = {
         id: clientResult.clientEmail,
-        name: `تست رایگان (${volGb}GB - ${durDays} روز)`,
+        name: optionTitle,
         price: 0,
         subId: clientResult.subId,
         subUrl: clientResult.subUrl,
@@ -1981,10 +2097,11 @@ async function startServer() {
 
       user.purchases = user.purchases || [];
       user.purchases.push(newPurchase);
+      incrementUserTestCount(user, state);
       db.saveUser(user);
 
       let qrCodeDataUrl = '';
-      const mainSub = newPurchase.subUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || '';
+      const mainSub = newPurchase.subUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || newPurchase.mroceanSubUrl || newPurchase.panel4SubUrl || '';
       if (mainSub) {
         try {
           qrCodeDataUrl = await QRCode.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -1993,22 +2110,30 @@ async function startServer() {
 
       let cleanMessage = `🎁 <b>اکانت تست رایگان آماده استفاده است</b>\n\n` +
         `👤 <b>عنوان:</b> <code>${customName || newPurchase.name}</code>\n` +
+        `🗂️ <b>گروه / سرور:</b> ${selectedOption.name} (${formatPanelsLabel(panelType)})\n` +
         `📊 <b>حجم تست:</b> ${volGb} گیگابایت\n` +
         `⏳ <b>مدت اعتبار:</b> ${durDays} روز\n\n`;
 
-      if (newPurchase.sanaeiSubUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${newPurchase.sanaeiSubUrl}</code>\n\n`;
+      const multiLinks: string[] = [];
+      if (newPurchase.sanaeiSubUrl) multiLinks.push(`🔵 <b>لینک سنایی:</b>\n<code>${newPurchase.sanaeiSubUrl}</code>`);
+      if (newPurchase.rebeccaSubUrl) multiLinks.push(`🟣 <b>لینک ربکا:</b>\n<code>${newPurchase.rebeccaSubUrl}</code>`);
+      if (newPurchase.mroceanSubUrl) multiLinks.push(`🌊 <b>لینک مستر اوشن:</b>\n<code>${newPurchase.mroceanSubUrl}</code>`);
+      if (newPurchase.panel4SubUrl) multiLinks.push(`🔸 <b>لینک پنل ۴:</b>\n<code>${newPurchase.panel4SubUrl}</code>`);
+      if (multiLinks.length > 0) {
+        cleanMessage += multiLinks.join('\n\n') + '\n\n';
       } else if (newPurchase.subUrl) {
         cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${newPurchase.subUrl}</code>\n\n`;
       }
       cleanMessage += `⚡ <i>جهت اتصال لینک فوق را در نرم‌افزار وارد نمایید.</i>`;
 
+      const updatedQuota = getUserTestQuotaInfo(user, state);
       res.json({
         success: true,
         message: 'اکانت تست رایگان با موفقیت صادر شد.',
         purchase: newPurchase,
         qrCodeDataUrl,
-        cleanMessage
+        cleanMessage,
+        freeTestQuota: updatedQuota
       });
     } catch (e: any) {
       res.status(500).json({ success: false, message: e.message || 'خطا در ایجاد اکانت تست' });
@@ -2147,12 +2272,28 @@ async function startServer() {
         (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
       );
 
+      const availableFreeTestOptions = getEffectiveFreeTestOptions(state).map(opt => ({
+        id: opt.id,
+        name: opt.name,
+        categoryId: opt.categoryId,
+        categoryName: opt.categoryName,
+        panelType: opt.panelType,
+        panelLabel: opt.panelLabel,
+        volumeGb: opt.volumeGb,
+        durationDays: opt.durationDays
+      }));
+      const sellerFreeTestQuota = getUserTestQuotaInfo(user, state);
+      const botFreeTestUsed = getSellerBotFreeTestUsage(user);
+
       res.json({
         success: true,
         sellerBot: user.sellerBot
           ? {
               ...user.sellerBot,
               botName: cleanBotName,
+              freeTestMaxPerBuyer: user.sellerBot.freeTestMaxPerBuyer !== undefined ? user.sellerBot.freeTestMaxPerBuyer : 1,
+              freeTestTotalLimit: user.sellerBot.freeTestTotalLimit !== undefined ? user.sellerBot.freeTestTotalLimit : 0,
+              freeTestAllowedOptionIds: Array.isArray(user.sellerBot.freeTestAllowedOptionIds) ? user.sellerBot.freeTestAllowedOptionIds : [],
               orders: sortedOrders,
               buyers: mergedBuyers
             }
@@ -2170,11 +2311,17 @@ async function startServer() {
               cardHolder: '',
               autoDeliverAfterPayment: false,
               freeTestEnabled: true,
+              freeTestMaxPerBuyer: 1,
+              freeTestTotalLimit: 0,
+              freeTestAllowedOptionIds: [],
               orders: [],
               buyers: []
             },
         status,
         products,
+        availableFreeTestOptions,
+        sellerFreeTestQuota,
+        botFreeTestUsed,
         customVolume: {
           wholesalePricePerGb: wholesaleVolGbPrice,
           retailPricePerGb: retailVolGbPrice,
@@ -2213,6 +2360,9 @@ async function startServer() {
         freeTestEnabled,
         freeTestVolumeGb,
         freeTestDurationDays,
+        freeTestMaxPerBuyer,
+        freeTestTotalLimit,
+        freeTestAllowedOptionIds,
         referralRewardToman,
         coupons
       } = req.body;
@@ -2247,6 +2397,17 @@ async function startServer() {
         freeTestEnabled: freeTestEnabled !== undefined ? !!freeTestEnabled : currentBot.freeTestEnabled !== false,
         freeTestVolumeGb: freeTestVolumeGb ? Number(freeTestVolumeGb) : currentBot.freeTestVolumeGb,
         freeTestDurationDays: freeTestDurationDays ? Number(freeTestDurationDays) : currentBot.freeTestDurationDays,
+        freeTestMaxPerBuyer:
+          freeTestMaxPerBuyer !== undefined && freeTestMaxPerBuyer !== ''
+            ? Math.max(-1, Math.floor(Number(freeTestMaxPerBuyer) || 0))
+            : (currentBot.freeTestMaxPerBuyer !== undefined ? currentBot.freeTestMaxPerBuyer : 1),
+        freeTestTotalLimit:
+          freeTestTotalLimit !== undefined && freeTestTotalLimit !== ''
+            ? Math.max(-1, Math.floor(Number(freeTestTotalLimit) || 0))
+            : (currentBot.freeTestTotalLimit !== undefined ? currentBot.freeTestTotalLimit : 0),
+        freeTestAllowedOptionIds: Array.isArray(freeTestAllowedOptionIds)
+          ? freeTestAllowedOptionIds.map((id: any) => String(id)).filter(Boolean)
+          : (Array.isArray(currentBot.freeTestAllowedOptionIds) ? currentBot.freeTestAllowedOptionIds : []),
         referralRewardToman: referralRewardToman !== undefined ? Math.max(0, Number(referralRewardToman) || 0) : (currentBot.referralRewardToman || 0),
         coupons: Array.isArray(coupons) ? coupons : (currentBot.coupons || []),
         orders: currentBot.orders || [],
@@ -3293,14 +3454,26 @@ async function startServer() {
   app.use('/', rootProviderRouter);
   app.use("/api", api);
 
-  // Dynamically resolve static assets directory across all deployment environments (PM2, systemd, local, dev, etc.)
+  // Dynamically resolve compiled static assets directory (never match raw source root containing /src/main.tsx)
+  const isValidBuiltDir = (dir: string): boolean => {
+    try {
+      const idxPath = path.join(dir, 'index.html');
+      const assetsDir = path.join(dir, 'assets');
+      if (!fs.existsSync(idxPath) || !fs.existsSync(assetsDir)) return false;
+      const html = fs.readFileSync(idxPath, 'utf8');
+      if (html.includes('/src/main.tsx')) return false;
+      return fs.existsSync(path.join(assetsDir, 'app.js')) || fs.readdirSync(assetsDir).some(f => f.endsWith('.js'));
+    } catch {
+      return false;
+    }
+  };
+
   const candidateDirs = [
-    currentDir,
     path.join(currentDir, 'dist'),
     path.join(process.cwd(), 'dist'),
+    currentDir,
     path.join(currentDir, 'assets', 'prebuilt'),
     path.join(process.cwd(), 'assets', 'prebuilt'),
-    process.cwd(),
     path.resolve(currentDir, '..', 'dist'),
     path.resolve(process.cwd(), '..', 'dist'),
     path.resolve(currentDir, '..', 'assets', 'prebuilt')
@@ -3308,18 +3481,9 @@ async function startServer() {
 
   let resolvedDistDir: string | null = null;
   for (const dir of candidateDirs) {
-    if (fs.existsSync(path.join(dir, 'index.html')) && fs.existsSync(path.join(dir, 'assets'))) {
+    if (isValidBuiltDir(dir)) {
       resolvedDistDir = dir;
       break;
-    }
-  }
-
-  if (!resolvedDistDir) {
-    for (const dir of candidateDirs) {
-      if (fs.existsSync(path.join(dir, 'index.html'))) {
-        resolvedDistDir = dir;
-        break;
-      }
     }
   }
 
@@ -3369,28 +3533,58 @@ async function startServer() {
       }
     }
 
-    const rootIndex = path.join(process.cwd(), 'index.html');
-    if (fs.existsSync(rootIndex)) {
-      return res.sendFile(rootIndex, (err) => {
-        if (err && !res.headersSent) {
-          sendEmergencyHtml(res);
-        }
-      });
-    }
-
     sendEmergencyHtml(res);
   };
 
-  // Explicit high-priority routes for Seller Portal
-  app.get(['/seller', '/seller/*', '/portal', '/portal/*'], (req, res, next) => {
-    if (!resolvedDistDir && process.env.NODE_ENV !== 'production') {
-      return next();
-    }
-    return sendSpaHtml(req, res);
-  });
+  const isBundledRuntime = path.basename(currentDir) === 'dist' || process.env.NODE_ENV === "production";
 
-  // Serve static files in production or when dist folder exists
-  if (process.env.NODE_ENV === "production" || resolvedDistDir) {
+  // In production / compiled dist/server.cjs, serve prebuilt static bundle directly
+  let useStaticProduction = isBundledRuntime;
+  if (!useStaticProduction) {
+    try {
+      const { createServer: createViteServer } = await import("vite");
+      const vite = await createViteServer({
+        server: {
+          middlewareMode: true,
+          watch: {
+            ignored: ['**/db.json', '**/db.json.bak', '**/*.json', '**/backups/**', '**/*.log', '**/auto_backup_*']
+          }
+        },
+        appType: "spa",
+      });
+      app.use(vite.middlewares);
+
+      app.use('*', async (req, res, next) => {
+        if (req.originalUrl.startsWith('/api')) {
+          return next();
+        }
+        const hasKey = !!extractResellerApiKey(req);
+        const isProviderPath = /^\/(v1|provider|reseller|products|services)/i.test(req.path);
+        if (hasKey || isProviderPath) {
+          return handleProviderRootDispatch(req, res);
+        }
+        try {
+          const indexPath = path.resolve(process.cwd(), 'index.html');
+          let template = fs.readFileSync(indexPath, 'utf-8');
+          template = await vite.transformIndexHtml(req.originalUrl, template);
+          res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+        } catch (e: any) {
+          vite.ssrFixStacktrace(e);
+          next(e);
+        }
+      });
+    } catch (viteErr: any) {
+      console.warn('[Server] Vite dev middleware unavailable, falling back to static dist:', viteErr?.message);
+      useStaticProduction = true;
+    }
+  }
+
+  if (useStaticProduction) {
+    // Explicit high-priority routes for Seller Portal
+    app.get(['/seller', '/seller/*', '/portal', '/portal/*'], (req, res) => {
+      return sendSpaHtml(req, res);
+    });
+
     if (resolvedDistDir) {
       app.use(express.static(resolvedDistDir, {
         setHeaders: (res, filePath) => {
@@ -3413,38 +3607,6 @@ async function startServer() {
         return handleProviderRootDispatch(req, res);
       }
       return sendSpaHtml(req, res);
-    });
-  } else {
-    const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        watch: {
-          ignored: ['**/db.json', '**/db.json.bak', '**/*.json', '**/backups/**', '**/*.log', '**/auto_backup_*']
-        }
-      },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
-
-    app.use('*', async (req, res, next) => {
-      if (req.originalUrl.startsWith('/api')) {
-        return next();
-      }
-      const hasKey = !!extractResellerApiKey(req);
-      const isProviderPath = /^\/(v1|provider|reseller|products|services)/i.test(req.path);
-      if (hasKey || isProviderPath) {
-        return handleProviderRootDispatch(req, res);
-      }
-      try {
-        const indexPath = path.resolve(process.cwd(), 'index.html');
-        let template = fs.readFileSync(indexPath, 'utf-8');
-        template = await vite.transformIndexHtml(req.originalUrl, template);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
-      } catch (e: any) {
-        vite.ssrFixStacktrace(e);
-        next(e);
-      }
     });
   }
 

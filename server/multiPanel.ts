@@ -4,20 +4,32 @@ import { mrocean } from './mrocean.js';
 import { panel4 } from './panel4.js';
 import { db, User, Product, Purchase, PanelType } from './db.js';
 
+function getPanelTokens(panelType?: PanelType | string): Set<string> {
+  const raw = String(panelType || '').trim().toLowerCase();
+  if (!raw) return new Set();
+  const tokens = new Set(raw.split(/[_\s+,|]+/).filter(Boolean));
+  if (tokens.has('xui')) tokens.add('sanaei');
+  return tokens;
+}
+
 export function isSanaeiPanel(panelType?: PanelType | string): boolean {
-  return ['sanaei', 'both', 'sanaei_rebecca', 'sanaei_mrocean', 'sanaei_panel4', 'all'].includes(panelType || '');
+  const tokens = getPanelTokens(panelType);
+  return tokens.has('sanaei') || tokens.has('both') || tokens.has('all');
 }
 
 export function isRebeccaPanel(panelType?: PanelType | string): boolean {
-  return ['rebecca', 'both', 'sanaei_rebecca', 'rebecca_mrocean', 'rebecca_panel4', 'all'].includes(panelType || '');
+  const tokens = getPanelTokens(panelType);
+  return tokens.has('rebecca') || tokens.has('both') || tokens.has('all');
 }
 
 export function isMrOceanPanel(panelType?: PanelType | string): boolean {
-  return ['mrocean', 'sanaei_mrocean', 'rebecca_mrocean', 'mrocean_panel4', 'all'].includes(panelType || '');
+  const tokens = getPanelTokens(panelType);
+  return tokens.has('mrocean') || tokens.has('all');
 }
 
 export function isPanel4(panelType?: PanelType | string): boolean {
-  return ['panel4', 'sanaei_panel4', 'rebecca_panel4', 'mrocean_panel4', 'all'].includes(panelType || '');
+  const tokens = getPanelTokens(panelType);
+  return tokens.has('panel4') || tokens.has('all');
 }
 
 export interface UnifiedClientCreationResult {
