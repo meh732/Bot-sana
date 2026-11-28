@@ -591,15 +591,36 @@ class Database {
       sanitized.freeTestDefaultSellerQuota = Math.max(-1, Math.floor(Number(sanitized.freeTestDefaultSellerQuota)));
     }
 
-    // Sanitize pendingPayments & prune abandoned entries older than 14 days
+    // Sanitize pendingPayments & prune abandoned entries older than 14 days (and strip heavy receiptBase64 > 48h old)
     if (!Array.isArray(sanitized.pendingPayments)) {
       sanitized.pendingPayments = [];
     } else {
       const maxPendingAgeMs = 14 * 24 * 60 * 60 * 1000;
+      const maxReceiptBase64AgeMs = 48 * 60 * 60 * 1000;
       const nowTs = Date.now();
       sanitized.pendingPayments = sanitized.pendingPayments
         .filter((p: any) => p && p.id && (!p.timestamp || nowTs - Number(p.timestamp) <= maxPendingAgeMs))
-        .slice(-200);
+        .slice(-200)
+        .map((p: any) => {
+          if (p.receiptBase64 && p.timestamp && nowTs - Number(p.timestamp) > maxReceiptBase64AgeMs) {
+            const { receiptBase64: _stripped, ...rest } = p;
+            return rest;
+          }
+          return p;
+        });
+    }
+
+    // Strip heavy base64 receipt images from already-processed (approved/rejected) reseller bot orders to keep RAM & db.json lean
+    if (Array.isArray(sanitized.users)) {
+      for (const u of sanitized.users) {
+        if (u?.sellerBot && Array.isArray(u.sellerBot.orders)) {
+          for (const ord of u.sellerBot.orders) {
+            if (ord && ord.receiptBase64 && ord.status && ord.status !== 'pending') {
+              delete ord.receiptBase64;
+            }
+          }
+        }
+      }
     }
 
     // Sanitize panel4 to prevent losing credentials or storing masked passwords
@@ -737,21 +758,30 @@ class Database {
   }
 
   private lastExternalSafeBackupTime = 0;
+  private isWritingExternalBackup = false;
 
-  private syncExternalSafeBackup(force: boolean = false) {
+  private syncExternalSafeBackup(force: boolean = false, preSerializedData?: string) {
     try {
       if (isDummyOrEmptyToken(this.state?.botToken)) return;
+      if (this.isWritingExternalBackup) return;
       const now = Date.now();
       if (!force && now - this.lastExternalSafeBackupTime < 30000) return;
       this.lastExternalSafeBackupTime = now;
+      this.isWritingExternalBackup = true;
       const tmpSafe = `${SAFE_EXTERNAL_BACKUP_PATH}.tmp`;
-      const payload = JSON.stringify(this.state);
+      const payload = preSerializedData ?? JSON.stringify(this.state);
       fs.writeFile(tmpSafe, payload, 'utf8', (err) => {
         if (!err) {
-          fs.rename(tmpSafe, SAFE_EXTERNAL_BACKUP_PATH, () => {});
+          fs.rename(tmpSafe, SAFE_EXTERNAL_BACKUP_PATH, () => {
+            this.isWritingExternalBackup = false;
+          });
+        } else {
+          this.isWritingExternalBackup = false;
         }
       });
-    } catch {}
+    } catch {
+      this.isWritingExternalBackup = false;
+    }
   }
 
   private lastBackupTime = 0;
@@ -827,6 +857,8 @@ class Database {
 
   private saveTimer: NodeJS.Timeout | null = null;
   private pendingSave = false;
+  private isWritingDb = false;
+  private dirtyAfterWrite = false;
 
   public saveImmediate() {
     try {
@@ -835,17 +867,69 @@ class Database {
         this.saveTimer = null;
       }
       this.pendingSave = false;
+      this.dirtyAfterWrite = false;
       const data = JSON.stringify(this.state);
-      const tempPath = `${DB_PATH}.tmp`;
+      const tempPath = `${DB_PATH}.sync.tmp`;
       fs.writeFileSync(tempPath, data, 'utf8');
       fs.renameSync(tempPath, DB_PATH);
-      this.syncExternalSafeBackup(false);
+      this.syncExternalSafeBackup(false, data);
     } catch (e: any) {
       console.error('Failed to save db.json immediately:', e.message);
     }
   }
 
+  private flushAsyncWrite() {
+    if (this.isWritingDb) {
+      this.dirtyAfterWrite = true;
+      return;
+    }
+    this.isWritingDb = true;
+    this.dirtyAfterWrite = false;
+    try {
+      const data = JSON.stringify(this.state);
+      const tempPath = `${DB_PATH}.tmp`;
+      fs.writeFile(tempPath, data, 'utf8', (err) => {
+        if (!err) {
+          fs.rename(tempPath, DB_PATH, (renameErr) => {
+            if (renameErr) {
+              try {
+                fs.writeFileSync(DB_PATH, data, 'utf8');
+              } catch (fallbackErr: any) {
+                console.error('Failed fallback write to db.json:', fallbackErr?.message || fallbackErr);
+              }
+            }
+            this.isWritingDb = false;
+            this.syncExternalSafeBackup(false, data);
+            if (this.dirtyAfterWrite) {
+              this.dirtyAfterWrite = false;
+              this.save();
+            }
+          });
+        } else {
+          try {
+            fs.writeFileSync(DB_PATH, data, 'utf8');
+          } catch (fallbackErr: any) {
+            console.error('Failed fallback write to db.json:', fallbackErr?.message || fallbackErr);
+          }
+          this.isWritingDb = false;
+          this.syncExternalSafeBackup(false, data);
+          if (this.dirtyAfterWrite) {
+            this.dirtyAfterWrite = false;
+            this.save();
+          }
+        }
+      });
+    } catch (e: any) {
+      this.isWritingDb = false;
+      console.error('Failed to save db.json asynchronously:', e.message);
+    }
+  }
+
   private save() {
+    if (this.isWritingDb) {
+      this.dirtyAfterWrite = true;
+      return;
+    }
     if (this.pendingSave) return;
     this.pendingSave = true;
 
@@ -856,20 +940,7 @@ class Database {
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
       this.pendingSave = false;
-      try {
-        const data = JSON.stringify(this.state);
-        const tempPath = `${DB_PATH}.tmp`;
-        fs.writeFile(tempPath, data, 'utf8', (err) => {
-          if (!err) {
-            fs.rename(tempPath, DB_PATH, () => {});
-          } else {
-            fs.writeFileSync(DB_PATH, data, 'utf8');
-          }
-        });
-        this.syncExternalSafeBackup(false);
-      } catch (e: any) {
-        console.error('Failed to save db.json asynchronously:', e.message);
-      }
+      this.flushAsyncWrite();
     }, 350);
   }
 

@@ -71,7 +71,7 @@ echo -e "${GREEN}✅ Stale processes stopped.${NC}"
 # 3. Ensure latest bundle is in dist/
 echo -e "${YELLOW}🔹 3. Checking and preparing application build...${NC}"
 if [ -f "build-fast.sh" ] && ( [ ! -f "dist/server.cjs" ] || [ ! -f "dist/index.html" ] ); then
-    bash build-fast.sh
+    SKIP_PM2_RESTART=1 bash build-fast.sh
 elif [ ! -f "dist/server.cjs" ]; then
     GOMAXPROCS=1 GOGC=30 ./node_modules/.bin/esbuild ./server.ts --bundle --platform=node --format=cjs --external:pdfkit --external:vite --outfile=dist/server.cjs
 fi
@@ -87,6 +87,7 @@ echo -e "${YELLOW}🔹 4. Restarting Application Service:${NC}"
 echo -e "${BLUE}===============================================${NC}"
 
 # Final sweep of port
+pm2 stop sanaei-bot 2>/dev/null || true
 fuser -k -9 ${TARGET_PORT}/tcp 2>/dev/null || true
 pkill -9 -f "dist/server\.cjs" 2>/dev/null || true
 sleep 1
@@ -95,14 +96,34 @@ if command -v pm2 &> /dev/null
 then
     echo -e "${YELLOW}ℹ️ PM2 detected. Restarting service with PM2...${NC}"
     pm2 delete "sanaei-bot" 2>/dev/null || true
-    PORT=$TARGET_PORT NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$TARGET_DIR" --node-args="--max-old-space-size=450" --max-restarts 10 --restart-delay 2000
+    PORT=$TARGET_PORT NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" \
+        --name "sanaei-bot" -f --cwd "$TARGET_DIR" \
+        --node-args="--max-old-space-size=512" \
+        --max-memory-restart 460M \
+        --exp-backoff-restart-delay=2000 \
+        --min-uptime=10s \
+        --max-restarts=50
     pm2 save 2>/dev/null || true
-    sleep 3
+
+    HEALTH_OK=0
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 1
+        if curl -fsS --max-time 2 "http://127.0.0.1:${TARGET_PORT}/api/health" >/dev/null 2>&1; then
+            HEALTH_OK=1
+            break
+        fi
+    done
+
     pm2 status sanaei-bot 2>/dev/null || true
-    echo -e "${GREEN}✅ Bot restarted successfully under PM2 as 'sanaei-bot' on port ${TARGET_PORT}.${NC}"
+    if [ "$HEALTH_OK" -eq 1 ]; then
+        echo -e "${GREEN}✅ Bot & Panel are ONLINE under PM2 as 'sanaei-bot' on port ${TARGET_PORT}.${NC}"
+    else
+        echo -e "${RED}⚠️ Health check failed on port ${TARGET_PORT}. Recent PM2 logs:${NC}"
+        pm2 logs sanaei-bot --lines 30 --nostream 2>/dev/null || true
+    fi
 else
     echo -e "${YELLOW}⚠️ PM2 not found. Starting process in background...${NC}"
-    PORT=$TARGET_PORT NODE_ENV=production nohup node --max-old-space-size=450 dist/server.cjs > bot_output.log 2>&1 &
+    PORT=$TARGET_PORT NODE_ENV=production nohup node --max-old-space-size=512 dist/server.cjs > bot_output.log 2>&1 &
     echo -e "${GREEN}✅ Bot started in background (logs: bot_output.log).${NC}"
 fi
 

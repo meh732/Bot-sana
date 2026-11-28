@@ -45,6 +45,7 @@ interface ActiveBotRecord {
   lastPollingActivityAt: number;
   consecutivePollingErrors: number;
   watchdogRestarting?: boolean;
+  lastWatchdogRecoveryAt?: number;
 }
 
 function withTimeoutSafe<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -194,22 +195,21 @@ class ResellerBotManager {
             : Boolean(pObj?._lastRequest);
           const lastActivity = Math.max(rec.lastPollingActivityAt, Number(pObj?._lastUpdate || 0));
           const idleMs = now - lastActivity;
+          const lastRecovery = rec.lastWatchdogRecoveryAt || rec.startedAt || 0;
 
-          if (!pollingActive || (rec.lastPollingAttemptAt > 0 && idleMs > 85000)) {
+          if (now - lastRecovery >= 90000 && (!pollingActive || (rec.lastPollingAttemptAt > 0 && idleMs > 120000))) {
             rec.watchdogRestarting = true;
-            console.warn(`[ResellerBot @${sellerChatId}] Watchdog recovering stalled polling (active=${pollingActive}, idle=${Math.round(idleMs / 1000)}s)`);
+            rec.lastWatchdogRecoveryAt = now;
+            console.warn(`[ResellerBot @${sellerChatId}] Watchdog recovering stalled polling (active=${pollingActive}, idle=${Math.round(idleMs / 1000)}s) via clean restart...`);
             try {
-              if (pObj && typeof pObj.stop === 'function') {
-                await pObj.stop({ cancel: true, reason: 'Reseller watchdog socket recovery' });
-                if (pObj.options) pObj.options.interval = 400;
-                await pObj.start({ restart: true });
-              } else {
-                await (rec.bot as any).stopPolling({ cancel: true }).catch(() => {});
-                await rec.bot.startPolling().catch(() => {});
+              if (pObj) {
+                pObj._abort = true;
+                if (pObj._pollingTimeout) {
+                  clearTimeout(pObj._pollingTimeout);
+                  pObj._pollingTimeout = null;
+                }
               }
-              rec.lastPollingAttemptAt = Date.now();
-              rec.lastPollingActivityAt = Date.now();
-              rec.consecutivePollingErrors = 0;
+              await this.startResellerBot(sellerChatId);
             } finally {
               rec.watchdogRestarting = false;
             }
@@ -218,7 +218,7 @@ class ResellerBotManager {
           rec.watchdogRestarting = false;
         }
       }
-    }, 40 * 1000);
+    }, 45 * 1000);
   }
 
   public getEffectiveBotName(seller: User): string {
@@ -462,6 +462,14 @@ class ResellerBotManager {
           bot.removeAllListeners('callback_query');
           bot.on('error', () => {});
           bot.on('polling_error', () => {});
+          const pObj = (bot as any)?._polling;
+          if (pObj) {
+            pObj._abort = true;
+            if (pObj._pollingTimeout) {
+              clearTimeout(pObj._pollingTimeout);
+              pObj._pollingTimeout = null;
+            }
+          }
           await (bot as any).stopPolling({ cancel: true }).catch(() => {});
         } catch (e) {}
       }
@@ -484,6 +492,14 @@ class ResellerBotManager {
         record.bot.removeAllListeners('callback_query');
         record.bot.on('error', () => {});
         record.bot.on('polling_error', () => {});
+        const pObj = (record.bot as any)?._polling;
+        if (pObj) {
+          pObj._abort = true;
+          if (pObj._pollingTimeout) {
+            clearTimeout(pObj._pollingTimeout);
+            pObj._pollingTimeout = null;
+          }
+        }
         await (record.bot as any).stopPolling({ cancel: true }).catch(() => {});
       } catch (e) {}
       return true;

@@ -119,12 +119,12 @@ if [ -f ".env" ]; then
     echo -e "${GREEN}✅ Environment file .env backed up safely.${NC}"
 fi
 
-# 2. Stop running services first so 100% of VPS RAM is free
-echo -e "\n${YELLOW}🔹 2. Stopping running bot processes to free VPS memory...${NC}"
-pm2 stop all 2>/dev/null || true
-pm2 kill 2>/dev/null || true
-pkill -9 -f "PM2" 2>/dev/null || true
-rm -rf /root/.pm2/pm2.pid /root/.pm2/rpc.sock /root/.pm2/pub.sock 2>/dev/null || true
+# 2. Stop running bot service cleanly (preserve PM2 daemon so systemd pm2-root never respawns a duplicate daemon)
+echo -e "\n${YELLOW}🔹 2. Stopping running bot processes cleanly...${NC}"
+pm2 stop sanaei-bot 2>/dev/null || true
+pm2 delete sanaei-bot 2>/dev/null || true
+pkill -15 -f "dist/server\.cjs" 2>/dev/null || true
+sleep 1
 pkill -9 -f "dist/server\.cjs" 2>/dev/null || true
 pkill -9 -f "server\.ts" 2>/dev/null || true
 sync 2>/dev/null || true
@@ -189,7 +189,7 @@ fi
 # 5. Compile using ultra-fast native esbuild (< 2 seconds, < 45MB RAM)
 echo -e "\n${YELLOW}🔹 5. Compiling latest frontend & backend build (Fast Low-RAM Mode)...${NC}"
 if [ -f "build-fast.sh" ]; then
-    bash build-fast.sh
+    SKIP_PM2_RESTART=1 bash build-fast.sh
 else
     GOMAXPROCS=1 GOGC=30 ./node_modules/.bin/esbuild ./server.ts --bundle --platform=node --format=cjs --external:pdfkit --external:vite --outfile=dist/server.cjs
 fi
@@ -232,12 +232,33 @@ fi
 echo -e "${CYAN}>> Starting on port ${PORT_VAL} with working directory $CURR_DIR...${NC}"
 if command -v pm2 &> /dev/null; then
     pm2 delete "sanaei-bot" 2>/dev/null || true
-    PORT=$PORT_VAL NODE_ENV=production pm2 start "$CURR_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$CURR_DIR" --node-args="--max-old-space-size=400" --max-restarts 10 --restart-delay 2000
+    PORT=$PORT_VAL NODE_ENV=production pm2 start "$CURR_DIR/dist/server.cjs" \
+        --name "sanaei-bot" -f --cwd "$CURR_DIR" \
+        --node-args="--max-old-space-size=512" \
+        --max-memory-restart 460M \
+        --exp-backoff-restart-delay=2000 \
+        --min-uptime=10s \
+        --max-restarts=50
     pm2 save 2>/dev/null || true
 
-    sleep 3
+    HEALTH_OK=0
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 1
+        if curl -fsS --max-time 2 "http://127.0.0.1:${PORT_VAL}/api/health" >/dev/null 2>&1; then
+            HEALTH_OK=1
+            break
+        fi
+    done
+
     echo -e "${GREEN}✅ Service 'sanaei-bot' status:${NC}"
     pm2 status sanaei-bot
+
+    if [ "$HEALTH_OK" -eq 1 ]; then
+        echo -e "${GREEN}✅ Health Check PASSED: Panel & API are LIVE on port ${PORT_VAL}!${NC}"
+    else
+        echo -e "${RED}⚠️ Health Check FAILED on port ${PORT_VAL}! Showing last 30 error/output log lines:${NC}"
+        pm2 logs sanaei-bot --lines 30 --nostream 2>/dev/null || true
+    fi
     
     echo -e "\n${CYAN}====================================================${NC}"
     echo -e "${GREEN}🎉 Update & Restart successfully completed!${NC}"
@@ -250,7 +271,7 @@ else
     echo -e "${YELLOW}⚠️ PM2 not found. Starting in background via nohup...${NC}"
     fuser -k -9 ${PORT_VAL}/tcp 2>/dev/null || true
     pkill -9 -f "dist/server\.cjs" 2>/dev/null || true
-    PORT=$PORT_VAL NODE_ENV=production nohup node --max-old-space-size=450 "$CURR_DIR/dist/server.cjs" > bot_output.log 2>&1 &
+    PORT=$PORT_VAL NODE_ENV=production nohup node --max-old-space-size=512 "$CURR_DIR/dist/server.cjs" > bot_output.log 2>&1 &
     echo -e "${GREEN}✅ Bot started in background (logs in bot_output.log).${NC}"
 fi
 

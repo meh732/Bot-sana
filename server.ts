@@ -3689,8 +3689,34 @@ async function startServer() {
   const isExplicitPort = Boolean(process.env.PORT);
   let currentPort = PORT;
   let listenRetries = 0;
+  let explicitPortRetries = 0;
+  let activeHttpServer: any = null;
+  let isShuttingDown = false;
+
+  const handleGracefulShutdown = (signal: string) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    console.log(`[Server] Received ${signal}. Flushing database and closing HTTP server cleanly...`);
+    try {
+      db.saveImmediate();
+    } catch {}
+    if (activeHttpServer && typeof activeHttpServer.close === 'function') {
+      try {
+        activeHttpServer.close(() => process.exit(0));
+      } catch {
+        process.exit(0);
+      }
+      setTimeout(() => process.exit(0), 2500).unref();
+    } else {
+      process.exit(0);
+    }
+  };
+  process.once('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
+  process.once('SIGINT', () => handleGracefulShutdown('SIGINT'));
+
   function startListening() {
     const httpServer = app.listen(currentPort, "0.0.0.0", () => {
+      activeHttpServer = httpServer;
       console.log(`Server running on http://localhost:${currentPort}`);
       initBot();
       // Stagger heavy bot/panel startup tasks to keep CPU & RAM spikes low on VPS
@@ -3707,6 +3733,12 @@ async function startServer() {
     httpServer.on('error', (err: any) => {
       if (err && err.code === 'EADDRINUSE') {
         if (isExplicitPort) {
+          if (explicitPortRetries < 4) {
+            explicitPortRetries++;
+            console.warn(`[Server Warning] Port ${currentPort} is temporarily in use (attempt ${explicitPortRetries}/4). Retrying in 1.5s...`);
+            setTimeout(() => startListening(), 1500);
+            return;
+          }
           console.error(`[Server Error] Port ${currentPort} specified in PORT environment variable is already in use by another service on this server.`);
           process.exit(1);
         }

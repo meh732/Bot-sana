@@ -360,13 +360,13 @@ export class MultiPanelService {
         const state = db.getState();
         const results: UnifiedTrafficClient[] = [];
 
-        const hasSanaei = !!(state.panel?.url && state.panel.url.trim() !== '');
+        const hasSanaei = !!(state.panel?.url && state.panel.url.trim() !== '' && state.panel.panelType !== 'rebecca');
         const hasRebecca = !!(state.rebeccaPanel?.url && state.rebeccaPanel?.enabled !== false);
         const hasMrOcean = !!(state.mroceanPanel?.url && state.mroceanPanel?.enabled !== false);
         const hasPanel4 = !!(state.panel4?.url && state.panel4?.enabled !== false);
 
         const [sanaeiRes, rebeccaRes, mroceanRes, p4Res] = await Promise.allSettled([
-          hasSanaei ? this.withTimeout(xui.getAllClientsWithTraffic(), 5000, []) : Promise.resolve([]),
+          hasSanaei ? this.withTimeout(xui.getXuiAllClientsWithTrafficDirect(), 5000, []) : Promise.resolve([]),
           hasRebecca ? this.withTimeout(rebecca.getAllClientsWithTraffic(), 5000, []) : Promise.resolve([]),
           hasMrOcean ? this.withTimeout(mrocean.getAllClientsWithTraffic(), 5000, []) : Promise.resolve([]),
           hasPanel4 ? this.withTimeout(panel4.getAllClientsWithTraffic(), 5000, []) : Promise.resolve([])

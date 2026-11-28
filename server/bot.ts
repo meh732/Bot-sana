@@ -1803,6 +1803,14 @@ export async function initBot() {
       activeBot.removeAllListeners();
       activeBot.on('error', () => {});
       activeBot.on('polling_error', () => {});
+      const prevPolling = (activeBot as any)?._polling;
+      if (prevPolling) {
+        prevPolling._abort = true;
+        if (prevPolling._pollingTimeout) {
+          clearTimeout(prevPolling._pollingTimeout);
+          prevPolling._pollingTimeout = null;
+        }
+      }
       if (typeof activeBot.stopPolling === 'function') {
         await (activeBot as any).stopPolling({ cancel: true }).catch(() => {});
       }
@@ -1926,8 +1934,9 @@ export async function initBot() {
       console.error('[Bot Error] General error:', error.message || error);
     });
 
-    // Polling Watchdog + Cache Pruner (every 35s) — prevents bot from ever going permanently "to sleep"
+    // Polling Watchdog + Cache Pruner (every 45s) — prevents bot from ever going permanently "to sleep" without spawning duplicate loops
     let watchdogRestarting = false;
+    let lastWatchdogRecoveryAt = Date.now();
     activeIntervals.push(setInterval(async () => {
       pruneBotMemoryCaches();
       if (!bot || !isPolling || watchdogRestarting || currentGen !== botGeneration) return;
@@ -1938,22 +1947,21 @@ export async function initBot() {
         const lastUpdateTs = Math.max(lastPollingActivityAt, Number(pObj?._lastUpdate || 0));
         const idleMs = now - lastUpdateTs;
 
-        // With 20s Telegram timeout + 45s socket timeout, legitimate silence without error/response never exceeds ~75s
-        if (!pollingActive || (lastPollingAttemptAt > 0 && idleMs > 75000)) {
+        // With 20s Telegram timeout + 45s socket timeout + up to 8s backoff, legitimate silence never exceeds 120s.
+        // Enforce 90s minimum cooldown between recoveries and perform a clean full initBot() re-init to avoid duplicate polling loops.
+        if (now - lastWatchdogRecoveryAt >= 90000 && (!pollingActive || (lastPollingAttemptAt > 0 && idleMs > 120000))) {
           watchdogRestarting = true;
-          console.warn(`[Bot Watchdog] Polling appears stalled (active=${pollingActive}, idle=${Math.round(idleMs / 1000)}s). Resetting socket cleanly...`);
+          lastWatchdogRecoveryAt = now;
+          console.warn(`[Bot Watchdog] Polling appears stalled (active=${pollingActive}, idle=${Math.round(idleMs / 1000)}s). Performing clean bot re-initialization...`);
           try {
-            if (pObj && typeof pObj.stop === 'function') {
-              await pObj.stop({ cancel: true, reason: 'Watchdog stalled socket recovery' });
-              if (pObj.options) pObj.options.interval = 350;
-              await pObj.start({ restart: true });
-            } else {
-              await (bot as any).stopPolling({ cancel: true }).catch(() => {});
-              await bot.startPolling().catch(() => {});
+            if (pObj) {
+              pObj._abort = true;
+              if (pObj._pollingTimeout) {
+                clearTimeout(pObj._pollingTimeout);
+                pObj._pollingTimeout = null;
+              }
             }
-            lastPollingAttemptAt = Date.now();
-            lastPollingActivityAt = Date.now();
-            consecutivePollingErrors = 0;
+            await initBot();
           } finally {
             watchdogRestarting = false;
           }
@@ -1962,7 +1970,7 @@ export async function initBot() {
         watchdogRestarting = false;
         console.warn('[Bot Watchdog] Recovery note:', wErr?.message || wErr);
       }
-    }, 35 * 1000));
+    }, 45 * 1000));
 
     bot.setMyCommands([
       { command: '/start', description: 'منوی اصلی' },

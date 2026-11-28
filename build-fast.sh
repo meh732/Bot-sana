@@ -7,10 +7,8 @@ if [ -f "/proc/$$/oom_score_adj" ]; then
   echo 0 > /proc/$$/oom_score_adj 2>/dev/null || true
 fi
 
-# Free cached memory if running as root on VPS
+# Free kernel page cache if running as root on VPS (WITHOUT stopping the live PM2 service)
 if [ "$EUID" -eq 0 ] && [ -f "/proc/sys/vm/drop_caches" ]; then
-  pm2 stop all 2>/dev/null || true
-  pkill -9 -f "dist/server\.cjs" 2>/dev/null || true
   sync 2>/dev/null || true
   echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
 fi
@@ -99,4 +97,46 @@ else
 fi
 
 echo "✅ Ultra-fast build completed!"
+
+# 4. If run standalone on VPS with PM2 (not called from update.sh/install.sh/restart.sh), ensure sanaei-bot is restarted & healthy
+if [ "${SKIP_PM2_RESTART:-0}" != "1" ] && [ "$EUID" -eq 0 ] && command -v pm2 >/dev/null 2>&1 && [ -f "dist/server.cjs" ]; then
+  CURR_DIR="$(pwd -P 2>/dev/null || pwd)"
+  PORT_VAL=2020
+  if [ -f ".env" ]; then
+    ENV_PORT=$(grep "^PORT=" .env | cut -d '=' -f2 | tr -d ' ' | tr -d '\r')
+    if [ -n "$ENV_PORT" ]; then
+      PORT_VAL="$ENV_PORT"
+    fi
+  fi
+
+  if pm2 describe sanaei-bot >/dev/null 2>&1 || [ -f ".env" ]; then
+    echo "🔄 Reloading 'sanaei-bot' under PM2 on port ${PORT_VAL}..."
+    pm2 delete sanaei-bot 2>/dev/null || true
+    PORT=$PORT_VAL NODE_ENV=production pm2 start "$CURR_DIR/dist/server.cjs" \
+      --name "sanaei-bot" -f --cwd "$CURR_DIR" \
+      --node-args="--max-old-space-size=512" \
+      --max-memory-restart 460M \
+      --exp-backoff-restart-delay=2000 \
+      --min-uptime=10s \
+      --max-restarts=50 >/dev/null 2>&1 || true
+    pm2 save 2>/dev/null || true
+
+    HEALTH_OK=0
+    for i in 1 2 3 4 5 6 7 8; do
+      sleep 1
+      if curl -fsS --max-time 2 "http://127.0.0.1:${PORT_VAL}/api/health" >/dev/null 2>&1; then
+        HEALTH_OK=1
+        break
+      fi
+    done
+
+    if [ "$HEALTH_OK" -eq 1 ]; then
+      echo "✅ Panel & Bot are ONLINE and responding on port ${PORT_VAL}!"
+    else
+      echo "⚠️ Warning: Health check on port ${PORT_VAL} did not respond yet. Recent PM2 logs:"
+      pm2 logs sanaei-bot --lines 25 --nostream 2>/dev/null || true
+    fi
+  fi
+fi
+
 
