@@ -3,6 +3,7 @@ import express from "express";
 import path from "path";
 import cors from "cors";
 import fs from "fs";
+import zlib from "zlib";
 import { v4 as uuidv4 } from "uuid";
 import QRCode from "qrcode";
 import { execSync } from "child_process";
@@ -120,40 +121,110 @@ async function startServer() {
     });
   });
 
-  api.get("/state", (req, res) => {
-    const state = db.getState();
-    let sellerKeyUpdated = false;
-    (state.users || []).forEach(u => {
-      if (u.isSeller && !u.apiKey) {
-        ensureSellerApiKey(u, false);
-        sellerKeyUpdated = true;
-      }
-    });
-    if (sellerKeyUpdated) {
-      db.updateState({ users: state.users });
+  const sendCompressedJson = (req: express.Request, res: express.Response, payload: any) => {
+    const jsonStr = JSON.stringify(payload);
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    if (jsonStr.length > 4096 && /\bgzip\b/i.test(acceptEnc)) {
+      zlib.gzip(Buffer.from(jsonStr, 'utf8'), { level: 4 }, (err, gz) => {
+        if (err || !gz) {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          return res.send(jsonStr);
+        }
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        return res.send(gz);
+      });
+      return;
     }
-    // Hide passwords in UI
-    const safeState = {
-      ...state,
-      panel: {
-        ...state.panel,
-        password: state.panel.password ? '********' : ''
-      },
-      rebeccaPanel: state.rebeccaPanel ? {
-        ...state.rebeccaPanel,
-        password: state.rebeccaPanel.password ? '********' : ''
-      } : undefined,
-      mroceanPanel: state.mroceanPanel ? {
-        ...state.mroceanPanel,
-        password: state.mroceanPanel.password ? '********' : ''
-      } : undefined,
-      panel4: state.panel4 ? {
-        ...state.panel4,
-        password: state.panel4.password ? '********' : ''
-      } : undefined,
-      customVolumePanelSettings: getNormalizedCustomVolumePanelSettings(state)
-    };
-    res.json(safeState);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    return res.send(jsonStr);
+  };
+
+  api.get("/state", (req, res) => {
+    try {
+      const state = db.getState();
+      const isSlim = req.query.slim === '1' || req.query.slim === 'true';
+
+      if (!isSlim) {
+        let sellerKeyUpdated = false;
+        (state.users || []).forEach(u => {
+          if (u.isSeller && !u.apiKey) {
+            ensureSellerApiKey(u, false);
+            sellerKeyUpdated = true;
+          }
+        });
+        if (sellerKeyUpdated) {
+          db.updateState({ users: state.users });
+        }
+      }
+
+      // Hide passwords in UI and avoid transferring multi-MB receiptBase64 blobs over /api/state
+      const baseSafeState: any = {
+        ...state,
+        panel: state.panel ? {
+          ...state.panel,
+          password: state.panel.password ? '********' : ''
+        } : { url: '', username: '', password: '', inboundId: 1, subUrlBase: '' },
+        rebeccaPanel: state.rebeccaPanel ? {
+          ...state.rebeccaPanel,
+          password: state.rebeccaPanel.password ? '********' : ''
+        } : undefined,
+        mroceanPanel: state.mroceanPanel ? {
+          ...state.mroceanPanel,
+          password: state.mroceanPanel.password ? '********' : ''
+        } : undefined,
+        panel4: state.panel4 ? {
+          ...state.panel4,
+          password: state.panel4.password ? '********' : ''
+        } : undefined,
+        customVolumePanelSettings: getNormalizedCustomVolumePanelSettings(state)
+      };
+
+      if (isSlim) {
+        // Slim mode for Settings & Products views: omit users & pendingPayments so payload stays tiny (~5KB) and instant
+        baseSafeState.users = [];
+        baseSafeState.pendingPayments = [];
+        baseSafeState.usersCount = (state.users || []).length;
+        return sendCompressedJson(req, res, baseSafeState);
+      }
+
+      // Full mode (Users / Sellers tabs): strip heavy receiptBase64 blobs from HTTP response while preserving all records
+      if (Array.isArray(state.pendingPayments)) {
+        baseSafeState.pendingPayments = state.pendingPayments.map((p: any) => {
+          if (p && p.receiptBase64) {
+            const { receiptBase64: _rb, ...rest } = p;
+            return rest;
+          }
+          return p;
+        });
+      }
+      if (Array.isArray(state.users)) {
+        baseSafeState.users = state.users.map((u: any) => {
+          if (u?.sellerBot && Array.isArray(u.sellerBot.orders) && u.sellerBot.orders.some((o: any) => o?.receiptBase64)) {
+            return {
+              ...u,
+              sellerBot: {
+                ...u.sellerBot,
+                orders: u.sellerBot.orders.map((o: any) => {
+                  if (o && o.receiptBase64) {
+                    const { receiptBase64: _rb, ...rest } = o;
+                    return rest;
+                  }
+                  return o;
+                })
+              }
+            };
+          }
+          return u;
+        });
+      }
+
+      return sendCompressedJson(req, res, baseSafeState);
+    } catch (e: any) {
+      console.error('[/api/state Error]:', e?.message || e);
+      return res.status(500).json({ success: false, message: e?.message || 'خطا در خواندن وضعیت سرور' });
+    }
   });
 
   api.post("/update-settings", (req, res) => {

@@ -368,7 +368,8 @@ function SettingsView() {
 
   const refreshAppState = async () => {
     try {
-      const res = await fetch('/api/state');
+      const res = await fetch('/api/state?slim=1');
+      if (!res.ok) return;
       const data = await res.json();
       setState(data);
       if (data.adminIds) {
@@ -685,9 +686,9 @@ function SettingsView() {
     setState({ ...state, forceJoinChannels: channels.filter((_:any, i:number) => i !== idx) });
   };
 
-  const loadInitialState = () => {
+  const loadInitialState = (attempt: number = 0) => {
     setLoadError('');
-    fetch('/api/state')
+    fetch('/api/state?slim=1', { cache: 'no-store' })
       .then(async r => {
         if (!r.ok) {
           throw new Error(`HTTP ${r.status}`);
@@ -702,33 +703,41 @@ function SettingsView() {
       })
       .catch(err => {
         console.error('Error loading /api/state:', err);
+        if (attempt < 2) {
+          setTimeout(() => loadInitialState(attempt + 1), 1500);
+          return;
+        }
         setLoadError(err?.message || 'خطا در برقراری ارتباط با سرور');
       });
   };
 
   useEffect(() => {
-    loadInitialState();
+    loadInitialState(0);
 
-    fetchLocalBackups();
+    const prefetchTimer = setTimeout(() => {
+      fetchLocalBackups();
 
-    // Prefetch inbounds automatically on mount if connected
-    fetch('/api/xui-inbounds')
-      .then(r => r.json())
-      .then(data => {
-        if (data.success) {
-          setInbounds(data.inbounds || []);
-        }
-      })
-      .catch(e => console.log('Could not prefetch panel inbounds:', e));
+      // Prefetch inbounds after lightweight settings state loads so they never compete on proxy/HTTP connections
+      fetch('/api/xui-inbounds')
+        .then(r => r.json())
+        .then(data => {
+          if (data.success) {
+            setInbounds(data.inbounds || []);
+          }
+        })
+        .catch(e => console.log('Could not prefetch panel inbounds:', e));
 
-    fetch('/api/rebecca-inbounds')
-      .then(r => r.json())
-      .then(data => {
-        if (data && data.success) {
-          setRebeccaInbounds(data.inbounds || []);
-        }
-      })
-      .catch(() => {});
+      fetch('/api/rebecca-inbounds')
+        .then(r => r.json())
+        .then(data => {
+          if (data && data.success) {
+            setRebeccaInbounds(data.inbounds || []);
+          }
+        })
+        .catch(() => {});
+    }, 350);
+
+    return () => clearTimeout(prefetchTimer);
   }, []);
 
   if (!state) {
@@ -736,9 +745,14 @@ function SettingsView() {
       return (
         <div className="bg-white rounded-2xl border border-red-200 p-8 text-center max-w-md mx-auto my-8 shadow-sm" dir="rtl">
           <p className="text-red-600 font-bold mb-2">❌ خطا در بارگذاری اطلاعات پنل ({loadError})</p>
-          <p className="text-slate-500 text-sm mb-4">لطفاً اتصال سرور یا وضعیت سرویس را بررسی کرده و دوباره تلاش کنید.</p>
+          <p className="text-slate-500 text-sm mb-3">لطفاً اتصال سرور یا وضعیت سرویس را بررسی کرده و دوباره تلاش کنید.</p>
+          {loadError.includes('503') && (
+            <p className="text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs leading-relaxed mb-4">
+              نکته: خطای <b>HTTP 503</b> معمولاً به دلیل <b>روشن بودن فیلترشکن/پروکسی سیستم (مانند V2RayN)</b> یا <b>متوقف بودن سرویس روی سرور</b> رخ می‌دهد. یک‌بار بدون فیلترشکن تست کنید یا در سرور دستور <code dir="ltr" className="font-mono bg-amber-100 px-1 rounded">pm2 status sanaei-bot</code> را بررسی نمایید.
+            </p>
+          )}
           <button
-            onClick={loadInitialState}
+            onClick={() => loadInitialState(0)}
             className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700"
           >
             تلاش مجدد
@@ -828,7 +842,7 @@ function SettingsView() {
       const data = await res.json();
       if (data.success) {
         alert('✅ تنظیمات و اطلاعات اتصال پنل ربکا ذخیره شد.');
-        const updatedState = await fetch('/api/state').then(r => r.json());
+        const updatedState = await fetch('/api/state?slim=1').then(r => r.json());
         setState(updatedState);
       } else {
         alert('❌ خطا در ذخیره پنل ربکا: ' + data.message);
@@ -922,7 +936,7 @@ function SettingsView() {
       const data = await res.json();
       if (data.success) {
         alert('✅ تنظیمات پنل نمایندگی مستر اوشن با موفقیت ذخیره شد.');
-        const updatedState = await fetch('/api/state').then(r => r.json());
+        const updatedState = await fetch('/api/state?slim=1').then(r => r.json());
         setState(updatedState);
       } else {
         alert('❌ خطا در ذخیره پنل مستر اوشن: ' + data.message);
@@ -984,7 +998,7 @@ function SettingsView() {
       const data = await res.json();
       if (data.success) {
         alert('✅ تنظیمات پنل ۴ با موفقیت ذخیره شد.');
-        const updatedState = await fetch('/api/state').then(r => r.json());
+        const updatedState = await fetch('/api/state?slim=1').then(r => r.json());
         setState(updatedState);
       } else {
         alert('❌ خطا در ذخیره پنل ۴: ' + data.message);
@@ -3421,7 +3435,7 @@ function ProductsView() {
   const [bulkPanelType, setBulkPanelType] = useState<string>('');
 
   useEffect(() => {
-    fetch('/api/state')
+    fetch('/api/state?slim=1')
       .then(r => r.json())
       .then(s => {
         setProducts(s.products || []);
