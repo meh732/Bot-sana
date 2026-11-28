@@ -1,5 +1,6 @@
 import TelegramBot from 'node-telegram-bot-api';
 import axios from 'axios';
+import https from 'https';
 import QRCode from 'qrcode';
 import { db, User, SellerBotConfig, SellerBotOrder, CustomVolumePanelKey, recordUserTransaction } from './db.js';
 import {
@@ -75,6 +76,8 @@ function normalizeDigitsToEnglish(str: string): string {
     .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧۸۹'.indexOf(d).toString());
 }
 
+const subHttpsAgent = new https.Agent({ rejectUnauthorized: false });
+
 async function fetchSubscriptionLiveInfo(subUrl: string): Promise<{
   upload: number;
   download: number;
@@ -88,7 +91,8 @@ async function fetchSubscriptionLiveInfo(subUrl: string): Promise<{
   try {
     const res = await axios.get(subUrl, {
       headers: { 'User-Agent': 'v2rayNG/1.8.5' },
-      timeout: 2500,
+      httpsAgent: subHttpsAgent,
+      timeout: 3000,
       validateStatus: () => true
     });
     const userInfoHeader = res.headers['subscription-userinfo'] || res.headers['Subscription-Userinfo'];
@@ -122,6 +126,7 @@ async function extractDirectConfigsFromSubUrl(subUrl: string): Promise<string[]>
   try {
     const res = await axios.get(subUrl, {
       headers: { 'User-Agent': 'v2rayNG/1.8.5' },
+      httpsAgent: subHttpsAgent,
       timeout: 6000,
       responseType: 'text',
       validateStatus: () => true

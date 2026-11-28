@@ -61,6 +61,16 @@ export class Panel4Client {
     });
   }
 
+  public invalidateCaches() {
+    this.cachedInbounds = null;
+    this.cachedInboundsTime = 0;
+    this.cachedServices = [];
+    this.failureCooldownUntil = 0;
+    this.cookie = '';
+    this.tokenExpiryTime = 0;
+    this.workingApiPrefix = '';
+  }
+
   private isNetworkTimeoutOrRefused(err: any): boolean {
     const code = String(err?.code || '');
     const msg = String(err?.message || '');

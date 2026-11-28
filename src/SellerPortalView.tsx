@@ -431,11 +431,23 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
     }
   }, [chatId]);
 
-  const fetchPortalInfo = async (idToUse: string) => {
-    setLoading(true);
+  const fetchPortalInfo = async (idToUse: string, attempt: number = 0) => {
+    const hasActiveSession = isLoggedIn && !!sellerData;
+    if (!hasActiveSession) {
+      setLoading(true);
+    }
     setError('');
     try {
-      const res = await fetch(`/api/seller-portal/info/${idToUse}`);
+      const res = await fetch(`/api/seller-portal/info/${idToUse}`, { cache: 'no-store' });
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          const errData = await res.json().catch(() => null);
+          setIsLoggedIn(false);
+          setError(errData?.message || 'اعتبارسنجی ناموفق بود.');
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
       const data = await res.json();
       if (data.success) {
         setSellerData(data.seller);
@@ -479,8 +491,14 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
         setError(data.message || 'اعتبارسنجی ناموفق بود.');
       }
     } catch (err: any) {
-      setError('خطا در ارتباط با سرور.');
-      setIsLoggedIn(false);
+      if (attempt < 2) {
+        setTimeout(() => fetchPortalInfo(idToUse, attempt + 1), 1200);
+        return;
+      }
+      setError('خطا در ارتباط با سرور. لطفاً مجدداً تلاش کنید.');
+      if (!hasActiveSession) {
+        setIsLoggedIn(false);
+      }
     } finally {
       setLoading(false);
     }

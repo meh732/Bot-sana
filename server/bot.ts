@@ -668,6 +668,9 @@ function getProductButtonText(user: any, p: any): string {
 let bot: TelegramBot | null = null;
 let isPolling = false;
 let botGeneration = 0;
+let activeBotToken = '';
+let initBotInFlightPromise: Promise<void> | null = null;
+let initBotPendingRerun = false;
 let lastPollingAttemptAt = 0;
 let lastPollingActivityAt = 0;
 let consecutivePollingErrors = 0;
@@ -677,6 +680,15 @@ let isLimitWorkerRunning = false;
 let inflightFinancialSyncPromise: Promise<{ updatedCount: number }> | null = null;
 
 export function getBot(): TelegramBot | null { return bot; }
+export function isBotPollingActive(): boolean { return Boolean(bot && isPolling); }
+export function getActiveBotToken(): string { return activeBotToken; }
+export function resolveEffectiveBotToken(customState?: any): string {
+  const s = customState || db.getState();
+  const stateToken = typeof s?.botToken === 'string' ? s.botToken.trim() : '';
+  if (isValidTelegramBotToken(stateToken)) return stateToken;
+  const envToken = (process.env.BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  return isValidTelegramBotToken(envToken) ? envToken : '';
+}
 
 export function isConfirmedTelegramTokenRejected(err: any): boolean {
   const statusCode = Number(err?.response?.statusCode || 0);
@@ -1775,19 +1787,29 @@ export function isValidTelegramBotToken(token?: string | null): boolean {
   return true;
 }
 
-export async function initBot() {
-  clearAllActiveIntervals();
-  const state = db.getState();
-  const rawToken = (
-    isValidTelegramBotToken(state.botToken)
-      ? state.botToken 
-      : (process.env.BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || (isValidTelegramBotToken(state.botToken) ? state.botToken : ''))
-  ).trim();
-
-  if (!isValidTelegramBotToken(rawToken)) {
-    console.log('[Bot] No valid Bot Token configured (token is empty, placeholder, or invalid). Polling suspended until configured in Admin Panel.');
-    return;
+export async function initBot(): Promise<void> {
+  if (initBotInFlightPromise) {
+    initBotPendingRerun = true;
+    return initBotInFlightPromise;
   }
+
+  initBotInFlightPromise = (async () => {
+    try {
+      do {
+        initBotPendingRerun = false;
+        await _runInitBotInternal();
+      } while (initBotPendingRerun);
+    } finally {
+      initBotInFlightPromise = null;
+    }
+  })();
+
+  return initBotInFlightPromise;
+}
+
+async function _runInitBotInternal() {
+  clearAllActiveIntervals();
+  const rawToken = resolveEffectiveBotToken();
 
   const currentGen = ++botGeneration;
   isPolling = false;
@@ -1800,6 +1822,7 @@ export async function initBot() {
     try {
       const activeBot = bot;
       bot = null; // Unlink reference immediately to prevent race conditions
+      activeBotToken = '';
       activeBot.removeAllListeners();
       activeBot.on('error', () => {});
       activeBot.on('polling_error', () => {});
@@ -1817,6 +1840,12 @@ export async function initBot() {
     } catch (e: any) {
       console.error('[Bot Error] Error stopping polling of previous bot:', e.message);
     }
+  }
+
+  if (!isValidTelegramBotToken(rawToken)) {
+    activeBotToken = '';
+    console.log('[Bot] No valid Bot Token configured (token is empty, placeholder, or invalid). Polling suspended until configured in Admin Panel.');
+    return;
   }
 
   // Brief grace delay to let Telegram servers process the connection teardown
@@ -1844,6 +1873,7 @@ export async function initBot() {
         timeout: 45000
       } as any
     });
+    activeBotToken = rawToken;
     enhanceBotForSpeedAndColoredButtons(bot);
     isPolling = true;
     lastPollingAttemptAt = Date.now();
@@ -5272,9 +5302,7 @@ export async function initBot() {
               if (u.sellerBot.enabled === undefined) u.sellerBot.enabled = true;
             }
           }
-          const dbPath = path.join(process.cwd(), 'db.json');
-          fs.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), 'utf8');
-          db.updateState(parsed);
+          db.restoreFullState(parsed);
           adminSession.delete(chatId);
           
           bot!.sendMessage(chatId, '✅ <b>بازیابی کامل اطلاعات با موفقیت انجام شد!</b>\nتمامی کاربران، محصولات، تراکنش‌ها، کانکشن پنل‌ها، تنظیمات ربات اصلی و ربات‌های همکاران با موفقیت جایگذاری و به صورت خودکار راه‌اندازی شدند. 🎉', { parse_mode: 'HTML' });
@@ -5824,9 +5852,7 @@ export async function initBot() {
                 if (u.sellerBot.enabled === undefined) u.sellerBot.enabled = true;
               }
             }
-            const dbPath = path.join(process.cwd(), 'db.json');
-            fs.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), 'utf8');
-            db.updateState(parsed);
+            db.restoreFullState(parsed);
             bot!.sendMessage(chatId, '✅ <b>بازیابی کامل اطلاعات با موفقیت انجام شد!</b>\nتمامی تنظیمات، محصولات، اطلاعات پنل، کاربران و ربات‌های اختصاصی همکاران بدون معطلی بارگذاری و به صورت خودکار فعال شدند. 🎉', { parse_mode: 'HTML' });
             setTimeout(() => {
               initBot();

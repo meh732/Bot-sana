@@ -944,7 +944,23 @@ class Database {
     }, 350);
   }
 
+  public getAppRoot(): string {
+    return APP_ROOT;
+  }
+
+  public getDbPath(): string {
+    return DB_PATH;
+  }
+
   public getState() {
+    return this.state;
+  }
+
+  public restoreFullState(rawState: any): AppState {
+    const cleanState = this.sanitizeState(rawState);
+    this.state = cleanState;
+    this.rebuildUserMap();
+    this.saveImmediate();
     return this.state;
   }
 

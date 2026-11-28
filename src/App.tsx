@@ -1,12 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Save, RefreshCw, Send, Plus, Trash2, BatteryCharging, Settings2, Users as UsersIcon, Box, Download, Upload, Zap, CheckCircle, Percent, X, Edit2, Package, Menu, PanelLeftClose, PanelLeftOpen, ChevronRight, ChevronLeft, Lock } from 'lucide-react';
 import { SellerPortalView } from './SellerPortalView';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'settings' | 'products' | 'users' | 'sellers'>('settings');
+  const [visitedTabs, setVisitedTabs] = useState<Record<string, boolean>>({ settings: true });
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('sidebar_collapsed') === 'true';
+      const saved = localStorage.getItem('sidebar_collapsed');
+      if (saved !== null) return saved === 'true';
+      return typeof window !== 'undefined' && window.innerWidth < 768;
     } catch {
       return false;
     }
@@ -22,6 +25,14 @@ export default function App() {
     return <SellerPortalView />;
   }
 
+  const switchTab = (tab: 'settings' | 'products' | 'users' | 'sellers') => {
+    setActiveTab(tab);
+    setVisitedTabs(prev => (prev[tab] ? prev : { ...prev, [tab]: true }));
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setSidebarCollapsed(true);
+    }
+  };
+
   const toggleSidebar = () => {
     setSidebarCollapsed(prev => {
       const next = !prev;
@@ -34,14 +45,22 @@ export default function App() {
 
   return (
     <div className="w-full h-full min-h-screen bg-slate-50 flex flex-row" dir="rtl" style={{ fontFamily: "'Tahoma', 'Arial', sans-serif" }}>
+      {/* Mobile Backdrop */}
+      {!sidebarCollapsed && (
+        <div
+          className="fixed inset-0 bg-slate-900/50 z-20 md:hidden"
+          onClick={toggleSidebar}
+        />
+      )}
+
       {/* Sidebar */}
       <div 
-        className={`bg-slate-900 h-full min-h-screen flex flex-col shadow-xl sticky top-0 transition-all duration-300 ease-in-out z-20 ${
-          sidebarCollapsed ? 'w-20' : 'w-64'
+        className={`bg-slate-900 h-full min-h-screen flex flex-col shadow-xl sticky top-0 transition-all duration-300 ease-in-out z-30 ${
+          sidebarCollapsed ? 'w-14 sm:w-20' : 'w-64 max-md:fixed max-md:inset-y-0 max-md:right-0'
         }`}
       >
         {/* Sidebar Header */}
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+        <div className="p-3 sm:p-4 border-b border-slate-800 flex items-center justify-between">
           <div className={`flex items-center gap-3 overflow-hidden ${sidebarCollapsed ? 'justify-center w-full' : ''}`}>
             <div className="w-9 h-9 bg-gradient-to-br from-indigo-500 to-indigo-700 rounded-xl flex items-center justify-center text-white font-bold shadow-md shadow-indigo-900/50 flex-shrink-0">
               S
@@ -65,10 +84,10 @@ export default function App() {
         </div>
 
         {/* Navigation Tabs */}
-        <nav className="flex-1 p-3 space-y-2 overflow-y-auto">
+        <nav className="flex-1 p-2 sm:p-3 space-y-2 overflow-y-auto">
           <TabBtn 
             active={activeTab === 'settings'} 
-            onClick={() => setActiveTab('settings')} 
+            onClick={() => switchTab('settings')} 
             icon={<Settings2 className="w-5 h-5 flex-shrink-0"/>}
             collapsed={sidebarCollapsed}
           >
@@ -76,7 +95,7 @@ export default function App() {
           </TabBtn>
           <TabBtn 
             active={activeTab === 'products'} 
-            onClick={() => setActiveTab('products')} 
+            onClick={() => switchTab('products')} 
             icon={<Box className="w-5 h-5 flex-shrink-0"/>}
             collapsed={sidebarCollapsed}
           >
@@ -84,7 +103,7 @@ export default function App() {
           </TabBtn>
           <TabBtn 
             active={activeTab === 'users'} 
-            onClick={() => setActiveTab('users')} 
+            onClick={() => switchTab('users')} 
             icon={<UsersIcon className="w-5 h-5 flex-shrink-0"/>}
             collapsed={sidebarCollapsed}
           >
@@ -92,7 +111,7 @@ export default function App() {
           </TabBtn>
           <TabBtn 
             active={activeTab === 'sellers'} 
-            onClick={() => setActiveTab('sellers')} 
+            onClick={() => switchTab('sellers')} 
             icon={<UsersIcon className="w-5 h-5 text-indigo-400 flex-shrink-0"/>}
             collapsed={sidebarCollapsed}
           >
@@ -101,7 +120,7 @@ export default function App() {
         </nav>
 
         {/* Sidebar Footer & Toggle Button */}
-        <div className="p-3 mt-auto border-t border-slate-800 space-y-2">
+        <div className="p-2 sm:p-3 mt-auto border-t border-slate-800 space-y-2">
           {sidebarCollapsed ? (
             <button
               onClick={toggleSidebar}
@@ -126,21 +145,21 @@ export default function App() {
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col h-full min-h-screen overflow-hidden">
+      <div className="flex-1 flex flex-col h-full min-h-screen overflow-hidden min-w-0">
         {/* Header */}
-        <header className="bg-white h-16 border-b border-slate-200 px-6 flex flex-shrink-0 items-center justify-between sticky top-0 z-10 w-full shadow-sm">
-          <div className="flex items-center gap-4">
+        <header className="bg-white h-16 border-b border-slate-200 px-4 sm:px-6 flex flex-shrink-0 items-center justify-between sticky top-0 z-10 w-full shadow-sm">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
             <button
               onClick={toggleSidebar}
-              className="p-2 rounded-lg text-slate-600 hover:text-indigo-600 hover:bg-slate-100 transition-colors"
+              className="p-2 rounded-lg text-slate-600 hover:text-indigo-600 hover:bg-slate-100 transition-colors flex-shrink-0"
               title={sidebarCollapsed ? "باز کردن سایدبار" : "بستن سایدبار"}
             >
               {sidebarCollapsed ? <PanelLeftOpen className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
-            <h2 className="text-slate-800 font-bold text-lg md:text-xl">داشبورد عملیات خودکار و فروش</h2>
+            <h2 className="text-slate-800 font-bold text-base sm:text-lg md:text-xl truncate">داشبورد عملیات خودکار و فروش</h2>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 flex-shrink-0">
             <div className="flex items-center gap-3">
               <div className="text-left hidden sm:block" dir="ltr">
                 <p className="text-sm font-semibold text-slate-800">مدیریت کل</p>
@@ -153,11 +172,27 @@ export default function App() {
           </div>
         </header>
 
-        <main className="p-6 md:p-8 flex flex-col gap-6 flex-1 overflow-y-auto w-full" dir="ltr">
-          {activeTab === 'settings' && <SettingsView />}
-          {activeTab === 'products' && <ProductsView />}
-          {activeTab === 'users' && <UsersView />}
-          {activeTab === 'sellers' && <SellersView />}
+        <main className="p-4 sm:p-6 md:p-8 flex flex-col gap-6 flex-1 overflow-y-auto w-full" dir="ltr">
+          {visitedTabs.settings && (
+            <div className={activeTab === 'settings' ? 'block' : 'hidden'}>
+              <SettingsView isActive={activeTab === 'settings'} />
+            </div>
+          )}
+          {visitedTabs.products && (
+            <div className={activeTab === 'products' ? 'block' : 'hidden'}>
+              <ProductsView isActive={activeTab === 'products'} />
+            </div>
+          )}
+          {visitedTabs.users && (
+            <div className={activeTab === 'users' ? 'block' : 'hidden'}>
+              <UsersView isActive={activeTab === 'users'} />
+            </div>
+          )}
+          {visitedTabs.sellers && (
+            <div className={activeTab === 'sellers' ? 'block' : 'hidden'}>
+              <SellersView isActive={activeTab === 'sellers'} />
+            </div>
+          )}
         </main>
       </div>
     </div>
@@ -183,10 +218,11 @@ function TabBtn({ active, onClick, children, icon, collapsed }: any) {
   );
 }
 
-function SettingsView() {
+function SettingsView({ isActive = true }: { isActive?: boolean }) {
   const [state, setState] = useState<any>(null);
   const [loadError, setLoadError] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const settingsMountedRef = useRef(false);
   const [activeSection, setActiveSection] = useState<'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'general' | 'coupons' | 'backups'>('sanaei');
   const [inbounds, setInbounds] = useState<any[]>([]);
   const [rebeccaInbounds, setRebeccaInbounds] = useState<any[]>([]);
@@ -277,15 +313,23 @@ function SettingsView() {
   };
 
   const persistFreeTestOptions = async (updatedOptions: any[]) => {
+    const prevOptions = state?.freeTestOptions;
     setState((prev: any) => ({ ...prev, freeTestOptions: updatedOptions }));
     try {
-      await fetch('/api/update-settings', {
+      const res = await fetch('/api/update-settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ freeTestOptions: updatedOptions })
       });
-    } catch (e) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setState((prev: any) => ({ ...prev, freeTestOptions: prevOptions }));
+        alert('❌ خطا در ذخیره پلن‌های تست: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      setState((prev: any) => ({ ...prev, freeTestOptions: prevOptions }));
       console.error('Failed to persist freeTestOptions:', e);
+      alert('❌ خطا در ارتباط با سرور هنگام ذخیره پلن‌های تست.');
     }
   };
 
@@ -599,41 +643,31 @@ function SettingsView() {
     const updatedCoupons = [...currentCoupons, newCoupon];
     
     setSaving(true);
-    const parsedAdminIds = adminIdsStr
-      .split(',')
-      .map(s => s.trim())
-      .filter(s => s !== '')
-      .map(s => parseInt(s))
-      .filter(id => !isNaN(id));
-
-    const res = await fetch('/api/update-settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        botToken: state.botToken,
-        freeTestVolumeGb: Number(state.freeTestVolumeGb),
-        freeTestDurationDays: Number(state.freeTestDurationDays),
-        freeTestEnabled: state.freeTestEnabled !== false,
-        freeTestInboundId: state.freeTestInboundId ? Number(state.freeTestInboundId) : undefined,
-        supportUsername: state.supportUsername,
-        referralRewardToman: Number(state.referralRewardToman) || 0,
-        cardNumber: state.cardNumber,
-        cardHolder: state.cardHolder,
-        adminIds: parsedAdminIds,
-        coupons: updatedCoupons
-      })
-    });
-    const data = await res.json();
-    if (data.success) {
-      setState((prev: any) => ({ ...prev, coupons: updatedCoupons }));
-      setNewCouponCode('');
-      setNewCouponGiftAmount('');
-      setNewCouponMaxUsage('');
-      setNewCouponMaxUsagePerUser('');
-      setNewCouponExpirationDays('');
-      alert('کد با موفقیت ایجاد شد.');
+    try {
+      const res = await fetch('/api/update-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          coupons: updatedCoupons
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setState((prev: any) => ({ ...prev, coupons: updatedCoupons }));
+        setNewCouponCode('');
+        setNewCouponGiftAmount('');
+        setNewCouponMaxUsage('');
+        setNewCouponMaxUsagePerUser('');
+        setNewCouponExpirationDays('');
+        alert('کد با موفقیت ایجاد شد.');
+      } else {
+        alert('❌ خطا در ثبت کد تخفیف: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط برقرار نشد'));
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const handleDeleteCoupon = async (codeToDelete: string) => {
@@ -642,36 +676,26 @@ function SettingsView() {
     const updatedCoupons = currentCoupons.filter((c: any) => c.code !== codeToDelete);
 
     setSaving(true);
-    const parsedAdminIds = adminIdsStr
-      .split(',')
-      .map(s => s.trim())
-      .filter(s => s !== '')
-      .map(s => parseInt(s))
-      .filter(id => !isNaN(id));
-
-    const res = await fetch('/api/update-settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        botToken: state.botToken,
-        freeTestVolumeGb: Number(state.freeTestVolumeGb),
-        freeTestDurationDays: Number(state.freeTestDurationDays),
-        freeTestEnabled: state.freeTestEnabled !== false,
-        freeTestInboundId: state.freeTestInboundId ? Number(state.freeTestInboundId) : undefined,
-        supportUsername: state.supportUsername,
-        referralRewardToman: Number(state.referralRewardToman) || 0,
-        cardNumber: state.cardNumber,
-        cardHolder: state.cardHolder,
-        adminIds: parsedAdminIds,
-        coupons: updatedCoupons
-      })
-    });
-    const data = await res.json();
-    if (data.success) {
-      setState((prev: any) => ({ ...prev, coupons: updatedCoupons }));
-      alert('کد تخفیف حذف شد.');
+    try {
+      const res = await fetch('/api/update-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          coupons: updatedCoupons
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setState((prev: any) => ({ ...prev, coupons: updatedCoupons }));
+        alert('کد تخفیف حذف شد.');
+      } else {
+        alert('❌ خطا در حذف کد تخفیف: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط برقرار نشد'));
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const handleAddForceJoin = () => {
@@ -715,6 +739,7 @@ function SettingsView() {
     loadInitialState(0);
 
     const prefetchTimer = setTimeout(() => {
+      settingsMountedRef.current = true;
       fetchLocalBackups();
 
       // Prefetch inbounds after lightweight settings state loads so they never compete on proxy/HTTP connections
@@ -739,6 +764,19 @@ function SettingsView() {
 
     return () => clearTimeout(prefetchTimer);
   }, []);
+
+  useEffect(() => {
+    if (!isActive || !settingsMountedRef.current) return;
+    // Silently keep categories synced with ProductsView without overwriting unsaved form edits
+    fetch('/api/state?slim=1', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(fresh => {
+        if (fresh && Array.isArray(fresh.categories)) {
+          setState((prev: any) => (prev ? { ...prev, categories: fresh.categories } : prev));
+        }
+      })
+      .catch(() => {});
+  }, [isActive]);
 
   if (!state) {
     if (loadError) {
@@ -765,70 +803,91 @@ function SettingsView() {
 
   const saveGeneral = async () => {
     setSaving(true);
-    // Parse comma-separated IDs to array of numbers
-    const parsedAdminIds = adminIdsStr
-      .split(',')
-      .map(s => s.trim())
-      .filter(s => s !== '')
-      .map(s => parseInt(s))
-      .filter(id => !isNaN(id));
+    try {
+      // Parse comma-separated IDs to array of numbers
+      const parsedAdminIds = adminIdsStr
+        .split(',')
+        .map(s => s.trim())
+        .filter(s => s !== '')
+        .map(s => parseInt(s))
+        .filter(id => !isNaN(id));
 
-    const res = await fetch('/api/update-settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        botToken: state.botToken,
-        freeTestVolumeGb: Number(state.freeTestVolumeGb),
-        freeTestDurationDays: Number(state.freeTestDurationDays),
-        freeTestEnabled: state.freeTestEnabled !== false,
-        freeTestPanel: state.freeTestPanel || 'sanaei',
-        freeTestInboundId: state.freeTestInboundId ? Number(state.freeTestInboundId) : undefined,
-        freeTestInboundIds: state.freeTestInboundIds || [],
-        freeTestRebeccaInbounds: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds || [],
-        freeTestRebeccaTags: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds || [],
-        freeTestPanel4InboundIds: state.freeTestPanel4InboundIds || [],
-        freeTestOptions: Array.isArray(state.freeTestOptions) ? state.freeTestOptions : [],
-        freeTestMaxPerUser: state.freeTestMaxPerUser !== undefined ? Number(state.freeTestMaxPerUser) : 1,
-        freeTestDefaultSellerQuota: state.freeTestDefaultSellerQuota !== undefined ? Number(state.freeTestDefaultSellerQuota) : 0,
-        supportUsername: state.supportUsername,
-        referralRewardToman: Number(state.referralRewardToman) || 0,
-        cardNumber: state.cardNumber,
-        cardHolder: state.cardHolder,
-        adminIds: parsedAdminIds,
-        coupons: state.coupons || [],
-        autoBackupIntervalHours: state.autoBackupIntervalHours !== undefined ? Number(state.autoBackupIntervalHours) : 0,
-        autoBackupPassword: state.autoBackupPassword || '',
-        forceJoinEnabled: state.forceJoinEnabled || false,
-        forceJoinChannels: state.forceJoinChannels || [],
-        portalDomain: state.portalDomain || '',
-        customVolumePricePerGb: state.customVolumePricePerGb !== undefined ? Number(state.customVolumePricePerGb) : 3000,
-        customVolumeMinGb: state.customVolumeMinGb !== undefined ? Number(state.customVolumeMinGb) : 1,
-        customVolumeDefaultDays: state.customVolumeDefaultDays !== undefined ? Number(state.customVolumeDefaultDays) : 30,
-        customVolumePanelType: state.customVolumePanelType || 'mrocean',
-        customVolumeEnabled: state.customVolumeEnabled !== false,
-        customVolumePanelSettings: state.customVolumePanelSettings || undefined
-      })
-    });
-    const data = await res.json();
-    if (data.success) {
-      setState((prevState: any) => ({
-        ...prevState,
-        adminIds: parsedAdminIds
-      }));
+      const res = await fetch('/api/update-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          botToken: state.botToken,
+          freeTestVolumeGb: Number(state.freeTestVolumeGb),
+          freeTestDurationDays: Number(state.freeTestDurationDays),
+          freeTestEnabled: state.freeTestEnabled !== false,
+          freeTestPanel: state.freeTestPanel || 'sanaei',
+          freeTestInboundId: state.freeTestInboundId ? Number(state.freeTestInboundId) : undefined,
+          freeTestInboundIds: state.freeTestInboundIds || [],
+          freeTestRebeccaInbounds: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds || [],
+          freeTestRebeccaTags: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds || [],
+          freeTestPanel4InboundIds: state.freeTestPanel4InboundIds || [],
+          freeTestOptions: Array.isArray(state.freeTestOptions) ? state.freeTestOptions : [],
+          freeTestMaxPerUser: state.freeTestMaxPerUser !== undefined ? Number(state.freeTestMaxPerUser) : 1,
+          freeTestDefaultSellerQuota: state.freeTestDefaultSellerQuota !== undefined ? Number(state.freeTestDefaultSellerQuota) : 0,
+          supportUsername: state.supportUsername,
+          referralRewardToman: Number(state.referralRewardToman) || 0,
+          cardNumber: state.cardNumber,
+          cardHolder: state.cardHolder,
+          adminIds: parsedAdminIds,
+          coupons: state.coupons || [],
+          autoBackupIntervalHours: state.autoBackupIntervalHours !== undefined ? Number(state.autoBackupIntervalHours) : 0,
+          autoBackupPassword: state.autoBackupPassword || '',
+          forceJoinEnabled: state.forceJoinEnabled || false,
+          forceJoinChannels: state.forceJoinChannels || [],
+          portalDomain: state.portalDomain || '',
+          customVolumePricePerGb: state.customVolumePricePerGb !== undefined ? Number(state.customVolumePricePerGb) : 3000,
+          customVolumeMinGb: state.customVolumeMinGb !== undefined ? Number(state.customVolumeMinGb) : 1,
+          customVolumeDefaultDays: state.customVolumeDefaultDays !== undefined ? Number(state.customVolumeDefaultDays) : 30,
+          customVolumePanelType: state.customVolumePanelType || 'mrocean',
+          customVolumeEnabled: state.customVolumeEnabled !== false,
+          customVolumePanelSettings: state.customVolumePanelSettings || undefined
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setState((prevState: any) => ({
+          ...prevState,
+          adminIds: parsedAdminIds
+        }));
+        alert(
+          data.botRestarted
+            ? '✅ تنظیمات عمومی ذخیره شد و ربات با توکن جدید راه‌اندازی گردید.'
+            : '✅ تنظیمات عمومی با موفقیت ذخیره شد.'
+        );
+      } else {
+        alert('❌ خطا در ذخیره تنظیمات عمومی: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط با سرور برقرار نشد.'));
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
-    alert('تنظیمات عمومی با موفقیت ذخیره شد. اگر توکن ربات تغییر کرده، ربات مجدداً راه‌اندازی شد.');
   };
 
   const savePanel = async () => {
     setSaving(true);
-    await fetch('/api/update-panel', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(state.panel)
-    });
-    setSaving(false);
-    alert('اطلاعات پنل سنایی ذخیره شد.');
+    try {
+      const res = await fetch('/api/update-panel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.panel)
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        alert('✅ اطلاعات پنل سنایی ذخیره شد.');
+      } else {
+        alert('❌ خطا در ذخیره پنل سنایی: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط با سرور برقرار نشد.'));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const saveRebeccaPanel = async () => {
@@ -839,13 +898,18 @@ function SettingsView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(state.rebeccaPanel || {})
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         alert('✅ تنظیمات و اطلاعات اتصال پنل ربکا ذخیره شد.');
-        const updatedState = await fetch('/api/state?slim=1').then(r => r.json());
-        setState(updatedState);
+        const stateRes = await fetch('/api/state?slim=1', { cache: 'no-store' });
+        if (stateRes.ok) {
+          const updatedState = await stateRes.json().catch(() => null);
+          if (updatedState && typeof updatedState === 'object' && updatedState.panel) {
+            setState(updatedState);
+          }
+        }
       } else {
-        alert('❌ خطا در ذخیره پنل ربکا: ' + data.message);
+        alert('❌ خطا در ذخیره پنل ربکا: ' + (data?.message || `کد ${res.status}`));
       }
     } catch (e: any) {
       alert('خطای شبکه: ' + e.message);
@@ -933,13 +997,18 @@ function SettingsView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(state.mroceanPanel || {})
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         alert('✅ تنظیمات پنل نمایندگی مستر اوشن با موفقیت ذخیره شد.');
-        const updatedState = await fetch('/api/state?slim=1').then(r => r.json());
-        setState(updatedState);
+        const stateRes = await fetch('/api/state?slim=1', { cache: 'no-store' });
+        if (stateRes.ok) {
+          const updatedState = await stateRes.json().catch(() => null);
+          if (updatedState && typeof updatedState === 'object' && updatedState.panel) {
+            setState(updatedState);
+          }
+        }
       } else {
-        alert('❌ خطا در ذخیره پنل مستر اوشن: ' + data.message);
+        alert('❌ خطا در ذخیره پنل مستر اوشن: ' + (data?.message || `کد ${res.status}`));
       }
     } catch (e: any) {
       alert('خطای شبکه: ' + e.message);
@@ -995,13 +1064,18 @@ function SettingsView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(state.panel4 || {})
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         alert('✅ تنظیمات پنل ۴ با موفقیت ذخیره شد.');
-        const updatedState = await fetch('/api/state?slim=1').then(r => r.json());
-        setState(updatedState);
+        const stateRes = await fetch('/api/state?slim=1', { cache: 'no-store' });
+        if (stateRes.ok) {
+          const updatedState = await stateRes.json().catch(() => null);
+          if (updatedState && typeof updatedState === 'object' && updatedState.panel) {
+            setState(updatedState);
+          }
+        }
       } else {
-        alert('❌ خطا در ذخیره پنل ۴: ' + data.message);
+        alert('❌ خطا در ذخیره پنل ۴: ' + (data?.message || `کد ${res.status}`));
       }
     } catch (e: any) {
       alert('خطای شبکه: ' + e.message);
@@ -3406,9 +3480,12 @@ function SettingsView() {
     </div>
   );
 }
-function ProductsView() {
+function ProductsView({ isActive = true }: { isActive?: boolean }) {
   const [products, setProducts] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState<boolean>(true);
+  const [productsError, setProductsError] = useState<string>('');
+  const productsMountedRef = useRef(false);
   const [inbounds, setInbounds] = useState<any[]>([]);
   const [rebeccaInbounds, setRebeccaInbounds] = useState<any[]>([]);
   const [panel4Inbounds, setPanel4Inbounds] = useState<any[]>([]);
@@ -3434,13 +3511,38 @@ function ProductsView() {
   const [bulkRebeccaTags, setBulkRebeccaTags] = useState<string[]>([]);
   const [bulkPanelType, setBulkPanelType] = useState<string>('');
 
+  const loadProductsData = async (attempt: number = 0, silent: boolean = false) => {
+    if (!silent) {
+      setLoadingProducts(true);
+    }
+    setProductsError('');
+    try {
+      const r = await fetch('/api/state?slim=1', { cache: 'no-store' });
+      if (!r.ok) {
+        throw new Error(`HTTP ${r.status}`);
+      }
+      const s = await r.json();
+      if (s && Array.isArray(s.products)) {
+        setProducts(s.products);
+        setCategories(Array.isArray(s.categories) ? s.categories : []);
+      } else {
+        throw new Error(s?.message || 'پاسخ نامعتبر از سرور');
+      }
+    } catch (err: any) {
+      if (attempt < 2) {
+        setTimeout(() => loadProductsData(attempt + 1, silent), 1200);
+        return;
+      }
+      setProductsError(err?.message || 'خطا در دریافت لیست محصولات');
+    } finally {
+      setLoadingProducts(false);
+    }
+  };
+
   useEffect(() => {
-    fetch('/api/state?slim=1')
-      .then(r => r.json())
-      .then(s => {
-        setProducts(s.products || []);
-        setCategories(s.categories || []);
-      });
+    loadProductsData(0, false).finally(() => {
+      productsMountedRef.current = true;
+    });
     
     // Fetch Sanaei inbounds
     fetch('/api/xui-inbounds')
@@ -3473,72 +3575,111 @@ function ProductsView() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (isActive && productsMountedRef.current) {
+      loadProductsData(0, true);
+    }
+  }, [isActive]);
+
   const addCategory = async () => {
     if (!newCatName.trim()) return;
-    const res = await fetch('/api/categories', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ name: newCatName.trim() })
-    });
-    const data = await res.json();
-    if (data.success) {
-      setCategories(data.categories);
-      setNewCatName('');
+    try {
+      const res = await fetch('/api/categories', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name: newCatName.trim() })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setCategories(data.categories);
+        setNewCatName('');
+      } else {
+        alert('❌ خطا در افزودن دسته‌بندی: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط با سرور برقرار نشد.'));
     }
   };
 
   const deleteCategory = async (id: string) => {
     if(!confirm('آیا از حذف این دسته مطمئن هستید؟ (محصولات این دسته بدون دسته خواهند شد)')) return;
-    await fetch(`/api/categories/${id}`, { method: 'DELETE' });
-    setCategories(categories.filter(c => c.id !== id));
+    try {
+      const res = await fetch(`/api/categories/${id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setCategories(categories.filter(c => c.id !== id));
+      } else {
+        alert('❌ خطا در حذف دسته‌بندی: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط با سرور برقرار نشد.'));
+    }
   };
 
   const updateCategoryName = async (cat: any, newName: string) => {
     if (!newName.trim()) return;
-    const res = await fetch('/api/categories', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ ...cat, name: newName.trim() })
-    });
-    const data = await res.json();
-    if (data.success) {
-      setCategories(data.categories);
+    try {
+      const res = await fetch('/api/categories', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ ...cat, name: newName.trim() })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setCategories(data.categories);
+      } else {
+        alert('❌ خطا در ویرایش دسته‌بندی: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط با سرور برقرار نشد.'));
     }
   };
 
   const toggleCategoryStatus = async (cat: any) => {
-    const res = await fetch('/api/categories', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ ...cat, disabled: !cat.disabled })
-    });
-    const data = await res.json();
-    if (data.success) {
-      setCategories(data.categories);
+    try {
+      const res = await fetch('/api/categories', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ ...cat, disabled: !cat.disabled })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setCategories(data.categories);
+      } else {
+        alert('❌ خطا در تغییر وضعیت دسته‌بندی: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط با سرور برقرار نشد.'));
     }
   };
 
   const addProduct = async () => {
-    const payload = {
-      ...form,
-      id: editingProductId || undefined,
-      inboundId: form.inboundId ? parseInt(form.inboundId) : undefined,
-      inboundIds: form.inboundIds,
-      rebeccaInboundTags: form.rebeccaInboundTags,
-      panel4InboundId: form.panel4InboundId ? parseInt(form.panel4InboundId) : undefined,
-      panel4InboundIds: form.panel4InboundIds,
-      panelType: form.panelType,
-      categoryId: form.categoryId || undefined
-    };
-    const res = await fetch('/api/products', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (data.success) {
-      setProducts(data.products);
-      cancelEdit();
+    try {
+      const payload = {
+        ...form,
+        id: editingProductId || undefined,
+        inboundId: form.inboundId ? parseInt(form.inboundId) : undefined,
+        inboundIds: form.inboundIds,
+        rebeccaInboundTags: form.rebeccaInboundTags,
+        panel4InboundId: form.panel4InboundId ? parseInt(form.panel4InboundId) : undefined,
+        panel4InboundIds: form.panel4InboundIds,
+        panelType: form.panelType,
+        categoryId: form.categoryId || undefined
+      };
+      const res = await fetch('/api/products', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setProducts(data.products);
+        cancelEdit();
+      } else {
+        alert('❌ خطا در ذخیره محصول: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط با سرور برقرار نشد.'));
     }
   };
 
@@ -3582,27 +3723,63 @@ function ProductsView() {
 
   const deleteProduct = async (id: string) => {
     if(!confirm('آیا از حذف این محصول مطمئن هستید؟')) return;
-    await fetch(`/api/products/${id}`, { method: 'DELETE' });
-    setProducts(products.filter(p => p.id !== id));
+    try {
+      const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setProducts(products.filter(p => p.id !== id));
+      } else {
+        alert('❌ خطا در حذف محصول: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط با سرور برقرار نشد.'));
+    }
   };
 
   const toggleProductStatus = async (p: any) => {
-    const payload = { ...p, disabled: !p.disabled };
-    const res = await fetch('/api/products', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (data.success) {
-      setProducts(data.products);
+    try {
+      const payload = { ...p, disabled: !p.disabled };
+      const res = await fetch('/api/products', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setProducts(data.products);
+      } else {
+        alert('❌ خطا در تغییر وضعیت محصول: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط با سرور برقرار نشد.'));
     }
   };
 
   return (
     <div className="max-w-5xl mx-auto" dir="rtl">
+       {productsError && (
+         <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 flex items-center justify-between gap-3">
+           <span className="text-red-700 text-sm font-medium">❌ خطا در بارگذاری لیست محصولات ({productsError})</span>
+           <button
+             onClick={() => loadProductsData(0, false)}
+             className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold"
+           >
+             تلاش مجدد
+           </button>
+         </div>
+       )}
        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 mb-6">
-          <h2 className="text-lg font-bold mb-4 flex items-center gap-2"><Box className="w-5 h-5 text-indigo-600"/> مدیریت گروه‌ها (دسته‌بندی‌ها)</h2>
+          <div className="flex items-center justify-between mb-4 gap-2">
+            <h2 className="text-lg font-bold flex items-center gap-2"><Box className="w-5 h-5 text-indigo-600"/> مدیریت گروه‌ها (دسته‌بندی‌ها)</h2>
+            <button
+              onClick={() => loadProductsData(0, false)}
+              disabled={loadingProducts}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingProducts ? 'animate-spin' : ''}`} />
+              بروزرسانی
+            </button>
+          </div>
           <div className="flex gap-2">
             <input 
               type="text" 
@@ -4267,7 +4444,10 @@ function ProductsView() {
               </div>
             );
           })}
-          {products.length === 0 && (
+          {loadingProducts && products.length === 0 && (
+            <div className="col-span-full bg-slate-100/50 text-slate-500 text-center p-12 rounded-xl border border-dashed">در حال بارگذاری لیست محصولات...</div>
+          )}
+          {!loadingProducts && !productsError && products.length === 0 && (
             <div className="col-span-full bg-slate-100/50 text-slate-500 text-center p-12 rounded-xl border border-dashed">هنوز هیچ پکیجی ثبت نکرده‌اید. از بخش بالا پکیج جدید تعریف کنید.</div>
           )}
        </div>
@@ -4275,12 +4455,54 @@ function ProductsView() {
   );
 }
 
-function UsersView() {
+function UsersView({ isActive = true }: { isActive?: boolean }) {
   const [users, setUsers] = useState<any[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState<boolean>(true);
+  const [usersError, setUsersError] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const usersMountedRef = useRef(false);
+
+  const loadUsers = async (attempt: number = 0, silent: boolean = false) => {
+    if (!silent) {
+      setLoadingUsers(true);
+    }
+    setUsersError('');
+    try {
+      const res = await fetch('/api/admin/users', { cache: 'no-store' });
+      if (!res.ok) {
+        if (res.status === 404) {
+          const fallbackRes = await fetch('/api/state', { cache: 'no-store' });
+          if (!fallbackRes.ok) throw new Error(`HTTP ${fallbackRes.status}`);
+          const fs = await fallbackRes.json();
+          setUsers(Array.isArray(fs.users) ? fs.users : []);
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      setUsers(Array.isArray(data.users) ? data.users : []);
+    } catch (err: any) {
+      if (attempt < 2) {
+        setTimeout(() => loadUsers(attempt + 1, silent), 1200);
+        return;
+      }
+      setUsersError(err?.message || 'خطا در دریافت لیست مشتریان');
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
 
   useEffect(() => {
-    fetch('/api/state').then(r => r.json()).then(s => setUsers(s.users || []));
+    loadUsers(0, false).finally(() => {
+      usersMountedRef.current = true;
+    });
   }, []);
+
+  useEffect(() => {
+    if (isActive && usersMountedRef.current) {
+      loadUsers(0, true);
+    }
+  }, [isActive]);
 
   const charge = async (chatId: number) => {
     const amount = prompt("Enter amount to add (Toman):", "10000");
@@ -4366,8 +4588,56 @@ function UsersView() {
     }
   };
 
+  const filteredUsers = users.filter((u) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(u.chatId || '').includes(q) ||
+      String(u.username || '').toLowerCase().includes(q) ||
+      String(u.name || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
-    <div className="max-w-5xl mx-auto" dir="rtl">
+    <div className="max-w-5xl mx-auto space-y-4" dir="rtl">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="font-bold text-slate-800 text-sm">مشتریان و کاربران ثبت‌شده</span>
+          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+            {users.length.toLocaleString()} کاربر
+          </span>
+        </div>
+        <div className="flex items-center gap-2 flex-1 max-w-md justify-end">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="جستجو با آیدی عددی یا یوزرنیم..."
+            className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+          />
+          <button
+            onClick={() => loadUsers(0)}
+            disabled={loadingUsers}
+            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingUsers ? 'animate-spin' : ''}`} />
+            بروزرسانی
+          </button>
+        </div>
+      </div>
+
+      {usersError && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between gap-3">
+          <span className="text-red-700 text-sm font-medium">❌ خطا در بارگذاری لیست مشتریان ({usersError})</span>
+          <button
+            onClick={() => loadUsers(0)}
+            className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold"
+          >
+            تلاش مجدد
+          </button>
+        </div>
+      )}
+
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
         <table className="w-full text-right">
           <thead className="bg-slate-50 border-b">
@@ -4380,7 +4650,7 @@ function UsersView() {
             </tr>
           </thead>
           <tbody>
-            {users.map(u => {
+            {filteredUsers.map(u => {
               const usedTests = typeof u.testCount === 'number' ? u.testCount : (u.testUsed ? 1 : 0);
               const customLimit = u.freeTestLimit !== undefined && u.freeTestLimit !== null ? Number(u.freeTestLimit) : null;
               const limitLabel = customLimit === null ? 'پیش‌فرض' : customLimit === 0 ? 'نامحدود' : customLimit < 0 ? 'مسدود' : `${customLimit}`;
@@ -4418,7 +4688,7 @@ function UsersView() {
                      <div className="font-mono text-emerald-600 font-semibold text-sm">{(u.balance || 0).toLocaleString()} ت</div>
                   )}
                 </td>
-                <td className="px-6 py-4 text-sm text-slate-500">{new Date(u.registeredAt).toLocaleDateString('fa-IR')}</td>
+                <td className="px-6 py-4 text-sm text-slate-500">{u.registeredAt ? new Date(u.registeredAt).toLocaleDateString('fa-IR') : '—'}</td>
                 <td className="px-6 py-4 text-left flex flex-wrap items-center justify-end gap-2">
                   <button onClick={() => editUserTestQuota(u)} className="px-2.5 py-1.5 rounded-md font-medium text-xs transition bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200">
                     🔢 سهمیه تست
@@ -4442,8 +4712,11 @@ function UsersView() {
               </tr>
               );
             })}
-            {users.length === 0 && (
-              <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-500">هنوز کاربری ثبت نشده است.</td></tr>
+            {loadingUsers && users.length === 0 && (
+              <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-500">در حال بارگذاری لیست مشتریان...</td></tr>
+            )}
+            {!loadingUsers && !usersError && filteredUsers.length === 0 && (
+              <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-500">{searchQuery.trim() ? 'کاربری با این مشخصات یافت نشد.' : 'هنوز کاربری ثبت نشده است.'}</td></tr>
             )}
           </tbody>
         </table>
@@ -4485,10 +4758,13 @@ function parseAmountInput(input: any): number | null {
   return isNaN(num) ? null : Math.round(num);
 }
 
-function SellersView() {
+function SellersView({ isActive = true }: { isActive?: boolean }) {
   const [users, setUsers] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
+  const [loadingSellers, setLoadingSellers] = useState<boolean>(true);
+  const [sellersError, setSellersError] = useState<string>('');
+  const sellersMountedRef = useRef(false);
   const [newChatId, setNewChatId] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [newPortalUsername, setNewPortalUsername] = useState('');
@@ -4581,19 +4857,51 @@ function SellersView() {
     }
   };
 
-  const fetchUsers = () => {
-    fetch('/api/state')
-      .then((r) => r.json())
-      .then((s) => {
-        setUsers(s.users || []);
-        setProducts(s.products || []);
-        setCategories(s.categories || []);
-      });
+  const fetchUsers = async (attempt: number = 0, silent: boolean = false) => {
+    if (!silent) {
+      setLoadingSellers(true);
+    }
+    setSellersError('');
+    try {
+      const res = await fetch('/api/admin/sellers', { cache: 'no-store' });
+      if (!res.ok) {
+        if (res.status === 404) {
+          const fallbackRes = await fetch('/api/state', { cache: 'no-store' });
+          if (!fallbackRes.ok) throw new Error(`HTTP ${fallbackRes.status}`);
+          const fs = await fallbackRes.json();
+          setUsers(Array.isArray(fs.users) ? fs.users : []);
+          setProducts(Array.isArray(fs.products) ? fs.products : []);
+          setCategories(Array.isArray(fs.categories) ? fs.categories : []);
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const s = await res.json();
+      setUsers(Array.isArray(s.users) ? s.users : []);
+      setProducts(Array.isArray(s.products) ? s.products : []);
+      setCategories(Array.isArray(s.categories) ? s.categories : []);
+    } catch (err: any) {
+      if (attempt < 2) {
+        setTimeout(() => fetchUsers(attempt + 1, silent), 1200);
+        return;
+      }
+      setSellersError(err?.message || 'خطا در دریافت لیست همکاران');
+    } finally {
+      setLoadingSellers(false);
+    }
   };
 
   useEffect(() => {
-    fetchUsers();
+    fetchUsers(0, false).finally(() => {
+      sellersMountedRef.current = true;
+    });
   }, []);
+
+  useEffect(() => {
+    if (isActive && sellersMountedRef.current) {
+      fetchUsers(0, true);
+    }
+  }, [isActive]);
 
   const sellers = users.filter((u) => u.isSeller);
 
@@ -5473,8 +5781,31 @@ function SellersView() {
         </div>
       </form>
 
+      {sellersError && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between gap-3">
+          <span className="text-red-700 text-sm font-medium">❌ خطا در بارگذاری لیست همکاران ({sellersError})</span>
+          <button
+            onClick={() => fetchUsers(0)}
+            className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold"
+          >
+            تلاش مجدد
+          </button>
+        </div>
+      )}
+
       {/* Sellers List Table */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+        <div className="px-6 py-3 bg-slate-50/70 border-b flex items-center justify-between gap-2">
+          <span className="text-xs font-bold text-slate-600">تعداد کل همکاران: {sellers.length.toLocaleString()}</span>
+          <button
+            onClick={() => fetchUsers(0)}
+            disabled={loadingSellers}
+            className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingSellers ? 'animate-spin' : ''}`} />
+            بروزرسانی لیست
+          </button>
+        </div>
         <table className="w-full text-right">
           <thead className="bg-slate-50 border-b">
             <tr>
@@ -5647,7 +5978,14 @@ function SellersView() {
                 </tr>
               );
             })}
-            {sellers.length === 0 && (
+            {loadingSellers && sellers.length === 0 && (
+              <tr>
+                <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
+                  در حال بارگذاری لیست همکاران...
+                </td>
+              </tr>
+            )}
+            {!loadingSellers && !sellersError && sellers.length === 0 && (
               <tr>
                 <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
                   هیچ نماینده همکاری ایجاد نگردیده است.

@@ -5617,7 +5617,7 @@ var require_read = __commonJS({
     var iconv = require_lib();
     var onFinished = require_on_finished();
     var unpipe = require_unpipe();
-    var zlib2 = require("zlib");
+    var zlib3 = require("zlib");
     module2.exports = read;
     function read(req, res, next, parse2, debug, options) {
       var length;
@@ -5702,12 +5702,12 @@ var require_read = __commonJS({
       }
       switch (encoding) {
         case "deflate":
-          stream4 = zlib2.createInflate();
+          stream4 = zlib3.createInflate();
           debug("inflate body");
           req.pipe(stream4);
           break;
         case "gzip":
-          stream4 = zlib2.createGunzip();
+          stream4 = zlib3.createGunzip();
           debug("gunzip body");
           req.pipe(stream4);
           break;
@@ -26176,7 +26176,7 @@ var require_parser_async = __commonJS({
   "node_modules/pngjs/lib/parser-async.js"(exports2, module2) {
     "use strict";
     var util4 = require("util");
-    var zlib2 = require("zlib");
+    var zlib3 = require("zlib");
     var ChunkStream = require_chunkstream();
     var FilterAsync = require_filter_parse_async();
     var Parser = require_parser();
@@ -26218,15 +26218,15 @@ var require_parser_async = __commonJS({
     ParserAsync.prototype._inflateData = function(data) {
       if (!this._inflate) {
         if (this._bitmapInfo.interlace) {
-          this._inflate = zlib2.createInflate();
+          this._inflate = zlib3.createInflate();
           this._inflate.on("error", this.emit.bind(this, "error"));
           this._filter.on("complete", this._complete.bind(this));
           this._inflate.pipe(this._filter);
         } else {
           let rowSize = (this._bitmapInfo.width * this._bitmapInfo.bpp * this._bitmapInfo.depth + 7 >> 3) + 1;
           let imageSize = rowSize * this._bitmapInfo.height;
-          let chunkSize = Math.max(imageSize, zlib2.Z_MIN_CHUNK);
-          this._inflate = zlib2.createInflate({ chunkSize });
+          let chunkSize = Math.max(imageSize, zlib3.Z_MIN_CHUNK);
+          this._inflate = zlib3.createInflate({ chunkSize });
           let leftToInflate = imageSize;
           let emitError = this.emit.bind(this, "error");
           this._inflate.on("error", function(err) {
@@ -26597,14 +26597,14 @@ var require_packer = __commonJS({
     var CrcStream = require_crc();
     var bitPacker = require_bitpacker();
     var filter2 = require_filter_pack();
-    var zlib2 = require("zlib");
+    var zlib3 = require("zlib");
     var Packer = module2.exports = function(options) {
       this._options = options;
       options.deflateChunkSize = options.deflateChunkSize || 32 * 1024;
       options.deflateLevel = options.deflateLevel != null ? options.deflateLevel : 9;
       options.deflateStrategy = options.deflateStrategy != null ? options.deflateStrategy : 3;
       options.inputHasAlpha = options.inputHasAlpha != null ? options.inputHasAlpha : true;
-      options.deflateFactory = options.deflateFactory || zlib2.createDeflate;
+      options.deflateFactory = options.deflateFactory || zlib3.createDeflate;
       options.bitDepth = options.bitDepth || 8;
       options.colorType = typeof options.colorType === "number" ? options.colorType : constants.COLORTYPE_COLOR_ALPHA;
       options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants.COLORTYPE_COLOR_ALPHA;
@@ -26736,17 +26736,17 @@ var require_sync_inflate = __commonJS({
   "node_modules/pngjs/lib/sync-inflate.js"(exports2, module2) {
     "use strict";
     var assert = require("assert").ok;
-    var zlib2 = require("zlib");
+    var zlib3 = require("zlib");
     var util4 = require("util");
     var kMaxLength = require("buffer").kMaxLength;
     function Inflate(opts) {
       if (!(this instanceof Inflate)) {
         return new Inflate(opts);
       }
-      if (opts && opts.chunkSize < zlib2.Z_MIN_CHUNK) {
-        opts.chunkSize = zlib2.Z_MIN_CHUNK;
+      if (opts && opts.chunkSize < zlib3.Z_MIN_CHUNK) {
+        opts.chunkSize = zlib3.Z_MIN_CHUNK;
       }
-      zlib2.Inflate.call(this, opts);
+      zlib3.Inflate.call(this, opts);
       this._offset = this._offset === void 0 ? this._outOffset : this._offset;
       this._buffer = this._buffer || this._outBuffer;
       if (opts && opts.maxLength != null) {
@@ -26768,7 +26768,7 @@ var require_sync_inflate = __commonJS({
     }
     Inflate.prototype._processChunk = function(chunk, flushFlag, asyncCb) {
       if (typeof asyncCb === "function") {
-        return zlib2.Inflate._processChunk.call(this, chunk, flushFlag, asyncCb);
+        return zlib3.Inflate._processChunk.call(this, chunk, flushFlag, asyncCb);
       }
       let self2 = this;
       let availInBefore = chunk && chunk.length;
@@ -26844,7 +26844,7 @@ var require_sync_inflate = __commonJS({
       _close(this);
       return buf;
     };
-    util4.inherits(Inflate, zlib2.Inflate);
+    util4.inherits(Inflate, zlib3.Inflate);
     function zlibBufferSync(engine, buffer) {
       if (typeof buffer === "string") {
         buffer = Buffer.from(buffer);
@@ -26854,7 +26854,7 @@ var require_sync_inflate = __commonJS({
       }
       let flushFlag = engine._finishFlushFlag;
       if (flushFlag == null) {
-        flushFlag = zlib2.Z_FINISH;
+        flushFlag = zlib3.Z_FINISH;
       }
       return engine._processChunk(buffer, flushFlag);
     }
@@ -26935,9 +26935,9 @@ var require_parser_sync = __commonJS({
   "node_modules/pngjs/lib/parser-sync.js"(exports2, module2) {
     "use strict";
     var hasSyncZlib = true;
-    var zlib2 = require("zlib");
+    var zlib3 = require("zlib");
     var inflateSync = require_sync_inflate();
-    if (!zlib2.deflateSync) {
+    if (!zlib3.deflateSync) {
       hasSyncZlib = false;
     }
     var SyncReader = require_sync_reader();
@@ -26996,7 +26996,7 @@ var require_parser_sync = __commonJS({
       inflateDataList.length = 0;
       let inflatedData;
       if (metaData.interlace) {
-        inflatedData = zlib2.inflateSync(inflateData);
+        inflatedData = zlib3.inflateSync(inflateData);
       } else {
         let rowSize = (metaData.width * metaData.bpp * metaData.depth + 7 >> 3) + 1;
         let imageSize = rowSize * metaData.height;
@@ -27026,8 +27026,8 @@ var require_packer_sync = __commonJS({
   "node_modules/pngjs/lib/packer-sync.js"(exports2, module2) {
     "use strict";
     var hasSyncZlib = true;
-    var zlib2 = require("zlib");
-    if (!zlib2.deflateSync) {
+    var zlib3 = require("zlib");
+    if (!zlib3.deflateSync) {
       hasSyncZlib = false;
     }
     var constants = require_constants();
@@ -27051,7 +27051,7 @@ var require_packer_sync = __commonJS({
         metaData.width,
         metaData.height
       );
-      let compressedData = zlib2.deflateSync(
+      let compressedData = zlib3.deflateSync(
         filteredData,
         packer.getDeflateOptions()
       );
@@ -27971,9 +27971,12 @@ var init_db = __esm({
       constructor() {
         this.userMap = /* @__PURE__ */ new Map();
         this.lastExternalSafeBackupTime = 0;
+        this.isWritingExternalBackup = false;
         this.lastBackupTime = 0;
         this.saveTimer = null;
         this.pendingSave = false;
+        this.isWritingDb = false;
+        this.dirtyAfterWrite = false;
         this.state = { ...defaultState };
         this.load();
         this.rebuildUserMap();
@@ -28098,8 +28101,26 @@ var init_db = __esm({
           sanitized.pendingPayments = [];
         } else {
           const maxPendingAgeMs = 14 * 24 * 60 * 60 * 1e3;
+          const maxReceiptBase64AgeMs = 48 * 60 * 60 * 1e3;
           const nowTs = Date.now();
-          sanitized.pendingPayments = sanitized.pendingPayments.filter((p) => p && p.id && (!p.timestamp || nowTs - Number(p.timestamp) <= maxPendingAgeMs)).slice(-200);
+          sanitized.pendingPayments = sanitized.pendingPayments.filter((p) => p && p.id && (!p.timestamp || nowTs - Number(p.timestamp) <= maxPendingAgeMs)).slice(-200).map((p) => {
+            if (p.receiptBase64 && p.timestamp && nowTs - Number(p.timestamp) > maxReceiptBase64AgeMs) {
+              const { receiptBase64: _stripped, ...rest } = p;
+              return rest;
+            }
+            return p;
+          });
+        }
+        if (Array.isArray(sanitized.users)) {
+          for (const u of sanitized.users) {
+            if (u?.sellerBot && Array.isArray(u.sellerBot.orders)) {
+              for (const ord of u.sellerBot.orders) {
+                if (ord && ord.receiptBase64 && ord.status && ord.status !== "pending") {
+                  delete ord.receiptBase64;
+                }
+              }
+            }
+          }
         }
         const rawP4 = rawState && typeof rawState.panel4 === "object" && rawState.panel4 !== null ? rawState.panel4 : {};
         const defP4 = defaultState.panel4 || {};
@@ -28222,21 +28243,27 @@ var init_db = __esm({
           this.syncExternalSafeBackup(true);
         }
       }
-      syncExternalSafeBackup(force = false) {
+      syncExternalSafeBackup(force = false, preSerializedData) {
         try {
           if (isDummyOrEmptyToken(this.state?.botToken)) return;
+          if (this.isWritingExternalBackup) return;
           const now = Date.now();
           if (!force && now - this.lastExternalSafeBackupTime < 3e4) return;
           this.lastExternalSafeBackupTime = now;
+          this.isWritingExternalBackup = true;
           const tmpSafe = `${SAFE_EXTERNAL_BACKUP_PATH}.tmp`;
-          const payload = JSON.stringify(this.state);
+          const payload = preSerializedData ?? JSON.stringify(this.state);
           import_fs.default.writeFile(tmpSafe, payload, "utf8", (err) => {
             if (!err) {
               import_fs.default.rename(tmpSafe, SAFE_EXTERNAL_BACKUP_PATH, () => {
+                this.isWritingExternalBackup = false;
               });
+            } else {
+              this.isWritingExternalBackup = false;
             }
           });
         } catch {
+          this.isWritingExternalBackup = false;
         }
       }
       triggerAutoBackup() {
@@ -28296,16 +28323,67 @@ var init_db = __esm({
             this.saveTimer = null;
           }
           this.pendingSave = false;
+          this.dirtyAfterWrite = false;
           const data = JSON.stringify(this.state);
-          const tempPath = `${DB_PATH}.tmp`;
+          const tempPath = `${DB_PATH}.sync.tmp`;
           import_fs.default.writeFileSync(tempPath, data, "utf8");
           import_fs.default.renameSync(tempPath, DB_PATH);
-          this.syncExternalSafeBackup(false);
+          this.syncExternalSafeBackup(false, data);
         } catch (e) {
           console.error("Failed to save db.json immediately:", e.message);
         }
       }
+      flushAsyncWrite() {
+        if (this.isWritingDb) {
+          this.dirtyAfterWrite = true;
+          return;
+        }
+        this.isWritingDb = true;
+        this.dirtyAfterWrite = false;
+        try {
+          const data = JSON.stringify(this.state);
+          const tempPath = `${DB_PATH}.tmp`;
+          import_fs.default.writeFile(tempPath, data, "utf8", (err) => {
+            if (!err) {
+              import_fs.default.rename(tempPath, DB_PATH, (renameErr) => {
+                if (renameErr) {
+                  try {
+                    import_fs.default.writeFileSync(DB_PATH, data, "utf8");
+                  } catch (fallbackErr) {
+                    console.error("Failed fallback write to db.json:", fallbackErr?.message || fallbackErr);
+                  }
+                }
+                this.isWritingDb = false;
+                this.syncExternalSafeBackup(false, data);
+                if (this.dirtyAfterWrite) {
+                  this.dirtyAfterWrite = false;
+                  this.save();
+                }
+              });
+            } else {
+              try {
+                import_fs.default.writeFileSync(DB_PATH, data, "utf8");
+              } catch (fallbackErr) {
+                console.error("Failed fallback write to db.json:", fallbackErr?.message || fallbackErr);
+              }
+              this.isWritingDb = false;
+              this.syncExternalSafeBackup(false, data);
+              if (this.dirtyAfterWrite) {
+                this.dirtyAfterWrite = false;
+                this.save();
+              }
+            }
+          });
+        } catch (e) {
+          this.isWritingDb = false;
+          console.error("Failed to save db.json asynchronously:", e.message);
+        }
+      }
       save() {
+        if (this.isWritingDb) {
+          this.dirtyAfterWrite = true;
+          return;
+        }
         if (this.pendingSave) return;
         this.pendingSave = true;
         if (this.saveTimer) {
@@ -28314,24 +28392,23 @@ var init_db = __esm({
         this.saveTimer = setTimeout(() => {
           this.saveTimer = null;
           this.pendingSave = false;
-          try {
-            const data = JSON.stringify(this.state);
-            const tempPath = `${DB_PATH}.tmp`;
-            import_fs.default.writeFile(tempPath, data, "utf8", (err) => {
-              if (!err) {
-                import_fs.default.rename(tempPath, DB_PATH, () => {
-                });
-              } else {
-                import_fs.default.writeFileSync(DB_PATH, data, "utf8");
-              }
-            });
-            this.syncExternalSafeBackup(false);
-          } catch (e) {
-            console.error("Failed to save db.json asynchronously:", e.message);
-          }
+          this.flushAsyncWrite();
         }, 350);
       }
+      getAppRoot() {
+        return APP_ROOT;
+      }
+      getDbPath() {
+        return DB_PATH;
+      }
       getState() {
+        return this.state;
+      }
+      restoreFullState(rawState) {
+        const cleanState = this.sanitizeState(rawState);
+        this.state = cleanState;
+        this.rebuildUserMap();
+        this.saveImmediate();
         return this.state;
       }
       updateState(partial) {
@@ -32489,7 +32566,7 @@ var require_telegramWebHook = __commonJS({
     }
     var errors = require_errors();
     var debug = require_src2()("node-telegram-bot-api");
-    var https6 = require("https");
+    var https7 = require("https");
     var http3 = require("http");
     var fs5 = require("fs");
     var bl = require_bl();
@@ -32511,14 +32588,14 @@ var require_telegramWebHook = __commonJS({
           debug("HTTPS WebHook enabled (by key/cert)");
           this.options.https.key = fs5.readFileSync(this.options.key);
           this.options.https.cert = fs5.readFileSync(this.options.cert);
-          this._webServer = https6.createServer(this.options.https, this._requestListener);
+          this._webServer = https7.createServer(this.options.https, this._requestListener);
         } else if (this.options.pfx) {
           debug("HTTPS WebHook enabled (by pfx)");
           this.options.https.pfx = fs5.readFileSync(this.options.pfx);
-          this._webServer = https6.createServer(this.options.https, this._requestListener);
+          this._webServer = https7.createServer(this.options.https, this._requestListener);
         } else if (Object.keys(this.options.https).length) {
           debug("HTTPS WebHook enabled by (https)");
-          this._webServer = https6.createServer(this.options.https, this._requestListener);
+          this._webServer = https7.createServer(this.options.https, this._requestListener);
         } else {
           debug("HTTP WebHook enabled");
           this._webServer = http3.createServer(this._requestListener);
@@ -57164,7 +57241,7 @@ var require_form_data = __commonJS({
     var util4 = require("util");
     var path5 = require("path");
     var http3 = require("http");
-    var https6 = require("https");
+    var https7 = require("https");
     var parseUrl2 = require("url").parse;
     var fs5 = require("fs");
     var Stream = require("stream").Stream;
@@ -57433,7 +57510,7 @@ var require_form_data = __commonJS({
       }
       options.headers = this.getHeaders(params.headers);
       if (options.protocol === "https:") {
-        request = https6.request(options);
+        request = https7.request(options);
       } else {
         request = http3.request(options);
       }
@@ -59450,7 +59527,7 @@ var require_tunnel_agent = __commonJS({
     var net = require("net");
     var tls = require("tls");
     var http3 = require("http");
-    var https6 = require("https");
+    var https7 = require("https");
     var events = require("events");
     var assert = require("assert");
     var util4 = require("util");
@@ -59473,12 +59550,12 @@ var require_tunnel_agent = __commonJS({
     }
     function httpOverHttps(options) {
       var agent = new TunnelingAgent(options);
-      agent.request = https6.request;
+      agent.request = https7.request;
       return agent;
     }
     function httpsOverHttps(options) {
       var agent = new TunnelingAgent(options);
-      agent.request = https6.request;
+      agent.request = https7.request;
       agent.createSocket = createSecureSocket;
       agent.defaultPort = 443;
       return agent;
@@ -59836,11 +59913,11 @@ var require_request3 = __commonJS({
   "node_modules/@cypress/request/request.js"(exports2, module2) {
     "use strict";
     var http3 = require("http");
-    var https6 = require("https");
+    var https7 = require("https");
     var url2 = require("url");
     var util4 = require("util");
     var stream4 = require("stream");
-    var zlib2 = require("zlib");
+    var zlib3 = require("zlib");
     var aws2 = require_aws_sign2();
     var aws4 = require_aws4();
     var httpSignature = require_lib8();
@@ -60183,7 +60260,7 @@ var require_request3 = __commonJS({
         setContentLength();
       }
       var protocol = self2.proxy && !self2.tunnel ? self2.proxy.protocol : self2.uri.protocol;
-      var defaultModules = { "http:": http3, "https:": https6 };
+      var defaultModules = { "http:": http3, "https:": https7 };
       var httpModules = self2.httpModules || {};
       self2.httpModule = httpModules[protocol] || defaultModules[protocol];
       if (!self2.httpModule) {
@@ -60559,7 +60636,7 @@ var require_request3 = __commonJS({
       self2.response = response;
       response.request = self2;
       response.toJSON = responseToJSON;
-      if (self2.httpModule === https6 && self2.strictSSL && (!response.hasOwnProperty("socket") || !response.socket.authorized)) {
+      if (self2.httpModule === https7 && self2.strictSSL && (!response.hasOwnProperty("socket") || !response.socket.authorized)) {
         debug("strict ssl error", self2.uri.href);
         var sslErr = response.hasOwnProperty("socket") ? response.socket.authorizationError : self2.uri.href + " does not support SSL";
         self2.emit("error", new Error("SSL Error: " + sslErr));
@@ -60613,14 +60690,14 @@ var require_request3 = __commonJS({
           var contentEncoding = response.headers["content-encoding"] || "identity";
           contentEncoding = contentEncoding.trim().toLowerCase();
           var zlibOptions2 = {
-            flush: zlib2.Z_SYNC_FLUSH,
-            finishFlush: zlib2.Z_SYNC_FLUSH
+            flush: zlib3.Z_SYNC_FLUSH,
+            finishFlush: zlib3.Z_SYNC_FLUSH
           };
           if (contentEncoding === "gzip") {
-            responseContent = zlib2.createGunzip(zlibOptions2);
+            responseContent = zlib3.createGunzip(zlibOptions2);
             response.pipe(responseContent);
           } else if (contentEncoding === "deflate") {
-            responseContent = zlib2.createInflate(zlibOptions2);
+            responseContent = zlib3.createInflate(zlibOptions2);
             response.pipe(responseContent);
           } else {
             if (contentEncoding !== "identity") {
@@ -68138,7 +68215,7 @@ var require_telegramWebHook2 = __commonJS({
   "node_modules/node-telegram-bot-api/src/telegramWebHook.js"(exports2, module2) {
     var errors = require_errors6();
     var debug = require_src2()("node-telegram-bot-api");
-    var https6 = require("https");
+    var https7 = require("https");
     var http3 = require("http");
     var fs5 = require("fs");
     var bl = require_bl();
@@ -68164,14 +68241,14 @@ var require_telegramWebHook2 = __commonJS({
           debug("HTTPS WebHook enabled (by key/cert)");
           this.options.https.key = fs5.readFileSync(this.options.key);
           this.options.https.cert = fs5.readFileSync(this.options.cert);
-          this._webServer = https6.createServer(this.options.https, this._requestListener);
+          this._webServer = https7.createServer(this.options.https, this._requestListener);
         } else if (this.options.pfx) {
           debug("HTTPS WebHook enabled (by pfx)");
           this.options.https.pfx = fs5.readFileSync(this.options.pfx);
-          this._webServer = https6.createServer(this.options.https, this._requestListener);
+          this._webServer = https7.createServer(this.options.https, this._requestListener);
         } else if (Object.keys(this.options.https).length) {
           debug("HTTPS WebHook enabled by (https)");
-          this._webServer = https6.createServer(this.options.https, this._requestListener);
+          this._webServer = https7.createServer(this.options.https, this._requestListener);
         } else {
           debug("HTTP WebHook enabled");
           this._webServer = http3.createServer(this._requestListener);
@@ -75524,7 +75601,7 @@ var require_follow_redirects = __commonJS({
     var url2 = require("url");
     var URL3 = url2.URL;
     var http3 = require("http");
-    var https6 = require("https");
+    var https7 = require("https");
     var Writable = require("stream").Writable;
     var assert = require("assert");
     var debug = require_debug2();
@@ -76024,7 +76101,7 @@ var require_follow_redirects = __commonJS({
     function escapeRegex(regex) {
       return regex.replace(/[\]\\/()*+?.$]/g, "\\$&");
     }
-    module2.exports = wrap({ http: http3, https: https6 });
+    module2.exports = wrap({ http: http3, https: https7 });
     module2.exports.wrap = wrap;
   }
 });
@@ -81340,10 +81417,18 @@ var init_xui = __esm({
           throw e;
         }
       }
+      usesSanaeiPanel(panelType) {
+        const raw = String(panelType || "sanaei").trim().toLowerCase();
+        const tokens = new Set(raw.split(/[_\s+,|]+/).filter(Boolean));
+        return tokens.has("sanaei") || tokens.has("xui") || tokens.has("both") || tokens.has("all");
+      }
       selfHealProductsAndInbounds(inboundsList) {
         if (!inboundsList || inboundsList.length === 0) return;
         try {
           const state = db.getState();
+          if (!state.panel?.url || this.isPlaceholderPanelUrl(state.panel.url)) {
+            return;
+          }
           const isTargetValid = (target) => {
             if (target === void 0 || target === null || target === "") return false;
             const targetStr = String(target).trim().toLowerCase();
@@ -81355,6 +81440,9 @@ var init_xui = __esm({
           };
           let stateChanged = false;
           const updatedProducts = (state.products || []).map((product) => {
+            if (!this.usesSanaeiPanel(product.panelType)) {
+              return product;
+            }
             let inboundIdsChanged = false;
             let validInboundIds = [];
             if (Array.isArray(product.inboundIds) && product.inboundIds.length > 0) {
@@ -81378,7 +81466,7 @@ var init_xui = __esm({
               const fallbackInboundId = inboundsList[0].id;
               validInboundIds = [fallbackInboundId];
               inboundIdsChanged = true;
-              console.log(`[Self-Heal] Product "${product.name}" had all configured inbounds deleted. Falling back to inbound ID: ${fallbackInboundId}`);
+              console.log(`[Self-Heal] Sanaei product "${product.name}" had invalid inbounds. Falling back to inbound ID: ${fallbackInboundId}`);
             }
             if (inboundIdsChanged) {
               stateChanged = true;
@@ -81389,33 +81477,41 @@ var init_xui = __esm({
             }
             return product;
           });
-          let validFreeTestInboundIds = [];
-          let freeTestChanged = false;
-          if (Array.isArray(state.freeTestInboundIds) && state.freeTestInboundIds.length > 0) {
-            validFreeTestInboundIds = state.freeTestInboundIds.filter((id) => {
-              if (isTargetValid(id)) {
-                return true;
-              } else {
-                freeTestChanged = true;
-                return false;
-              }
-            });
-          }
+          let validFreeTestInboundIds = state.freeTestInboundIds;
           let validFreeTestInboundId = state.freeTestInboundId;
-          if (state.freeTestInboundId && !isTargetValid(state.freeTestInboundId)) {
-            validFreeTestInboundId = void 0;
-            freeTestChanged = true;
-          }
-          if (validFreeTestInboundIds.length === 0 && !validFreeTestInboundId) {
-            const fallbackInboundId = inboundsList[0].id;
-            validFreeTestInboundIds = [fallbackInboundId];
-            freeTestChanged = true;
-            console.log(`[Self-Heal] Free test had all configured inbounds deleted. Falling back to inbound ID: ${fallbackInboundId}`);
+          let freeTestChanged = false;
+          if (this.usesSanaeiPanel(state.freeTestPanel || "sanaei")) {
+            let nextFreeIds = [];
+            if (Array.isArray(state.freeTestInboundIds) && state.freeTestInboundIds.length > 0) {
+              nextFreeIds = state.freeTestInboundIds.filter((id) => {
+                if (isTargetValid(id)) {
+                  return true;
+                } else {
+                  freeTestChanged = true;
+                  return false;
+                }
+              });
+            }
+            let nextFreeSingleId = state.freeTestInboundId;
+            if (state.freeTestInboundId && !isTargetValid(state.freeTestInboundId)) {
+              nextFreeSingleId = void 0;
+              freeTestChanged = true;
+            }
+            if (nextFreeIds.length === 0 && !nextFreeSingleId && (Array.isArray(state.freeTestInboundIds) && state.freeTestInboundIds.length > 0 || state.freeTestInboundId)) {
+              const fallbackInboundId = inboundsList[0].id;
+              nextFreeIds = [fallbackInboundId];
+              freeTestChanged = true;
+              console.log(`[Self-Heal] Free test had invalid Sanaei inbounds. Falling back to inbound ID: ${fallbackInboundId}`);
+            }
+            if (freeTestChanged) {
+              validFreeTestInboundIds = nextFreeIds;
+              validFreeTestInboundId = nextFreeSingleId;
+            }
           }
           let panelInboundIdsChanged = false;
           let validPanelInboundIds = [];
           let validPanelInboundId = state.panel ? state.panel.inboundId : void 0;
-          if (state.panel) {
+          if (state.panel && state.panel.panelType !== "rebecca") {
             if (Array.isArray(state.panel.inboundIds) && state.panel.inboundIds.length > 0) {
               validPanelInboundIds = state.panel.inboundIds.filter((id) => {
                 if (isTargetValid(id)) {
@@ -81434,22 +81530,25 @@ var init_xui = __esm({
               const fallbackInboundId = inboundsList[0].id;
               validPanelInboundIds = [fallbackInboundId];
               panelInboundIdsChanged = true;
-              console.log(`[Self-Heal] Panel settings had all configured inbounds deleted. Falling back to inbound ID: ${fallbackInboundId}`);
+              console.log(`[Self-Heal] Panel settings had invalid inbounds. Falling back to inbound ID: ${fallbackInboundId}`);
             }
           }
           if (stateChanged || freeTestChanged || panelInboundIdsChanged) {
-            const updatedPanel = state.panel ? {
-              ...state.panel,
-              inboundIds: validPanelInboundIds,
-              inboundId: validPanelInboundId
-            } : void 0;
-            db.updateState({
-              products: updatedProducts,
-              freeTestInboundIds: validFreeTestInboundIds,
-              freeTestInboundId: validFreeTestInboundId,
-              panel: updatedPanel
-            });
-            console.log("[Self-Heal] Successfully synchronized database state to remove deleted inbounds.");
+            const updates = {};
+            if (stateChanged) updates.products = updatedProducts;
+            if (freeTestChanged) {
+              updates.freeTestInboundIds = validFreeTestInboundIds;
+              updates.freeTestInboundId = validFreeTestInboundId;
+            }
+            if (panelInboundIdsChanged && state.panel) {
+              updates.panel = {
+                ...state.panel,
+                inboundIds: validPanelInboundIds,
+                inboundId: validPanelInboundId
+              };
+            }
+            db.updateState(updates);
+            console.log("[Self-Heal] Successfully synchronized Sanaei inbound references.");
           }
         } catch (err) {
           console.error("[Self-Heal Error] Failed to execute self healing:", err.message);
@@ -81873,6 +81972,14 @@ var init_mrocean = __esm({
             timeout: 1e4
           })
         });
+      }
+      invalidateCaches() {
+        this.cachedDashboard = null;
+        this.cachedDashboardTime = 0;
+        this.failureCooldownUntil = 0;
+        this.sessionCookie = "";
+        this.csrfToken = "";
+        this.sessionExpiryTime = 0;
       }
       isNetworkTimeoutOrRefused(err) {
         const code = String(err?.code || "");
@@ -82446,6 +82553,15 @@ var init_panel4 = __esm({
             timeout: 1e4
           })
         });
+      }
+      invalidateCaches() {
+        this.cachedInbounds = null;
+        this.cachedInboundsTime = 0;
+        this.cachedServices = [];
+        this.failureCooldownUntil = 0;
+        this.cookie = "";
+        this.tokenExpiryTime = 0;
+        this.workingApiPrefix = "";
       }
       isNetworkTimeoutOrRefused(err) {
         const code = String(err?.code || "");
@@ -83732,12 +83848,12 @@ ${errDetails}`);
           try {
             const state = db.getState();
             const results = [];
-            const hasSanaei = !!(state.panel?.url && state.panel.url.trim() !== "");
+            const hasSanaei = !!(state.panel?.url && state.panel.url.trim() !== "" && state.panel.panelType !== "rebecca");
             const hasRebecca = !!(state.rebeccaPanel?.url && state.rebeccaPanel?.enabled !== false);
             const hasMrOcean = !!(state.mroceanPanel?.url && state.mroceanPanel?.enabled !== false);
             const hasPanel4 = !!(state.panel4?.url && state.panel4?.enabled !== false);
             const [sanaeiRes, rebeccaRes, mroceanRes, p4Res] = await Promise.allSettled([
-              hasSanaei ? this.withTimeout(xui.getAllClientsWithTraffic(), 5e3, []) : Promise.resolve([]),
+              hasSanaei ? this.withTimeout(xui.getXuiAllClientsWithTrafficDirect(), 5e3, []) : Promise.resolve([]),
               hasRebecca ? this.withTimeout(rebecca.getAllClientsWithTraffic(), 5e3, []) : Promise.resolve([]),
               hasMrOcean ? this.withTimeout(mrocean.getAllClientsWithTraffic(), 5e3, []) : Promise.resolve([]),
               hasPanel4 ? this.withTimeout(panel4.getAllClientsWithTraffic(), 5e3, []) : Promise.resolve([])
@@ -85807,7 +85923,8 @@ async function fetchSubscriptionLiveInfo(subUrl) {
   try {
     const res = await axios_default.get(subUrl, {
       headers: { "User-Agent": "v2rayNG/1.8.5" },
-      timeout: 2500,
+      httpsAgent: subHttpsAgent,
+      timeout: 3e3,
       validateStatus: () => true
     });
     const userInfoHeader = res.headers["subscription-userinfo"] || res.headers["Subscription-Userinfo"];
@@ -85839,6 +85956,7 @@ async function extractDirectConfigsFromSubUrl(subUrl) {
   try {
     const res = await axios_default.get(subUrl, {
       headers: { "User-Agent": "v2rayNG/1.8.5" },
+      httpsAgent: subHttpsAgent,
       timeout: 6e3,
       responseType: "text",
       validateStatus: () => true
@@ -85858,11 +85976,12 @@ async function extractDirectConfigsFromSubUrl(subUrl) {
     return [];
   }
 }
-var import_node_telegram_bot_api, import_qrcode, ResellerBotManager, resellerBotManager;
+var import_node_telegram_bot_api, import_https6, import_qrcode, subHttpsAgent, ResellerBotManager, resellerBotManager;
 var init_resellerBotManager = __esm({
   "server/resellerBotManager.ts"() {
     import_node_telegram_bot_api = __toESM(require_node_telegram_bot_api(), 1);
     init_axios2();
+    import_https6 = __toESM(require("https"), 1);
     import_qrcode = __toESM(require_lib4(), 1);
     init_db();
     init_bot();
@@ -85871,6 +85990,7 @@ var init_resellerBotManager = __esm({
     init_rebecca();
     init_freeTestHelper();
     init_customVolumeHelper();
+    subHttpsAgent = new import_https6.default.Agent({ rejectUnauthorized: false });
     ResellerBotManager = class {
       constructor() {
         this.activeBots = /* @__PURE__ */ new Map();
@@ -85919,23 +86039,20 @@ var init_resellerBotManager = __esm({
               const pollingActive = typeof rec.bot.isPolling === "function" ? rec.bot.isPolling() : Boolean(pObj?._lastRequest);
               const lastActivity = Math.max(rec.lastPollingActivityAt, Number(pObj?._lastUpdate || 0));
               const idleMs = now - lastActivity;
-              if (!pollingActive || rec.lastPollingAttemptAt > 0 && idleMs > 85e3) {
+              const lastRecovery = rec.lastWatchdogRecoveryAt || rec.startedAt || 0;
+              if (now - lastRecovery >= 9e4 && (!pollingActive || rec.lastPollingAttemptAt > 0 && idleMs > 12e4)) {
                 rec.watchdogRestarting = true;
-                console.warn(`[ResellerBot @${sellerChatId}] Watchdog recovering stalled polling (active=${pollingActive}, idle=${Math.round(idleMs / 1e3)}s)`);
+                rec.lastWatchdogRecoveryAt = now;
+                console.warn(`[ResellerBot @${sellerChatId}] Watchdog recovering stalled polling (active=${pollingActive}, idle=${Math.round(idleMs / 1e3)}s) via clean restart...`);
                 try {
-                  if (pObj && typeof pObj.stop === "function") {
-                    await pObj.stop({ cancel: true, reason: "Reseller watchdog socket recovery" });
-                    if (pObj.options) pObj.options.interval = 400;
-                    await pObj.start({ restart: true });
-                  } else {
-                    await rec.bot.stopPolling({ cancel: true }).catch(() => {
-                    });
-                    await rec.bot.startPolling().catch(() => {
-                    });
+                  if (pObj) {
+                    pObj._abort = true;
+                    if (pObj._pollingTimeout) {
+                      clearTimeout(pObj._pollingTimeout);
+                      pObj._pollingTimeout = null;
+                    }
                   }
-                  rec.lastPollingAttemptAt = Date.now();
-                  rec.lastPollingActivityAt = Date.now();
-                  rec.consecutivePollingErrors = 0;
+                  await this.startResellerBot(sellerChatId);
                 } finally {
                   rec.watchdogRestarting = false;
                 }
@@ -85944,7 +86061,7 @@ var init_resellerBotManager = __esm({
               rec.watchdogRestarting = false;
             }
           }
-        }, 40 * 1e3);
+        }, 45 * 1e3);
       }
       getEffectiveBotName(seller) {
         const botCfg = seller.sellerBot || {};
@@ -86150,6 +86267,14 @@ var init_resellerBotManager = __esm({
               });
               bot2.on("polling_error", () => {
               });
+              const pObj = bot2?._polling;
+              if (pObj) {
+                pObj._abort = true;
+                if (pObj._pollingTimeout) {
+                  clearTimeout(pObj._pollingTimeout);
+                  pObj._pollingTimeout = null;
+                }
+              }
               await bot2.stopPolling({ cancel: true }).catch(() => {
               });
             } catch (e) {
@@ -86175,6 +86300,14 @@ var init_resellerBotManager = __esm({
             });
             record.bot.on("polling_error", () => {
             });
+            const pObj = record.bot?._polling;
+            if (pObj) {
+              pObj._abort = true;
+              if (pObj._pollingTimeout) {
+                clearTimeout(pObj._pollingTimeout);
+                pObj._pollingTimeout = null;
+              }
+            }
             await record.bot.stopPolling({ cancel: true }).catch(() => {
             });
           } catch (e) {
@@ -91393,6 +91526,19 @@ function getProductButtonText(user, p) {
 function getBot() {
   return bot;
 }
+function isBotPollingActive() {
+  return Boolean(bot && isPolling);
+}
+function getActiveBotToken() {
+  return activeBotToken;
+}
+function resolveEffectiveBotToken(customState) {
+  const s = customState || db.getState();
+  const stateToken = typeof s?.botToken === "string" ? s.botToken.trim() : "";
+  if (isValidTelegramBotToken(stateToken)) return stateToken;
+  const envToken = (process.env.BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || "").trim();
+  return isValidTelegramBotToken(envToken) ? envToken : "";
+}
 function isConfirmedTelegramTokenRejected(err) {
   const statusCode = Number(err?.response?.statusCode || 0);
   const errorCode = Number(err?.response?.body?.error_code || 0);
@@ -92302,13 +92448,25 @@ function isValidTelegramBotToken(token) {
   return true;
 }
 async function initBot() {
-  clearAllActiveIntervals();
-  const state = db.getState();
-  const rawToken = (isValidTelegramBotToken(state.botToken) ? state.botToken : process.env.BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || (isValidTelegramBotToken(state.botToken) ? state.botToken : "")).trim();
-  if (!isValidTelegramBotToken(rawToken)) {
-    console.log("[Bot] No valid Bot Token configured (token is empty, placeholder, or invalid). Polling suspended until configured in Admin Panel.");
-    return;
+  if (initBotInFlightPromise) {
+    initBotPendingRerun = true;
+    return initBotInFlightPromise;
   }
+  initBotInFlightPromise = (async () => {
+    try {
+      do {
+        initBotPendingRerun = false;
+        await _runInitBotInternal();
+      } while (initBotPendingRerun);
+    } finally {
+      initBotInFlightPromise = null;
+    }
+  })();
+  return initBotInFlightPromise;
+}
+async function _runInitBotInternal() {
+  clearAllActiveIntervals();
+  const rawToken = resolveEffectiveBotToken();
   const currentGen = ++botGeneration;
   isPolling = false;
   consecutivePollingErrors = 0;
@@ -92319,11 +92477,20 @@ async function initBot() {
     try {
       const activeBot = bot;
       bot = null;
+      activeBotToken = "";
       activeBot.removeAllListeners();
       activeBot.on("error", () => {
       });
       activeBot.on("polling_error", () => {
       });
+      const prevPolling = activeBot?._polling;
+      if (prevPolling) {
+        prevPolling._abort = true;
+        if (prevPolling._pollingTimeout) {
+          clearTimeout(prevPolling._pollingTimeout);
+          prevPolling._pollingTimeout = null;
+        }
+      }
       if (typeof activeBot.stopPolling === "function") {
         await activeBot.stopPolling({ cancel: true }).catch(() => {
         });
@@ -92331,6 +92498,11 @@ async function initBot() {
     } catch (e) {
       console.error("[Bot Error] Error stopping polling of previous bot:", e.message);
     }
+  }
+  if (!isValidTelegramBotToken(rawToken)) {
+    activeBotToken = "";
+    console.log("[Bot] No valid Bot Token configured (token is empty, placeholder, or invalid). Polling suspended until configured in Admin Panel.");
+    return;
   }
   await new Promise((resolve) => setTimeout(resolve, 300));
   if (currentGen !== botGeneration) return;
@@ -92354,6 +92526,7 @@ async function initBot() {
         timeout: 45e3
       }
     });
+    activeBotToken = rawToken;
     enhanceBotForSpeedAndColoredButtons(bot);
     isPolling = true;
     lastPollingAttemptAt = Date.now();
@@ -92437,6 +92610,7 @@ async function initBot() {
       console.error("[Bot Error] General error:", error.message || error);
     });
     let watchdogRestarting = false;
+    let lastWatchdogRecoveryAt = Date.now();
     activeIntervals.push(setInterval(async () => {
       pruneBotMemoryCaches();
       if (!bot || !isPolling || watchdogRestarting || currentGen !== botGeneration) return;
@@ -92446,23 +92620,19 @@ async function initBot() {
         const pollingActive = typeof bot.isPolling === "function" ? bot.isPolling() : Boolean(pObj?._lastRequest);
         const lastUpdateTs = Math.max(lastPollingActivityAt, Number(pObj?._lastUpdate || 0));
         const idleMs = now - lastUpdateTs;
-        if (!pollingActive || lastPollingAttemptAt > 0 && idleMs > 75e3) {
+        if (now - lastWatchdogRecoveryAt >= 9e4 && (!pollingActive || lastPollingAttemptAt > 0 && idleMs > 12e4)) {
           watchdogRestarting = true;
-          console.warn(`[Bot Watchdog] Polling appears stalled (active=${pollingActive}, idle=${Math.round(idleMs / 1e3)}s). Resetting socket cleanly...`);
+          lastWatchdogRecoveryAt = now;
+          console.warn(`[Bot Watchdog] Polling appears stalled (active=${pollingActive}, idle=${Math.round(idleMs / 1e3)}s). Performing clean bot re-initialization...`);
           try {
-            if (pObj && typeof pObj.stop === "function") {
-              await pObj.stop({ cancel: true, reason: "Watchdog stalled socket recovery" });
-              if (pObj.options) pObj.options.interval = 350;
-              await pObj.start({ restart: true });
-            } else {
-              await bot.stopPolling({ cancel: true }).catch(() => {
-              });
-              await bot.startPolling().catch(() => {
-              });
+            if (pObj) {
+              pObj._abort = true;
+              if (pObj._pollingTimeout) {
+                clearTimeout(pObj._pollingTimeout);
+                pObj._pollingTimeout = null;
+              }
             }
-            lastPollingAttemptAt = Date.now();
-            lastPollingActivityAt = Date.now();
-            consecutivePollingErrors = 0;
+            await initBot();
           } finally {
             watchdogRestarting = false;
           }
@@ -92471,7 +92641,7 @@ async function initBot() {
         watchdogRestarting = false;
         console.warn("[Bot Watchdog] Recovery note:", wErr?.message || wErr);
       }
-    }, 35 * 1e3));
+    }, 45 * 1e3));
     bot.setMyCommands([
       { command: "/start", description: "\u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC" },
       { command: "/admin", description: "\u0645\u062F\u06CC\u0631\u06CC\u062A \u067E\u0646\u0644" }
@@ -92554,12 +92724,12 @@ async function initBot() {
   async function _executePurchaseInternal(chatId, product, couponCode, customName) {
     const user = db.getUser(chatId);
     if (!user) return;
-    const state2 = db.getState();
+    const state = db.getState();
     let finalPrice = product.price;
     let baseDiscount = 0;
     let appliedCoupon = null;
     if (couponCode) {
-      const couponsList = state2.coupons || [];
+      const couponsList = state.coupons || [];
       const matchCoupon = couponsList.find((c) => c.code === couponCode && !c.giftAmount);
       if (matchCoupon) {
         let isValid = true;
@@ -92712,7 +92882,7 @@ async function initBot() {
         appliedCoupon.usedCount = (appliedCoupon.usedCount || 0) + 1;
         appliedCoupon.usedBy = appliedCoupon.usedBy || {};
         appliedCoupon.usedBy[String(chatId)] = (appliedCoupon.usedBy[String(chatId)] || 0) + 1;
-        const couponsList = state2.coupons || [];
+        const couponsList = state.coupons || [];
         const index = couponsList.findIndex((c) => c.code === appliedCoupon.code);
         if (index > -1) {
           couponsList[index] = appliedCoupon;
@@ -92757,10 +92927,10 @@ async function initBot() {
     }
   }
   const getDailyReportText = () => {
-    const state2 = db.getState();
+    const state = db.getState();
     const { startMs, endMs, todayFa } = getTehranShamsiDayRange();
-    const totalUsers = state2.users.length;
-    const newUsersToday = state2.users.filter((u) => {
+    const totalUsers = state.users.length;
+    const newUsersToday = state.users.filter((u) => {
       if (!u.registeredAt) return false;
       const regTime = new Date(u.registeredAt).getTime();
       return regTime >= startMs && regTime <= endMs;
@@ -92773,7 +92943,7 @@ async function initBot() {
     let regularSalesTodayCount = 0;
     let regularSalesTodayAmount = 0;
     let todaySalesList = [];
-    state2.users.forEach((u) => {
+    state.users.forEach((u) => {
       if (!u.purchases) return;
       u.purchases.forEach((p) => {
         if (!p.createdAt || p.isDeleted) return;
@@ -93456,8 +93626,8 @@ ${paygDetailsList.join("\n\n")}
     }
   };
   const sendAdminMainMenu = (chatId) => {
-    const state2 = db.getState();
-    const currentMode = state2.activePanelMode || "sanaei";
+    const state = db.getState();
+    const currentMode = state.activePanelMode || "sanaei";
     const modeLabel = getPanelModeLabel(currentMode);
     bot.sendMessage(chatId, `\u{1F527} <b>\u067E\u0646\u0644 \u0645\u062F\u06CC\u0631\u06CC\u062A \u0631\u0628\u0627\u062A</b>:
 
@@ -93694,8 +93864,8 @@ ${paygDetailsList.join("\n\n")}
     });
   };
   const sendSanaeiConnectionMenu = (chatId) => {
-    const state2 = db.getState();
-    const panel = state2.panel || {};
+    const state = db.getState();
+    const panel = state.panel || {};
     const msg = `\u{1F5A5} <b>\u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0627\u062A\u0635\u0627\u0644 \u0628\u0647 \u067E\u0646\u0644 \u0633\u0646\u0627\u06CC\u06CC (X-UI)</b>:
 
 \u{1F517} \u0622\u062F\u0631\u0633: <code>${escapeHtml2(panel.url || "\u274C \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647")}</code>
@@ -93719,8 +93889,8 @@ ${paygDetailsList.join("\n\n")}
     });
   };
   const sendRebeccaConnectionMenu = (chatId) => {
-    const state2 = db.getState();
-    const reb = state2.rebeccaPanel || {};
+    const state = db.getState();
+    const reb = state.rebeccaPanel || {};
     const serviceIdDisplay = reb.serviceId !== void 0 ? String(reb.serviceId) : "\u062E\u0648\u062F\u06A9\u0627\u0631 (\u0627\u0648\u0644\u06CC\u0646 \u0633\u0631\u0648\u06CC\u0633 \u0641\u0639\u0627\u0644)";
     const msg = `\u{1F7E3} <b>\u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0627\u062A\u0635\u0627\u0644 \u0628\u0647 \u067E\u0646\u0644 \u0631\u0628\u06A9\u0627 (Rebecca)</b>:
 
@@ -93746,8 +93916,8 @@ ${paygDetailsList.join("\n\n")}
     });
   };
   const sendMrOceanConnectionMenu = (chatId) => {
-    const state2 = db.getState();
-    const mo = state2.mroceanPanel || {};
+    const state = db.getState();
+    const mo = state.mroceanPanel || {};
     const serviceIdDisplay = mo.serviceId !== void 0 ? String(mo.serviceId) : "347";
     const msg = `\u{1F30A} <b>\u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0627\u062A\u0635\u0627\u0644 \u0628\u0647 \u067E\u0646\u0644 \u0646\u0645\u0627\u06CC\u0646\u062F\u06AF\u06CC \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (MR OCEAN)</b>:
 
@@ -93772,8 +93942,8 @@ ${paygDetailsList.join("\n\n")}
     });
   };
   const sendPanel4ConnectionMenu = (chatId) => {
-    const state2 = db.getState();
-    const p4 = state2.panel4 || {};
+    const state = db.getState();
+    const p4 = state.panel4 || {};
     const isEnabled = p4.enabled !== false;
     const msg = `\u{1F538} <b>\u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0648 \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u067E\u0646\u0644 \u06F4 (Panel 4 / GoGuard)</b>:
 
@@ -93804,14 +93974,14 @@ ${paygDetailsList.join("\n\n")}
     });
   };
   const sendTestSettingsMenu = (chatId) => {
-    const state2 = db.getState();
-    const statusText = state2.freeTestEnabled !== false ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644";
-    const testPanel = state2.freeTestPanel || state2.activePanelMode || "sanaei";
+    const state = db.getState();
+    const statusText = state.freeTestEnabled !== false ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644";
+    const testPanel = state.freeTestPanel || state.activePanelMode || "sanaei";
     const panelName = formatPanelsLabel(testPanel);
-    const activeOpts = getEffectiveFreeTestOptions(state2);
-    const customOptsCount = (state2.freeTestOptions || []).filter((o) => o && o.enabled !== false).length;
-    const maxPerUser = state2.freeTestMaxPerUser !== void 0 ? state2.freeTestMaxPerUser : 1;
-    const sellerDefaultQuota = state2.freeTestDefaultSellerQuota !== void 0 ? state2.freeTestDefaultSellerQuota : 0;
+    const activeOpts = getEffectiveFreeTestOptions(state);
+    const customOptsCount = (state.freeTestOptions || []).filter((o) => o && o.enabled !== false).length;
+    const maxPerUser = state.freeTestMaxPerUser !== void 0 ? state.freeTestMaxPerUser : 1;
+    const sellerDefaultQuota = state.freeTestDefaultSellerQuota !== void 0 ? state.freeTestDefaultSellerQuota : 0;
     const msg = `\u{1F381} <b>\u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0648 \u067E\u0627\u062F\u0627\u0634 \u062F\u0639\u0648\u062A</b>:
 
 \u{1F518} \u0648\u0636\u0639\u06CC\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646: <b>${statusText}</b>
@@ -93819,10 +93989,10 @@ ${paygDetailsList.join("\n\n")}
 \u{1F5C2}\uFE0F <b>\u06AF\u0631\u0648\u0647\u200C\u0647\u0627/\u067E\u0644\u0646\u200C\u0647\u0627\u06CC \u062A\u0633\u062A \u0647\u0645\u0632\u0645\u0627\u0646:</b> <b>${customOptsCount > 0 ? `${customOptsCount} \u06AF\u0631\u0648\u0647 \u0641\u0639\u0627\u0644 (${activeOpts.map((o) => o.name).join("\u060C ")})` : "\u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u06A9\u200C\u06AF\u0632\u06CC\u0646\u0647 (\u0642\u0627\u0628\u0644 \u062A\u0639\u0631\u06CC\u0641 \u0686\u0646\u062F\u06AF\u0631\u0648\u0647 \u062F\u0631 \u067E\u0646\u0644 \u0648\u0628)"}</b>
 \u{1F464} <b>\u0633\u0642\u0641 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u0633\u062A \u06A9\u0627\u0631\u0628\u0631 \u0639\u0627\u062F\u06CC:</b> <code>${maxPerUser === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F" : maxPerUser < 0 ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644" : `${maxPerUser} \u0628\u0627\u0631`}</code>
 \u{1F91D} <b>\u0633\u0647\u0645\u06CC\u0647 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u0633\u062A \u0647\u0645\u06A9\u0627\u0631\u0627\u0646:</b> <code>${sellerDefaultQuota === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F" : sellerDefaultQuota < 0 ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644" : `${sellerDefaultQuota} \u0639\u062F\u062F`}</code>
-\u{1F4E6} \u062D\u062C\u0645 \u062A\u0633\u062A \u067E\u06CC\u0634\u200C\u0641\u0631\u0636: <code>${state2.freeTestVolumeGb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</code>
-\u23F0 \u0632\u0645\u0627\u0646 \u062A\u0633\u062A \u067E\u06CC\u0634\u200C\u0641\u0631\u0636: <code>${state2.freeTestDurationDays} \u0631\u0648\u0632</code>
-\u{1F194} \u0627\u06CC\u0646\u0628\u0627\u0646\u062F \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u062A\u0633\u062A: <code>${escapeHtml2(String(state2.freeTestInboundId || "\u0639\u0645\u0648\u0645\u06CC"))}</code>
-\u{1F4B0} \u0647\u062F\u06CC\u0647 \u0632\u06CC\u0631\u0645\u062C\u0645\u0648\u0639\u0647\u200C\u06AF\u06CC\u0631\u06CC: <code>${(state2.referralRewardToman || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646</code>`;
+\u{1F4E6} \u062D\u062C\u0645 \u062A\u0633\u062A \u067E\u06CC\u0634\u200C\u0641\u0631\u0636: <code>${state.freeTestVolumeGb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</code>
+\u23F0 \u0632\u0645\u0627\u0646 \u062A\u0633\u062A \u067E\u06CC\u0634\u200C\u0641\u0631\u0636: <code>${state.freeTestDurationDays} \u0631\u0648\u0632</code>
+\u{1F194} \u0627\u06CC\u0646\u0628\u0627\u0646\u062F \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u062A\u0633\u062A: <code>${escapeHtml2(String(state.freeTestInboundId || "\u0639\u0645\u0648\u0645\u06CC"))}</code>
+\u{1F4B0} \u0647\u062F\u06CC\u0647 \u0632\u06CC\u0631\u0645\u062C\u0645\u0648\u0639\u0647\u200C\u06AF\u06CC\u0631\u06CC: <code>${(state.referralRewardToman || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646</code>`;
     bot.sendMessage(chatId, msg, {
       parse_mode: "HTML",
       reply_markup: {
@@ -93851,12 +94021,12 @@ ${paygDetailsList.join("\n\n")}
     });
   };
   const sendProductsMenu = (chatId) => {
-    const state2 = db.getState();
+    const state = db.getState();
     let msg = "\u{1F4E6} <b>\u067E\u06A9\u06CC\u062C\u200C\u0647\u0627 \u0648 \u0645\u062D\u0635\u0648\u0644\u0627\u062A \u0641\u0639\u0627\u0644 \u062F\u0631 \u0631\u0628\u0627\u062A</b>:\n\n";
-    if (state2.products.length === 0) {
+    if (state.products.length === 0) {
       msg += "\u274C \u0647\u06CC\u0686 \u0645\u062D\u0635\u0648\u0644\u06CC \u062A\u0639\u0631\u06CC\u0641 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.";
     } else {
-      state2.products.forEach((p, idx) => {
+      state.products.forEach((p, idx) => {
         const inboundText = p.inboundId ? `\u{1F194} \u0627\u06CC\u0646\u0628\u0627\u0646\u062F \u0627\u062E\u062A\u0635\u0627\u0635\u06CC: ${p.inboundId}` : "\u{1F194} \u0627\u06CC\u0646\u0628\u0627\u0646\u062F: \u0639\u0645\u0648\u0645\u06CC (\u062A\u0639\u0631\u06CC\u0641 \u0634\u062F\u0647 \u062F\u0631 \u062A\u0646\u0638\u06CC\u0645\u0627\u062A)";
         msg += `${idx + 1}- <b>${escapeHtml2(p.name)}</b>
 \u{1F4B0} \u0642\u06CC\u0645\u062A: ${p.price.toLocaleString()} \u062A\u0648\u0645\u0627\u0646
@@ -93869,7 +94039,7 @@ ${inboundText}
       });
     }
     const inline_keyboard = [];
-    state2.products.forEach((p) => {
+    state.products.forEach((p) => {
       inline_keyboard.push([{ text: `\u{1F534} \u062D\u0630\u0641 "${p.name}"`, callback_data: `del_prod_${p.id}` }]);
     });
     inline_keyboard.push([{ text: "\u{1F7E2} \u0627\u0641\u0632\u0648\u062F\u0646 \u0645\u062D\u0635\u0648\u0644 \u062C\u062F\u06CC\u062F", callback_data: "add_prod" }]);
@@ -93882,11 +94052,11 @@ ${inboundText}
     });
   };
   const sendUsersMenu = (chatId) => {
-    const state2 = db.getState();
-    const sellers = state2.users.filter((u) => u.isSeller);
+    const state = db.getState();
+    const sellers = state.users.filter((u) => u.isSeller);
     const msg = `\u{1F465} <b>\u0645\u062F\u06CC\u0631\u06CC\u062A \u062C\u0627\u0645\u0639 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0648 \u0641\u0631\u0648\u0634\u0646\u062F\u0647\u200C\u0647\u0627</b>:
 
-\u25AB\uFE0F \u06A9\u0644 \u0627\u0639\u0636\u0627\u06CC \u0631\u0628\u0627\u062A: <b>${state2.users.length} \u0646\u0641\u0631</b>
+\u25AB\uFE0F \u06A9\u0644 \u0627\u0639\u0636\u0627\u06CC \u0631\u0628\u0627\u062A: <b>${state.users.length} \u0646\u0641\u0631</b>
 \u25AB\uFE0F \u062A\u0639\u062F\u0627\u062F \u0647\u0645\u06A9\u0627\u0631\u0627\u0646 \u0641\u0631\u0648\u0634\u0646\u062F\u0647: <b>${sellers.length} \u0646\u0641\u0631</b>
 
 \u06CC\u06A9\u06CC \u0627\u0632 \u062F\u0633\u062A\u0648\u0631\u0627\u062A \u0632\u06CC\u0631 \u0631\u0627 \u0628\u0631\u0627\u06CC \u0627\u0639\u0645\u0627\u0644 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F:`;
@@ -93904,11 +94074,11 @@ ${inboundText}
     });
   };
   const sendCouponsMenu = (chatId) => {
-    const state2 = db.getState();
+    const state = db.getState();
     let msg = `\u{1F39F} *\u0645\u062F\u06CC\u0631\u06CC\u062A \u06A9\u062F\u0647\u0627\u06CC \u062A\u062E\u0641\u06CC\u0641 \u0648 \u0647\u062F\u06CC\u0647 \u0641\u0639\u0627\u0644*:
 
 `;
-    const coupons = state2.coupons || [];
+    const coupons = state.coupons || [];
     if (coupons.length === 0) {
       msg += `\u274C \u0647\u06CC\u0686 \u06A9\u062F \u062A\u062E\u0641\u06CC\u0641 \u06CC\u0627 \u0647\u062F\u06CC\u0647\u200C\u0627\u06CC \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u062A\u0639\u0631\u06CC\u0641 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.`;
     } else {
@@ -94056,8 +94226,8 @@ ${inboundText}
     const chatId = msg.chat.id;
     userSession.delete(chatId);
     adminSession.delete(chatId);
-    const state2 = db.getState();
-    if (!state2.adminIds || state2.adminIds.length === 0) {
+    const state = db.getState();
+    if (!state.adminIds || state.adminIds.length === 0) {
       db.updateState({ adminIds: [chatId] });
     }
     if (!isUserAdmin(chatId, db.getState())) {
@@ -94081,22 +94251,22 @@ ${inboundText}
     userSession.delete(chatId);
     adminSession.delete(chatId);
     const user = db.getUser(chatId);
-    const state2 = db.getState();
-    const isAdmin = isUserAdmin(chatId, state2);
+    const state = db.getState();
+    const isAdmin = isUserAdmin(chatId, state);
     bot.sendMessage(chatId, "\u274C \u0639\u0645\u0644\u06CC\u0627\u062A \u0644\u063A\u0648 \u0634\u062F \u0648 \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC \u0628\u0627\u0632\u06AF\u0634\u062A\u06CC\u062F.", {
-      reply_markup: user && user.isSeller ? getSellerReplyKeyboard() : getUserReplyKeyboard(user, state2, isAdmin)
+      reply_markup: user && user.isSeller ? getSellerReplyKeyboard() : getUserReplyKeyboard(user, state, isAdmin)
     });
   });
   bot.on("message", async (msg) => {
     try {
       const chatId = msg.chat.id;
       const text = msg.text || "";
-      const state2 = db.getState();
-      if (!state2.adminIds || state2.adminIds.length === 0) {
+      const state = db.getState();
+      if (!state.adminIds || state.adminIds.length === 0) {
         db.updateState({ adminIds: [chatId] });
       }
       const isAdmin = isUserAdmin(chatId, db.getState());
-      if (!isAdmin && state2.forceJoinEnabled && state2.forceJoinChannels && state2.forceJoinChannels.length > 0) {
+      if (!isAdmin && state.forceJoinEnabled && state.forceJoinChannels && state.forceJoinChannels.length > 0) {
         const cached = forceJoinCache.get(chatId);
         const now = Date.now();
         const isCacheValid = cached && now - cached.timestamp < 12e4 && cached.isJoined;
@@ -94105,7 +94275,7 @@ ${inboundText}
         }
         if (!isCacheValid || text === "\u2705 \u0639\u0636\u0648 \u0634\u062F\u0645") {
           let unjoinedChannels = [];
-          for (const channel of state2.forceJoinChannels) {
+          for (const channel of state.forceJoinChannels) {
             if (!channel.id) continue;
             const chId = sanitizeChannelId(channel.id);
             if (!chId) continue;
@@ -94156,7 +94326,7 @@ ${inboundText}
         } else if (text === "\u2705 \u0639\u0636\u0648 \u0634\u062F\u0645") {
           const userObj = db.getUser(chatId);
           bot.sendMessage(chatId, "\u2705 \u0627\u0632 \u0639\u0636\u0648\u06CC\u062A \u0634\u0645\u0627 \u0633\u067E\u0627\u0633\u06AF\u0632\u0627\u0631\u06CC\u0645.\n\u0627\u06A9\u0646\u0648\u0646 \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0627\u0632 \u0627\u0645\u06A9\u0627\u0646\u0627\u062A \u0631\u0628\u0627\u062A \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0646\u06CC\u062F.", {
-            reply_markup: getUserReplyKeyboard(userObj, state2, isAdmin)
+            reply_markup: getUserReplyKeyboard(userObj, state, isAdmin)
           });
           return;
         }
@@ -94194,7 +94364,7 @@ ${inboundText}
 `;
             }
           }
-          state2.adminIds.forEach((adminId) => {
+          state.adminIds.forEach((adminId) => {
             bot.sendPhoto(Number(adminId), fileId, {
               caption: `\u{1F514} <b>\u062F\u0631\u062E\u0648\u0627\u0633\u062A \u062C\u062F\u06CC\u062F \u0634\u0627\u0631\u0698 \u062D\u0633\u0627\u0628 (\u06A9\u0627\u0631\u062A \u0628\u0647 \u06A9\u0627\u0631\u062A)</b>
 
@@ -94264,7 +94434,7 @@ ${inboundText}
         adminSession.delete(chatId);
         const user = db.getUser(chatId);
         bot.sendMessage(chatId, "\u274C \u0639\u0645\u0644\u06CC\u0627\u062A \u0644\u063A\u0648 \u0634\u062F \u0648 \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC \u0628\u0627\u0632\u06AF\u0634\u062A\u06CC\u062F.", {
-          reply_markup: user && user.isSeller ? getSellerReplyKeyboard() : getUserReplyKeyboard(user, state2, isAdmin)
+          reply_markup: user && user.isSeller ? getSellerReplyKeyboard() : getUserReplyKeyboard(user, state, isAdmin)
         });
         return;
       }
@@ -94437,8 +94607,8 @@ ${inboundText}
           return;
         }
         userSession.set(chatId, { action: "payment_awaiting_photo", amount: parsed, pendingPurchase: { isSellerDebtPayment: true } });
-        const cardNumber = state2.cardNumber || "\u06F6\u06F0\u06F3\u06F7\u06F9\u06F9\u06F7\u06F9\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8";
-        const cardHolder = state2.cardHolder || "\u0645\u062F\u06CC\u0631\u06CC\u062A \u062D\u0633\u0627\u0628";
+        const cardNumber = state.cardNumber || "\u06F6\u06F0\u06F3\u06F7\u06F9\u06F9\u06F7\u06F9\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8";
+        const cardHolder = state.cardHolder || "\u0645\u062F\u06CC\u0631\u06CC\u062A \u062D\u0633\u0627\u0628";
         const paymentInstructions = `\u{1F4B3} <b>\u062F\u0633\u062A\u0648\u0631\u0627\u0644\u0639\u0645\u0644 \u067E\u0631\u062F\u0627\u062E\u062A \u0628\u062F\u0647\u06CC \u0647\u0645\u06A9\u0627\u0631</b>:
 
 \u0644\u0637\u0641\u0627\u064B \u0645\u0628\u0644\u063A <b>${parsed.toLocaleString()}</b> \u062A\u0648\u0645\u0627\u0646 \u0631\u0627 \u0628\u0647 \u0645\u0634\u062E\u0635\u0627\u062A \u0628\u0627\u0646\u06A9\u06CC \u0632\u06CC\u0631 \u0648\u0627\u0631\u06CC\u0632 \u0646\u0645\u0627\u06CC\u06CC\u062F:
@@ -94468,8 +94638,8 @@ ${inboundText}
           return;
         }
         userSession.set(chatId, { action: "payment_awaiting_photo", amount, pendingPurchase: userSg.pendingPurchase });
-        const cardNumber = state2.cardNumber || "\u06F6\u06F0\u06F3\u06F7\u06F9\u06F9\u06F7\u06F9\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8";
-        const cardHolder = state2.cardHolder || "\u0645\u062F\u06CC\u0631\u06CC\u062A \u062D\u0633\u0627\u0628";
+        const cardNumber = state.cardNumber || "\u06F6\u06F0\u06F3\u06F7\u06F9\u06F9\u06F7\u06F9\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8";
+        const cardHolder = state.cardHolder || "\u0645\u062F\u06CC\u0631\u06CC\u062A \u062D\u0633\u0627\u0628";
         const paymentInstructions = `\u{1F4B3} *\u062F\u0633\u062A\u0648\u0631\u0627\u0644\u0639\u0645\u0644 \u0648\u0627\u0631\u06CC\u0632 \u06A9\u0627\u0631\u062A \u0628\u0647 \u06A9\u0627\u0631\u062A*:
 
 \u0644\u0637\u0641\u0627\u064B \u0645\u0628\u0644\u063A *${amount.toLocaleString()}* \u062A\u0648\u0645\u0627\u0646 \u0631\u0627 \u0628\u0647 \u0645\u0634\u062E\u0635\u0627\u062A \u0628\u0627\u0646\u06A9\u06CC \u0632\u06CC\u0631 \u0648\u0627\u0631\u06CC\u0632 \u0646\u0645\u0627\u06CC\u06CC\u062F:
@@ -94522,7 +94692,7 @@ ${inboundText}
       }
       if (userSg && userSg.action === "awaiting_gift_code" && text && !text.startsWith("/")) {
         const inputCode = text.trim().toUpperCase();
-        const couponsList = state2.coupons || [];
+        const couponsList = state.coupons || [];
         const matchCoupon = couponsList.find((c) => c.code === inputCode && c.giftAmount !== void 0 && c.giftAmount > 0);
         if (!matchCoupon) {
           bot.sendMessage(chatId, "\u274C \u06A9\u062F \u0647\u062F\u06CC\u0647 \u0648\u0627\u0631\u062F \u0634\u062F\u0647 \u0646\u0627\u0645\u0639\u062A\u0628\u0631\u060C \u0645\u0646\u0642\u0636\u06CC \u0634\u062F\u0647 \u06CC\u0627 \u0627\u0634\u062A\u0628\u0627\u0647 \u0627\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u0645\u062C\u062F\u062F\u0627\u064B \u0628\u0631\u0631\u0633\u06CC \u06A9\u0646\u06CC\u062F (\u06CC\u0627 \u0628\u0631\u0627\u06CC \u0627\u0646\u0635\u0631\u0627\u0641 \u062F\u06A9\u0645\u0647 \u0632\u06CC\u0631 \u0631\u0627 \u0628\u0632\u0646\u06CC\u062F):", {
@@ -94588,7 +94758,7 @@ ${inboundText}
           return;
         }
         userSession.delete(chatId);
-        const product = state2.products.find((p) => p && p.id === productId);
+        const product = state.products.find((p) => p && p.id === productId);
         if (!product) {
           bot.sendMessage(chatId, "\u274C \u0645\u062D\u0635\u0648\u0644 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.");
           return;
@@ -94601,13 +94771,13 @@ ${inboundText}
       if (userSg && userSg.action && userSg.action.startsWith("awaiting_coupon_for_") && text && !text.startsWith("/")) {
         const productId = userSg.action.replace("awaiting_coupon_for_", "");
         userSession.delete(chatId);
-        const product = state2.products.find((p) => p && p.id === productId);
+        const product = state.products.find((p) => p && p.id === productId);
         if (!product) {
           bot.sendMessage(chatId, "\u274C \u0645\u062D\u0635\u0648\u0644 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.");
           return;
         }
         const inputCoupon = text.trim().toUpperCase();
-        const couponsList = state2.coupons || [];
+        const couponsList = state.coupons || [];
         const matchCoupon = couponsList.find((c) => c.code === inputCoupon && !c.giftAmount);
         let isValid = true;
         if (matchCoupon) {
@@ -94691,87 +94861,87 @@ ${inboundText}
           return;
         }
         if (sessionType === "set_card_num") {
-          state2.cardNumber = text.trim();
-          db.updateState({ cardNumber: state2.cardNumber });
+          state.cardNumber = text.trim();
+          db.updateState({ cardNumber: state.cardNumber });
           bot.sendMessage(chatId, `\u2705 \u0634\u0645\u0627\u0631\u0647 \u06A9\u0627\u0631\u062A \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 \`${text}\` \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`, { parse_mode: "Markdown" });
           sendCardSettingsMenu(chatId);
           return;
         }
         if (sessionType === "set_card_name") {
-          state2.cardHolder = text.trim();
-          db.updateState({ cardHolder: state2.cardHolder });
+          state.cardHolder = text.trim();
+          db.updateState({ cardHolder: state.cardHolder });
           bot.sendMessage(chatId, `\u2705 \u0646\u0627\u0645 \u062F\u0627\u0631\u0646\u062F\u0647 \u062D\u0633\u0627\u0628 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 *${text}* \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`, { parse_mode: "Markdown" });
           sendCardSettingsMenu(chatId);
           return;
         }
         if (sessionType === "set_p_url") {
-          state2.panel = state2.panel || {};
-          state2.panel.url = text.trim();
-          db.updateState({ panel: state2.panel });
+          state.panel = state.panel || {};
+          state.panel.url = text.trim();
+          db.updateState({ panel: state.panel });
           bot.sendMessage(chatId, `\u2705 \u0622\u062F\u0631\u0633 \u067E\u0646\u0644 \u0628\u0647 <code>${escapeHtml2(text)}</code> \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`, { parse_mode: "HTML" });
           sendSanaeiConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_p_user") {
-          state2.panel = state2.panel || {};
-          state2.panel.username = text.trim();
-          db.updateState({ panel: state2.panel });
+          state.panel = state.panel || {};
+          state.panel.username = text.trim();
+          db.updateState({ panel: state.panel });
           bot.sendMessage(chatId, "\u2705 \u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u0648\u0631\u0648\u062F \u0628\u0647 \u067E\u0646\u0644 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0648\u06CC\u0631\u0627\u06CC\u0634 \u0634\u062F.");
           sendSanaeiConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_p_pass") {
-          state2.panel = state2.panel || {};
-          state2.panel.password = text.trim();
-          db.updateState({ panel: state2.panel });
+          state.panel = state.panel || {};
+          state.panel.password = text.trim();
+          db.updateState({ panel: state.panel });
           bot.sendMessage(chatId, "\u2705 \u0631\u0645\u0632 \u0639\u0628\u0648\u0631 \u0648\u0631\u0648\u062F \u0628\u0647 \u067E\u0646\u0644 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0631\u0648\u0632\u0631\u0633\u0627\u0646\u06CC \u0634\u062F.");
           sendSanaeiConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_p_apikey") {
-          state2.panel = state2.panel || {};
-          state2.panel.apiKey = text.trim();
-          db.updateState({ panel: state2.panel });
+          state.panel = state.panel || {};
+          state.panel.apiKey = text.trim();
+          db.updateState({ panel: state.panel });
           bot.sendMessage(chatId, "\u2705 \u06A9\u0644\u06CC\u062F API-Key \u067E\u0646\u0644 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0648 \u0641\u0639\u0627\u0644 \u0634\u062F.");
           sendSanaeiConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_reb_url") {
-          state2.rebeccaPanel = state2.rebeccaPanel || {};
-          state2.rebeccaPanel.url = text.trim();
-          db.updateState({ rebeccaPanel: state2.rebeccaPanel });
+          state.rebeccaPanel = state.rebeccaPanel || {};
+          state.rebeccaPanel.url = text.trim();
+          db.updateState({ rebeccaPanel: state.rebeccaPanel });
           bot.sendMessage(chatId, `\u2705 \u0622\u062F\u0631\u0633 \u067E\u0646\u0644 \u0631\u0628\u06A9\u0627 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 <code>${escapeHtml2(text.trim())}</code> \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`, { parse_mode: "HTML" });
           sendRebeccaConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_reb_user") {
-          state2.rebeccaPanel = state2.rebeccaPanel || {};
-          state2.rebeccaPanel.username = text.trim();
-          db.updateState({ rebeccaPanel: state2.rebeccaPanel });
+          state.rebeccaPanel = state.rebeccaPanel || {};
+          state.rebeccaPanel.username = text.trim();
+          db.updateState({ rebeccaPanel: state.rebeccaPanel });
           bot.sendMessage(chatId, "\u2705 \u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u067E\u0646\u0644 \u0631\u0628\u06A9\u0627 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F.");
           sendRebeccaConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_reb_pass") {
-          state2.rebeccaPanel = state2.rebeccaPanel || {};
-          state2.rebeccaPanel.password = text.trim();
-          db.updateState({ rebeccaPanel: state2.rebeccaPanel });
+          state.rebeccaPanel = state.rebeccaPanel || {};
+          state.rebeccaPanel.password = text.trim();
+          db.updateState({ rebeccaPanel: state.rebeccaPanel });
           bot.sendMessage(chatId, "\u2705 \u0631\u0645\u0632 \u0639\u0628\u0648\u0631 \u067E\u0646\u0644 \u0631\u0628\u06A9\u0627 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F.");
           sendRebeccaConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_reb_apikey") {
-          state2.rebeccaPanel = state2.rebeccaPanel || {};
-          state2.rebeccaPanel.apiKey = text.trim();
-          db.updateState({ rebeccaPanel: state2.rebeccaPanel });
+          state.rebeccaPanel = state.rebeccaPanel || {};
+          state.rebeccaPanel.apiKey = text.trim();
+          db.updateState({ rebeccaPanel: state.rebeccaPanel });
           bot.sendMessage(chatId, "\u2705 \u06A9\u0644\u06CC\u062F API-Key \u067E\u0646\u0644 \u0631\u0628\u06A9\u0627 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F.");
           sendRebeccaConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_reb_suburl") {
-          state2.rebeccaPanel = state2.rebeccaPanel || {};
-          state2.rebeccaPanel.subUrlBase = text.trim();
-          db.updateState({ rebeccaPanel: state2.rebeccaPanel });
+          state.rebeccaPanel = state.rebeccaPanel || {};
+          state.rebeccaPanel.subUrlBase = text.trim();
+          db.updateState({ rebeccaPanel: state.rebeccaPanel });
           bot.sendMessage(chatId, `\u2705 \u062F\u0627\u0645\u0646\u0647 \u067E\u0627\u06CC\u0647 \u0633\u0627\u0628 \u0631\u0628\u06A9\u0627 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 <code>${escapeHtml2(text.trim())}</code> \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`, { parse_mode: "HTML" });
           sendRebeccaConnectionMenu(chatId);
           return;
@@ -94783,41 +94953,41 @@ ${inboundText}
             sendRebeccaConnectionMenu(chatId);
             return;
           }
-          state2.rebeccaPanel = state2.rebeccaPanel || {};
-          state2.rebeccaPanel.serviceId = val;
-          db.updateState({ rebeccaPanel: state2.rebeccaPanel });
+          state.rebeccaPanel = state.rebeccaPanel || {};
+          state.rebeccaPanel.serviceId = val;
+          db.updateState({ rebeccaPanel: state.rebeccaPanel });
           bot.sendMessage(chatId, `\u2705 \u0634\u0646\u0627\u0633\u0647 \u0633\u0631\u0648\u06CC\u0633 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u0631\u0628\u06A9\u0627 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 <code>${val}</code> \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F.`, { parse_mode: "HTML" });
           sendRebeccaConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_mo_url") {
-          state2.mroceanPanel = state2.mroceanPanel || {};
-          state2.mroceanPanel.url = text.trim();
-          db.updateState({ mroceanPanel: state2.mroceanPanel });
+          state.mroceanPanel = state.mroceanPanel || {};
+          state.mroceanPanel.url = text.trim();
+          db.updateState({ mroceanPanel: state.mroceanPanel });
           bot.sendMessage(chatId, `\u2705 \u0622\u062F\u0631\u0633 \u067E\u0646\u0644 \u0646\u0645\u0627\u06CC\u0646\u062F\u06AF\u06CC \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 <code>${escapeHtml2(text.trim())}</code> \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`, { parse_mode: "HTML" });
           sendMrOceanConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_mo_user") {
-          state2.mroceanPanel = state2.mroceanPanel || {};
-          state2.mroceanPanel.username = text.trim();
-          db.updateState({ mroceanPanel: state2.mroceanPanel });
+          state.mroceanPanel = state.mroceanPanel || {};
+          state.mroceanPanel.username = text.trim();
+          db.updateState({ mroceanPanel: state.mroceanPanel });
           bot.sendMessage(chatId, "\u2705 \u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u0646\u0645\u0627\u06CC\u0646\u062F\u06AF\u06CC \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F.");
           sendMrOceanConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_mo_pass") {
-          state2.mroceanPanel = state2.mroceanPanel || {};
-          state2.mroceanPanel.password = text.trim();
-          db.updateState({ mroceanPanel: state2.mroceanPanel });
+          state.mroceanPanel = state.mroceanPanel || {};
+          state.mroceanPanel.password = text.trim();
+          db.updateState({ mroceanPanel: state.mroceanPanel });
           bot.sendMessage(chatId, "\u2705 \u0631\u0645\u0632 \u0639\u0628\u0648\u0631 \u067E\u0646\u0644 \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F.");
           sendMrOceanConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_mo_apikey") {
-          state2.mroceanPanel = state2.mroceanPanel || {};
-          state2.mroceanPanel.apiKey = text.trim();
-          db.updateState({ mroceanPanel: state2.mroceanPanel });
+          state.mroceanPanel = state.mroceanPanel || {};
+          state.mroceanPanel.apiKey = text.trim();
+          db.updateState({ mroceanPanel: state.mroceanPanel });
           bot.sendMessage(chatId, "\u2705 \u06A9\u0644\u06CC\u062F API / Reseller Key \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F.");
           sendMrOceanConnectionMenu(chatId);
           return;
@@ -94829,49 +94999,49 @@ ${inboundText}
             sendMrOceanConnectionMenu(chatId);
             return;
           }
-          state2.mroceanPanel = state2.mroceanPanel || {};
-          state2.mroceanPanel.serviceId = val;
-          db.updateState({ mroceanPanel: state2.mroceanPanel });
+          state.mroceanPanel = state.mroceanPanel || {};
+          state.mroceanPanel.serviceId = val;
+          db.updateState({ mroceanPanel: state.mroceanPanel });
           bot.sendMessage(chatId, `\u2705 \u0634\u0646\u0627\u0633\u0647 \u0633\u0631\u0648\u06CC\u0633 (Service ID) \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 <code>${val}</code> \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F.`, { parse_mode: "HTML" });
           sendMrOceanConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_p4_url") {
-          state2.panel4 = state2.panel4 || {};
-          state2.panel4.url = text.trim();
-          db.updateState({ panel4: state2.panel4 });
+          state.panel4 = state.panel4 || {};
+          state.panel4.url = text.trim();
+          db.updateState({ panel4: state.panel4 });
           bot.sendMessage(chatId, `\u2705 \u0622\u062F\u0631\u0633 \u067E\u0646\u0644 \u06F4 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 <code>${escapeHtml2(text.trim())}</code> \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`, { parse_mode: "HTML" });
           sendPanel4ConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_p4_user") {
-          state2.panel4 = state2.panel4 || {};
-          state2.panel4.username = text.trim();
-          db.updateState({ panel4: state2.panel4 });
+          state.panel4 = state.panel4 || {};
+          state.panel4.username = text.trim();
+          db.updateState({ panel4: state.panel4 });
           bot.sendMessage(chatId, "\u2705 \u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u067E\u0646\u0644 \u06F4 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F.");
           sendPanel4ConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_p4_pass") {
-          state2.panel4 = state2.panel4 || {};
-          state2.panel4.password = text.trim();
-          db.updateState({ panel4: state2.panel4 });
+          state.panel4 = state.panel4 || {};
+          state.panel4.password = text.trim();
+          db.updateState({ panel4: state.panel4 });
           bot.sendMessage(chatId, "\u2705 \u0631\u0645\u0632 \u0639\u0628\u0648\u0631 \u067E\u0646\u0644 \u06F4 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F.");
           sendPanel4ConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_p4_apikey") {
-          state2.panel4 = state2.panel4 || {};
-          state2.panel4.apiKey = text.trim() === "0" ? "" : text.trim();
-          db.updateState({ panel4: state2.panel4 });
+          state.panel4 = state.panel4 || {};
+          state.panel4.apiKey = text.trim() === "0" ? "" : text.trim();
+          db.updateState({ panel4: state.panel4 });
           bot.sendMessage(chatId, "\u2705 \u06A9\u0644\u06CC\u062F API Key \u067E\u0646\u0644 \u06F4 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0631\u0648\u0632\u0631\u0633\u0627\u0646\u06CC \u0634\u062F.");
           sendPanel4ConnectionMenu(chatId);
           return;
         }
         if (sessionType === "set_p4_suburl") {
-          state2.panel4 = state2.panel4 || {};
-          state2.panel4.subUrlBase = text.trim() === "0" ? "" : text.trim();
-          db.updateState({ panel4: state2.panel4 });
+          state.panel4 = state.panel4 || {};
+          state.panel4.subUrlBase = text.trim() === "0" ? "" : text.trim();
+          db.updateState({ panel4: state.panel4 });
           bot.sendMessage(chatId, `\u2705 \u0622\u062F\u0631\u0633 \u067E\u0627\u06CC\u0647 \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646 \u067E\u0646\u0644 \u06F4 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0631\u0648\u0632\u0631\u0633\u0627\u0646\u06CC \u0634\u062F.`);
           sendPanel4ConnectionMenu(chatId);
           return;
@@ -94883,10 +95053,10 @@ ${inboundText}
             sendPanel4ConnectionMenu(chatId);
             return;
           }
-          state2.panel4 = state2.panel4 || {};
-          state2.panel4.inboundId = val;
-          state2.panel4.inboundIds = [val];
-          db.updateState({ panel4: state2.panel4 });
+          state.panel4 = state.panel4 || {};
+          state.panel4.inboundId = val;
+          state.panel4.inboundIds = [val];
+          db.updateState({ panel4: state.panel4 });
           bot.sendMessage(chatId, `\u2705 \u0634\u0646\u0627\u0633\u0647 \u0633\u0631\u0648\u06CC\u0633 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u067E\u0646\u0644 \u06F4 \u0628\u0647 <code>${val}</code> \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F.`, { parse_mode: "HTML" });
           sendPanel4ConnectionMenu(chatId);
           return;
@@ -94940,8 +95110,8 @@ ${inboundText}
             sendSanaeiConnectionMenu(chatId);
             return;
           }
-          state2.panel.inboundId = val;
-          db.updateState({ panel: state2.panel });
+          state.panel.inboundId = val;
+          db.updateState({ panel: state.panel });
           bot.sendMessage(chatId, `\u2705 \u0634\u0646\u0627\u0633\u0647 \u0627\u06CC\u0646\u0628\u0627\u0646\u062F \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 \`${val}\` \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`, { parse_mode: "Markdown" });
           sendSanaeiConnectionMenu(chatId);
           return;
@@ -94996,7 +95166,7 @@ ${inboundText}
               expirationDate = d.toISOString();
             }
           }
-          const couponsList = state2.coupons || [];
+          const couponsList = state.coupons || [];
           const existing = couponsList.find((c) => c.code === code);
           let newCoupon = {
             code,
@@ -95094,7 +95264,7 @@ ${inboundText}
         if (sessionType === "search_user") {
           const queryCleaned = text.trim().replace(/[۰-۹]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1728)).replace(/[٠-٩]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1632));
           const queryStr = normalizePersianText(queryCleaned.replace(/^@/, ""));
-          const matched = state2.users.filter((u) => {
+          const matched = state.users.filter((u) => {
             const uId = String(u.chatId);
             const uUsername = normalizePersianText(u.username || "");
             const uNickname = normalizePersianText(u.nickname || "");
@@ -95146,7 +95316,7 @@ ${inboundText}
         if (sessionType === "search_config") {
           const queryStr = text.trim().toLowerCase();
           let foundPurchases = [];
-          state2.users.forEach((u) => {
+          state.users.forEach((u) => {
             const purchases = u.purchases || [];
             purchases.forEach((p) => {
               if (p.name.toLowerCase().includes(queryStr) || p.subUrl.toLowerCase().includes(queryStr) || p.id.toLowerCase().includes(queryStr)) {
@@ -95259,9 +95429,9 @@ ${liveMatches.join("\n\n")}`, { parse_mode: "Markdown" });
             return;
           }
           const newId = `p_${Date.now()}`;
-          const activeMode = state2.activePanelMode && state2.activePanelMode !== "xui" ? state2.activePanelMode : "sanaei";
-          state2.products.push({ id: newId, name, price, volumeGb, durationDays, inboundId, panelType: activeMode });
-          db.updateState({ products: state2.products });
+          const activeMode = state.activePanelMode && state.activePanelMode !== "xui" ? state.activePanelMode : "sanaei";
+          state.products.push({ id: newId, name, price, volumeGb, durationDays, inboundId, panelType: activeMode });
+          db.updateState({ products: state.products });
           bot.sendMessage(chatId, `\u2705 \u0645\u062D\u0635\u0648\u0644 \u062C\u062F\u06CC\u062F *${name}* \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u062A\u0639\u0631\u06CC\u0641 \u0634\u062F.`, { parse_mode: "Markdown" });
           sendProductsMenu(chatId);
           return;
@@ -95644,7 +95814,7 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
           bot.sendMessage(chatId, "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u062F\u0631\u06CC\u0627\u0641\u062A \u0648 \u0631\u0645\u0632\u06AF\u0634\u0627\u06CC\u06CC \u0641\u0627\u06CC\u0644 \u067E\u0634\u062A\u06CC\u0628\u0627\u0646...");
           try {
             const file = await bot.getFile(fileId);
-            const dUrl = `https://api.telegram.org/file/bot${state2.botToken}/${file.file_path}`;
+            const dUrl = `https://api.telegram.org/file/bot${state.botToken}/${file.file_path}`;
             const res = await axios_default.get(dUrl, { responseType: "text" });
             let fileData = res.data;
             if (typeof fileData === "object") {
@@ -95681,9 +95851,7 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
                 if (u.sellerBot.enabled === void 0) u.sellerBot.enabled = true;
               }
             }
-            const dbPath = import_path4.default.join(process.cwd(), "db.json");
-            import_fs3.default.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), "utf8");
-            db.updateState(parsed);
+            db.restoreFullState(parsed);
             adminSession.delete(chatId);
             bot.sendMessage(chatId, "\u2705 <b>\u0628\u0627\u0632\u06CC\u0627\u0628\u06CC \u06A9\u0627\u0645\u0644 \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0627\u0646\u062C\u0627\u0645 \u0634\u062F!</b>\n\u062A\u0645\u0627\u0645\u06CC \u06A9\u0627\u0631\u0628\u0631\u0627\u0646\u060C \u0645\u062D\u0635\u0648\u0644\u0627\u062A\u060C \u062A\u0631\u0627\u06A9\u0646\u0634\u200C\u0647\u0627\u060C \u06A9\u0627\u0646\u06A9\u0634\u0646 \u067E\u0646\u0644\u200C\u0647\u0627\u060C \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0631\u0628\u0627\u062A \u0627\u0635\u0644\u06CC \u0648 \u0631\u0628\u0627\u062A\u200C\u0647\u0627\u06CC \u0647\u0645\u06A9\u0627\u0631\u0627\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u062C\u0627\u06CC\u06AF\u0630\u0627\u0631\u06CC \u0648 \u0628\u0647 \u0635\u0648\u0631\u062A \u062E\u0648\u062F\u06A9\u0627\u0631 \u0631\u0627\u0647\u200C\u0627\u0646\u062F\u0627\u0632\u06CC \u0634\u062F\u0646\u062F. \u{1F389}", { parse_mode: "HTML" });
             setTimeout(() => {
@@ -95700,13 +95868,13 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
       }
       if (!text || text.startsWith("/start") || text === "/admin") return;
       const issueMainBotFreeTest = async (targetChatId, targetUser, optionId) => {
-        const state3 = db.getState();
-        const targetIsAdmin = isUserAdmin(targetChatId, state3);
-        if (state3.freeTestEnabled === false && !targetIsAdmin) {
+        const state2 = db.getState();
+        const targetIsAdmin = isUserAdmin(targetChatId, state2);
+        if (state2.freeTestEnabled === false && !targetIsAdmin) {
           bot.sendMessage(targetChatId, "\u26A0\uFE0F \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A.");
           return;
         }
-        const quota = getUserTestQuotaInfo(targetUser, state3);
+        const quota = getUserTestQuotaInfo(targetUser, state2);
         if (!targetIsAdmin) {
           if (quota.blocked) {
             bot.sendMessage(targetChatId, "\u274C \u0627\u0645\u06A9\u0627\u0646 \u062F\u0631\u06CC\u0627\u0641\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0631\u0627\u06CC \u062D\u0633\u0627\u0628 \u0634\u0645\u0627 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.");
@@ -95718,7 +95886,7 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
             return;
           }
         }
-        const options = getEffectiveFreeTestOptions(state3);
+        const options = getEffectiveFreeTestOptions(state2);
         if (!optionId && options.length > 1) {
           const inline_keyboard = options.map((opt) => [
             {
@@ -95741,7 +95909,7 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
         const selectedOption = (optionId ? options.find((o) => o.id === optionId) : null) || options[0];
         bot.sendMessage(targetChatId, `\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0633\u0627\u062E\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \xAB${selectedOption.name}\xBB \u0634\u0645\u0627...`);
         try {
-          const testInboundIds = selectedOption.inboundIds && selectedOption.inboundIds.length > 0 ? selectedOption.inboundIds : state3.freeTestInboundId ? [state3.freeTestInboundId] : void 0;
+          const testInboundIds = selectedOption.inboundIds && selectedOption.inboundIds.length > 0 ? selectedOption.inboundIds : state2.freeTestInboundId ? [state2.freeTestInboundId] : void 0;
           const volGb = selectedOption.volumeGb;
           const durDays = selectedOption.durationDays;
           const cleanUsername = targetUser.username ? sanitizeCustomConfigName(targetUser.username) : "";
@@ -95764,7 +95932,7 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
             },
             customName: clientEmail
           });
-          incrementUserTestCount(targetUser, state3);
+          incrementUserTestCount(targetUser, state2);
           const testPurchase = {
             id: clientResult.clientEmail,
             name: optionTitle,
@@ -95785,7 +95953,7 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
           targetUser.purchases = targetUser.purchases || [];
           targetUser.purchases.push(testPurchase);
           db.saveUser(targetUser);
-          const updatedQuota = getUserTestQuotaInfo(targetUser, state3);
+          const updatedQuota = getUserTestQuotaInfo(targetUser, state2);
           const remainingLine = updatedQuota.limit > 0 ? `
 \u{1F522} \u0628\u0627\u0642\u06CC\u200C\u0645\u0627\u0646\u062F\u0647 \u0633\u0647\u0645\u06CC\u0647 \u062A\u0633\u062A \u0634\u0645\u0627: <b>${updatedQuota.remaining} \u0639\u062F\u062F</b>` : "";
           bot.sendMessage(
@@ -96019,12 +96187,12 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
           if (botUsername) cachedMainBotUsername = botUsername;
         }
         const refLink = `https://t.me/${botUsername}?start=ref_${chatId}`;
-        const state3 = db.getState();
+        const state2 = db.getState();
         bot.sendMessage(chatId, `\u{1F517} \u0644\u06CC\u0646\u06A9 \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u0634\u0645\u0627 \u0628\u0631\u0627\u06CC \u062F\u0639\u0648\u062A \u062F\u0648\u0633\u062A\u0627\u0646:
 
 ${refLink}
 
-\u{1F381} \u0628\u0627 \u062F\u0639\u0648\u062A \u0647\u0631 \u062F\u0648\u0633\u062A ${state3.referralRewardToman || 0} \u062A\u0648\u0645\u0627\u0646 \u067E\u0627\u062F\u0627\u0634 \u0628\u06AF\u06CC\u0631\u06CC\u062F!`);
+\u{1F381} \u0628\u0627 \u062F\u0639\u0648\u062A \u0647\u0631 \u062F\u0648\u0633\u062A ${state2.referralRewardToman || 0} \u062A\u0648\u0645\u0627\u0646 \u067E\u0627\u062F\u0627\u0634 \u0628\u06AF\u06CC\u0631\u06CC\u062F!`);
         return;
       }
       if (cleanText === "\u062E\u0631\u06CC\u062F \u0633\u0631\u0648\u06CC\u0633" || cleanText === "\u062E\u0631\u06CC\u062F \u0627\u06A9\u0627\u0646\u062A" || text.includes("\u062E\u0631\u06CC\u062F \u0633\u0631\u0648\u06CC\u0633")) {
@@ -96132,14 +96300,14 @@ ${refLink}
         return;
       }
       if (msg.document) {
-        const state3 = db.getState();
+        const state2 = db.getState();
         const fileName = msg.document.file_name || "";
         const isBackupFile = fileName.toLowerCase().endsWith(".json") || fileName.toLowerCase().endsWith(".bak") || fileName.toLowerCase().endsWith(".txt") || fileName.toLowerCase().endsWith(".db") || msg.document.mime_type?.includes("json") || msg.document.mime_type?.includes("text");
-        if (isUserAdmin(chatId, state3) && (isBackupFile || fileName !== "")) {
+        if (isUserAdmin(chatId, state2) && (isBackupFile || fileName !== "")) {
           bot.sendMessage(chatId, "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0628\u0631\u0631\u0633\u06CC \u0648 \u067E\u0631\u062F\u0627\u0632\u0634 \u0641\u0627\u06CC\u0644 \u067E\u0634\u062A\u06CC\u0628\u0627\u0646...");
           try {
             const file = await bot.getFile(msg.document.file_id);
-            const dUrl = `https://api.telegram.org/file/bot${state3.botToken}/${file.file_path}`;
+            const dUrl = `https://api.telegram.org/file/bot${state2.botToken}/${file.file_path}`;
             const res = await axios_default.get(dUrl, { responseType: "text" });
             let rawText = res.data;
             if (typeof rawText === "object") {
@@ -96185,9 +96353,7 @@ ${refLink}
                   if (u.sellerBot.enabled === void 0) u.sellerBot.enabled = true;
                 }
               }
-              const dbPath = import_path4.default.join(process.cwd(), "db.json");
-              import_fs3.default.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), "utf8");
-              db.updateState(parsed);
+              db.restoreFullState(parsed);
               bot.sendMessage(chatId, "\u2705 <b>\u0628\u0627\u0632\u06CC\u0627\u0628\u06CC \u06A9\u0627\u0645\u0644 \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0627\u0646\u062C\u0627\u0645 \u0634\u062F!</b>\n\u062A\u0645\u0627\u0645\u06CC \u062A\u0646\u0638\u06CC\u0645\u0627\u062A\u060C \u0645\u062D\u0635\u0648\u0644\u0627\u062A\u060C \u0627\u0637\u0644\u0627\u0639\u0627\u062A \u067E\u0646\u0644\u060C \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0648 \u0631\u0628\u0627\u062A\u200C\u0647\u0627\u06CC \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u0647\u0645\u06A9\u0627\u0631\u0627\u0646 \u0628\u062F\u0648\u0646 \u0645\u0639\u0637\u0644\u06CC \u0628\u0627\u0631\u06AF\u0630\u0627\u0631\u06CC \u0648 \u0628\u0647 \u0635\u0648\u0631\u062A \u062E\u0648\u062F\u06A9\u0627\u0631 \u0641\u0639\u0627\u0644 \u0634\u062F\u0646\u062F. \u{1F389}", { parse_mode: "HTML" });
               setTimeout(() => {
                 initBot();
@@ -96205,7 +96371,7 @@ ${refLink}
         }
       }
       bot.sendMessage(chatId, "\u2753 \u067E\u06CC\u0627\u0645 \u0627\u0631\u0633\u0627\u0644\u06CC \u0634\u0645\u0627 \u0634\u0646\u0627\u0633\u0627\u06CC\u06CC \u0646\u0634\u062F.\n\n\u0644\u0637\u0641\u0627\u064B \u0627\u0632 \u0645\u06CC\u0627\u0646 \u06AF\u0632\u06CC\u0646\u0647\u200C\u0647\u0627\u06CC \u0645\u0646\u0648\u06CC \u0632\u06CC\u0631 \u0627\u0646\u062A\u062E\u0627\u0628 \u0646\u0645\u0627\u06CC\u06CC\u062F \u06CC\u0627 \u0631\u0648\u06CC \u062F\u06A9\u0645\u0647 \u0645\u0631\u0628\u0648\u0637\u0647 \u062F\u0631 \u067E\u0627\u06CC\u06CC\u0646 \u0635\u0641\u062D\u0647 \u0636\u0631\u0628\u0647 \u0628\u0632\u0646\u06CC\u062F:", {
-        reply_markup: getUserReplyKeyboard(db.getUser(chatId), state2, state2.adminIds.includes(chatId))
+        reply_markup: getUserReplyKeyboard(db.getUser(chatId), state, state.adminIds.includes(chatId))
       });
     } catch (err) {
       console.error("[Bot Message Handler Exception Ignored]", err?.message || err);
@@ -96243,12 +96409,12 @@ ${refLink}
         };
         db.saveUser(user);
       }
-      const state2 = db.getState();
-      if (!state2.adminIds || state2.adminIds.length === 0) {
+      const state = db.getState();
+      if (!state.adminIds || state.adminIds.length === 0) {
         db.updateState({ adminIds: [chatId] });
       }
       const isAdmin = isUserAdmin(chatId, db.getState());
-      let shouldCheckForceJoin = !isAdmin && state2.forceJoinEnabled && state2.forceJoinChannels && state2.forceJoinChannels.length > 0;
+      let shouldCheckForceJoin = !isAdmin && state.forceJoinEnabled && state.forceJoinChannels && state.forceJoinChannels.length > 0;
       if (shouldCheckForceJoin) {
         const cachedObj = forceJoinCache.get(chatId);
         const nowTime = Date.now();
@@ -96258,7 +96424,7 @@ ${refLink}
       }
       if (shouldCheckForceJoin) {
         let unjoinedChannels = [];
-        for (const channel of state2.forceJoinChannels) {
+        for (const channel of state.forceJoinChannels) {
           if (!channel.id) continue;
           const chId = sanitizeChannelId(channel.id);
           if (!chId) continue;
@@ -96290,7 +96456,7 @@ ${refLink}
             answerQuery({ text: "\u2705 \u0639\u0636\u0648\u06CC\u062A \u0634\u0645\u0627 \u062A\u0627\u06CC\u06CC\u062F \u0634\u062F!", show_alert: true }).catch(() => {
             });
             bot.sendMessage(chatId, "\u2705 \u0639\u0636\u0648\u06CC\u062A \u0634\u0645\u0627 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u062A\u0627\u06CC\u06CC\u062F \u0634\u062F.\n\u0627\u06A9\u0646\u0648\u0646 \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0627\u0632 \u062A\u0645\u0627\u0645 \u062E\u062F\u0645\u0627\u062A \u0631\u0628\u0627\u062A \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0646\u06CC\u062F.", {
-              reply_markup: getUserReplyKeyboard(db.getUser(chatId), state2, isAdmin)
+              reply_markup: getUserReplyKeyboard(db.getUser(chatId), state, isAdmin)
             }).catch(() => {
             });
             return;
@@ -96520,8 +96686,8 @@ ${refLink}
           const prevSession = userSession.get(chatId);
           const pendingPurchase = prevSession && prevSession.action === "payment_awaiting_deposit_choice" ? prevSession.pendingPurchase : void 0;
           userSession.set(chatId, { action: "payment_awaiting_photo", amount, pendingPurchase });
-          const cardNumber = state2.cardNumber || "\u06F6\u06F0\u06F3\u06F7\u06F9\u06F9\u06F7\u06F9\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8";
-          const cardHolder = state2.cardHolder || "\u0645\u062F\u06CC\u0631\u06CC\u062A \u062D\u0633\u0627\u0628";
+          const cardNumber = state.cardNumber || "\u06F6\u06F0\u06F3\u06F7\u06F9\u06F9\u06F7\u06F9\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8";
+          const cardHolder = state.cardHolder || "\u0645\u062F\u06CC\u0631\u06CC\u062A \u062D\u0633\u0627\u0628";
           const paymentInstructions = `\u{1F4B3} <b>\u062F\u0633\u062A\u0648\u0631\u0627\u0644\u0639\u0645\u0644 \u062C\u0628\u0631\u0627\u0646 \u06A9\u0633\u0631\u06CC \u0645\u0648\u062C\u0648\u062F\u06CC</b>:
 
 \u0644\u0637\u0641\u0627\u064B \u0645\u0628\u0644\u063A <b>${amount.toLocaleString()}</b> \u062A\u0648\u0645\u0627\u0646 \u0631\u0627 \u0628\u0647 \u0645\u0634\u062E\u0635\u0627\u062A \u0628\u0627\u0646\u06A9\u06CC \u0632\u06CC\u0631 \u0648\u0627\u0631\u06CC\u0632 \u0646\u0645\u0627\u06CC\u06CC\u062F:
@@ -96592,7 +96758,7 @@ ${refLink}
           return;
         }
         adminSession.set(chatId, "set_auto_backup_interval");
-        const interval = state2.autoBackupIntervalHours || 0;
+        const interval = state.autoBackupIntervalHours || 0;
         let txt = `\u23F3 <b>\u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0632\u0645\u0627\u0646\u200C\u0628\u0646\u062F\u06CC \u0628\u06A9\u0627\u067E \u062E\u0648\u062F\u06A9\u0627\u0631</b>
 
 \u0648\u0636\u0639\u06CC\u062A \u0641\u0639\u0644\u06CC: <b>${interval > 0 ? `\u0641\u0639\u0627\u0644 (\u0647\u0631 ${interval} \u0633\u0627\u0639\u062A)` : "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644"}</b>
@@ -96903,7 +97069,7 @@ ${refLink}
           answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
           return;
         }
-        const p4 = state2.panel4 || {};
+        const p4 = state.panel4 || {};
         p4.enabled = p4.enabled === false ? true : false;
         db.updateState({ panel4: p4 });
         answerQuery({ text: p4.enabled ? "\u067E\u0646\u0644 \u06F4 \u0641\u0639\u0627\u0644 \u0634\u062F" : "\u067E\u0646\u0644 \u06F4 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F" });
@@ -97357,11 +97523,11 @@ ${refLink}
       }
       if (data === "list_all_users") {
         if (isAdmin) {
-          if (state2.users.length === 0) {
+          if (state.users.length === 0) {
             bot.sendMessage(chatId, "\u274C \u0647\u06CC\u0686 \u06A9\u0627\u0631\u0628\u0631\u06CC \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.");
           } else {
             let text = "\u{1F4CB} \u0644\u06CC\u0633\u062A \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0631\u0628\u0627\u062A:\n\n";
-            state2.users.forEach((u, idx) => {
+            state.users.forEach((u, idx) => {
               text += `${idx + 1}- \u{1F464} ${u.username ? "@" + u.username : "\u0628\u062F\u0648\u0646 \u06CC\u0648\u0632\u0631\u0646\u06CC\u0645"}
 \u{1F194} \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC: \`${u.chatId}\`
 \u{1F4B0} \u0645\u0648\u062C\u0648\u062F\u06CC: ${(u.balance || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646
@@ -97383,7 +97549,7 @@ ${refLink}
       }
       if (data === "list_sellers_only") {
         if (isAdmin) {
-          const sellers = state2.users.filter((u) => u.isSeller);
+          const sellers = state.users.filter((u) => u.isSeller);
           if (sellers.length === 0) {
             bot.sendMessage(chatId, "\u274C \u0647\u06CC\u0686 \u0647\u0645\u06A9\u0627\u0631 \u0641\u0631\u0648\u0634\u0646\u062F\u0647\u200C\u0627\u06CC \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.");
           } else {
@@ -97797,7 +97963,7 @@ ${refLink}
       }
       if (data === "toggle_test_enabled") {
         if (isAdmin) {
-          const currentVal = state2.freeTestEnabled !== false;
+          const currentVal = state.freeTestEnabled !== false;
           const newVal = !currentVal;
           db.updateState({ freeTestEnabled: newVal });
           bot.sendMessage(chatId, `\u{1F518} \u0648\u0636\u0639\u06CC\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 *${newVal ? "\u0641\u0639\u0627\u0644 \u2705" : "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u274C"}* \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`, { parse_mode: "Markdown" });
@@ -97984,7 +98150,7 @@ ${refLink}
             d.setDate(d.getDate() + draft.expirationDays);
             expirationDate = d.toISOString();
           }
-          const couponsList = state2.coupons || [];
+          const couponsList = state.coupons || [];
           const existing = couponsList.find((c) => c.code === code);
           const newCoupon = {
             code,
@@ -98013,7 +98179,7 @@ ${refLink}
       if (data && data.startsWith("del_coupon_")) {
         if (isAdmin) {
           const code = data.replace("del_coupon_", "");
-          const couponsList = state2.coupons || [];
+          const couponsList = state.coupons || [];
           const newCoupons = couponsList.filter((c) => c.code !== code);
           db.updateState({ coupons: newCoupons });
           bot.sendMessage(chatId, `\u{1F5D1} \u06A9\u062F \u062A\u062E\u0641\u06CC\u0641 *${code}* \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u062D\u0630\u0641 \u0634\u062F.`, { parse_mode: "Markdown" });
@@ -98495,8 +98661,8 @@ ${result.message}
       if (data && data.startsWith("del_prod_")) {
         if (isAdmin) {
           const prodId = data.replace("del_prod_", "");
-          state2.products = (state2.products || []).filter((p) => p && p.id !== prodId);
-          db.updateState({ products: state2.products });
+          state.products = (state.products || []).filter((p) => p && p.id !== prodId);
+          db.updateState({ products: state.products });
           bot.sendMessage(chatId, "\u{1F5D1} \u0645\u062D\u0635\u0648\u0644 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u062D\u0630\u0641 \u0634\u062F.");
           sendProductsMenu(chatId);
         }
@@ -98542,8 +98708,8 @@ ${result.message}
       if (data && data.startsWith("del_user_")) {
         if (isAdmin) {
           const uid = Number(data.replace("del_user_", ""));
-          state2.users = state2.users.filter((user2) => user2.chatId !== uid);
-          db.updateState({ users: state2.users });
+          state.users = state.users.filter((user2) => user2.chatId !== uid);
+          db.updateState({ users: state.users });
           bot.sendMessage(chatId, `\u{1F5D1} \u06A9\u0627\u0631\u0628\u0631 \u0628\u0627 \u0622\u06CC\u062F\u06CC ${uid} \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0627\u0632 \u062F\u06CC\u062A\u0627\u0628\u06CC\u0633 \u0631\u0628\u0627\u062A \u062D\u0630\u0641 \u0634\u062F.`);
         }
         answerQuery();
@@ -98559,7 +98725,7 @@ ${result.message}
         return;
       }
       if (data === "buy_service_now") {
-        const allCategories = state2.categories || [];
+        const allCategories = state.categories || [];
         const activeCategories = allCategories.filter((c) => c && !c.disabled);
         const hasCategories = allCategories.length > 0;
         const activeCategoryKeys = new Set(
@@ -98568,7 +98734,7 @@ ${result.message}
             String(c.name).trim().toLowerCase()
           ])
         );
-        const activeProducts = (state2.products || []).filter((p) => {
+        const activeProducts = (state.products || []).filter((p) => {
           if (!p || p.disabled) return false;
           if (p.categoryId) {
             return activeCategoryKeys.has(String(p.categoryId).trim().toLowerCase());
@@ -98613,7 +98779,7 @@ ${result.message}
         });
         const isSeller = data === "back_to_categories_seller";
         const msgId = query.message?.message_id;
-        const allCategories = state2.categories || [];
+        const allCategories = state.categories || [];
         const activeCategories = allCategories.filter((c) => c && !c.disabled);
         const hasCategories = allCategories.length > 0;
         const activeCategoryKeys = new Set(
@@ -98622,7 +98788,7 @@ ${result.message}
             String(c.name).trim().toLowerCase()
           ])
         );
-        const activeProducts = (state2.products || []).filter((p) => {
+        const activeProducts = (state.products || []).filter((p) => {
           if (!p || p.disabled) return false;
           if (p.categoryId) {
             return activeCategoryKeys.has(String(p.categoryId).trim().toLowerCase());
@@ -98692,7 +98858,7 @@ ${result.message}
         const isSeller = data.startsWith("show_category_seller_");
         const categoryId = data.replace(isSeller ? "show_category_seller_" : "show_category_", "");
         const msgId = query.message?.message_id;
-        const catObj = (state2.categories || []).find((c) => c && !c.disabled && (String(c.id) === String(categoryId) || String(c.name) === String(categoryId)));
+        const catObj = (state.categories || []).find((c) => c && !c.disabled && (String(c.id) === String(categoryId) || String(c.name) === String(categoryId)));
         if (!catObj) {
           bot.sendMessage(chatId, "\u274C \u0627\u06CC\u0646 \u062F\u0633\u062A\u0647\u200C\u0628\u0646\u062F\u06CC \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u06CC\u0627 \u062D\u0630\u0641 \u0634\u062F\u0647 \u0627\u0633\u062A.", {
             reply_markup: {
@@ -98705,7 +98871,7 @@ ${result.message}
         }
         const targetCatId = String(catObj.id);
         const targetCatName = String(catObj.name);
-        const filteredProducts = (state2.products || []).filter((p) => {
+        const filteredProducts = (state.products || []).filter((p) => {
           if (!p || p.disabled || !p.categoryId) return false;
           const pCatStr = String(p.categoryId).trim().toLowerCase();
           return pCatStr === targetCatId.trim().toLowerCase() || pCatStr === targetCatName.trim().toLowerCase() || pCatStr === String(categoryId).trim().toLowerCase();
@@ -98765,7 +98931,7 @@ ${result.message}
       }
       if (data && data.startsWith("buy_") && !data.startsWith("buy_now_")) {
         const productId = data.replace("buy_", "");
-        const product = (state2.products || []).find((p) => p && String(p.id) === String(productId));
+        const product = (state.products || []).find((p) => p && String(p.id) === String(productId));
         if (!product) {
           bot.sendMessage(chatId, "\u274C \u0645\u062D\u0635\u0648\u0644 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F.");
           answerQuery();
@@ -98787,7 +98953,7 @@ ${result.message}
 
 `;
         }
-        const couponsList = (state2.coupons || []).filter((c) => !c.giftAmount);
+        const couponsList = (state.coupons || []).filter((c) => !c.giftAmount);
         if (couponsList.length > 0 && !user.isSeller) {
           confirmMsg += `\u{1F3AB} \u0622\u06CC\u0627 \u0645\u0627\u06CC\u0644 \u0647\u0633\u062A\u06CC\u062F \u062C\u0647\u062A \u067E\u0631\u062F\u0627\u062E\u062A \u0627\u0632 <b>\u06A9\u062F \u062A\u062E\u0641\u06CC\u0641</b> \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0646\u06CC\u062F\u061F`;
           bot.sendMessage(chatId, confirmMsg, {
@@ -98835,7 +99001,7 @@ ${result.message}
         } else {
           productId = data.replace("buy_now_", "");
         }
-        const product = (state2.products || []).find((p) => p && String(p.id) === String(productId));
+        const product = (state.products || []).find((p) => p && String(p.id) === String(productId));
         if (!product) {
           bot.sendMessage(chatId, "\u274C \u0645\u062D\u0635\u0648\u0644 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F.");
           answerQuery();
@@ -98862,7 +99028,7 @@ ${result.message}
           answerQuery();
           return;
         }
-        const product = (state2.products || []).find((p) => p && p.id === session.productId);
+        const product = (state.products || []).find((p) => p && p.id === session.productId);
         if (!product) return;
         userSession.delete(chatId);
         await executePurchase(chatId, product, session.couponCode);
@@ -98921,20 +99087,20 @@ ${result.message}
     if (isDailyReportRunning || !bot) return;
     isDailyReportRunning = true;
     try {
-      const state2 = db.getState();
-      if (state2.adminIds.length > 0) {
+      const state = db.getState();
+      if (state.adminIds.length > 0) {
         const { todayFa } = getTehranShamsiDayRange();
         const tehranHour = parseInt(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tehran", hour: "numeric", hour12: false }).format(/* @__PURE__ */ new Date()), 10);
         const tehranMin = parseInt(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tehran", minute: "numeric" }).format(/* @__PURE__ */ new Date()), 10);
-        const lastSentDate = state2.lastDailyReportDate;
-        const lastSent = state2.lastDailyReportSent || 0;
+        const lastSentDate = state.lastDailyReportDate;
+        const lastSent = state.lastDailyReportSent || 0;
         const now = Date.now();
         const intervalMs = 24 * 60 * 60 * 1e3;
         const isEndOfShamsiDay = tehranHour === 23 && tehranMin >= 40 && lastSentDate !== todayFa;
         const isIntervalDue = now - lastSent >= intervalMs;
         if (isEndOfShamsiDay || isIntervalDue) {
           const reportText = getDailyReportText();
-          for (const adminId of state2.adminIds) {
+          for (const adminId of state.adminIds) {
             try {
               await bot.sendMessage(adminId, `\u{1F514} <b>\u06AF\u0632\u0627\u0631\u0634 \u0631\u0648\u0632\u0627\u0646\u0647 \u062E\u0648\u062F\u06A9\u0627\u0631 \u0633\u06CC\u0633\u062A\u0645 (\u06F2\u06F4 \u0633\u0627\u0639\u062A \u0634\u0628\u0627\u0646\u0647\u200C\u0631\u0648\u0632 \u0634\u0645\u0633\u06CC)</b>
 
@@ -98956,19 +99122,19 @@ ${result.message}
     if (isAutoBackupRunning || !bot) return;
     isAutoBackupRunning = true;
     try {
-      const state2 = db.getState();
-      const intervalHours = state2.autoBackupIntervalHours || 0;
-      if (intervalHours > 0 && state2.adminIds.length > 0) {
-        const lastSent = state2.lastAutoBackupSent || 0;
+      const state = db.getState();
+      const intervalHours = state.autoBackupIntervalHours || 0;
+      if (intervalHours > 0 && state.adminIds.length > 0) {
+        const lastSent = state.lastAutoBackupSent || 0;
         const now = Date.now();
         const intervalMs = intervalHours * 60 * 60 * 1e3;
         if (now - lastSent >= intervalMs) {
-          const mainAdmin = state2.adminIds[0];
-          const rawData = JSON.stringify(state2);
+          const mainAdmin = state.adminIds[0];
+          const rawData = JSON.stringify(state);
           let payload = rawData;
           let isEncrypted = false;
-          if (state2.autoBackupPassword && state2.autoBackupPassword.trim() !== "") {
-            payload = encryptData(rawData, state2.autoBackupPassword.trim());
+          if (state.autoBackupPassword && state.autoBackupPassword.trim() !== "") {
+            payload = encryptData(rawData, state.autoBackupPassword.trim());
             isEncrypted = true;
           }
           const backupFileName = `auto_backup_${Date.now()}.json`;
@@ -98998,11 +99164,11 @@ ${result.message}
     if (isLimitWorkerRunning) return;
     isLimitWorkerRunning = true;
     try {
-      const state2 = db.getState();
+      const state = db.getState();
       const allClientsArray = await multiPanel.getAllClientsWithTraffic();
       if (!allClientsArray || allClientsArray.length === 0) return;
       const now = Date.now();
-      const users = state2.users || [];
+      const users = state.users || [];
       for (let idx = 0; idx < users.length; idx++) {
         if (idx > 0 && idx % 20 === 0) {
           await new Promise((resolve) => setImmediate(resolve));
@@ -99439,7 +99605,7 @@ async function syncAllUsersAndSellersFinancials() {
   });
   return inflightFinancialSyncPromise;
 }
-var import_node_telegram_bot_api2, import_fs3, import_path4, import_qrcode2, bot, isPolling, botGeneration, lastPollingAttemptAt, lastPollingActivityAt, consecutivePollingErrors, isDailyReportRunning, isAutoBackupRunning, isLimitWorkerRunning, inflightFinancialSyncPromise, activeIntervals, adminSession, giftCodeDrafts, userSession, purchaseLocks, forceJoinCache, cachedMainBotUsername;
+var import_node_telegram_bot_api2, import_fs3, import_path4, import_qrcode2, bot, isPolling, botGeneration, activeBotToken, initBotInFlightPromise, initBotPendingRerun, lastPollingAttemptAt, lastPollingActivityAt, consecutivePollingErrors, isDailyReportRunning, isAutoBackupRunning, isLimitWorkerRunning, inflightFinancialSyncPromise, activeIntervals, adminSession, giftCodeDrafts, userSession, purchaseLocks, forceJoinCache, cachedMainBotUsername;
 var init_bot = __esm({
   "server/bot.ts"() {
     import_node_telegram_bot_api2 = __toESM(require_node_telegram_bot_api(), 1);
@@ -99462,6 +99628,9 @@ var init_bot = __esm({
     bot = null;
     isPolling = false;
     botGeneration = 0;
+    activeBotToken = "";
+    initBotInFlightPromise = null;
+    initBotPendingRerun = false;
     lastPollingAttemptAt = 0;
     lastPollingActivityAt = 0;
     consecutivePollingErrors = 0;
@@ -99495,6 +99664,7 @@ var import_express = __toESM(require_express2(), 1);
 var import_path5 = __toESM(require("path"), 1);
 var import_cors = __toESM(require_lib3(), 1);
 var import_fs4 = __toESM(require("fs"), 1);
+var import_zlib2 = __toESM(require("zlib"), 1);
 init_dist_node();
 var import_qrcode3 = __toESM(require_lib4(), 1);
 init_db();
@@ -99556,44 +99726,195 @@ async function startServer() {
     const mem = process.memoryUsage();
     res.json({
       ok: true,
+      botPolling: isBotPollingActive(),
       uptimeSec: Math.round(process.uptime()),
       rssMb: Math.round(mem.rss / (1024 * 1024)),
       heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024))
     });
   });
-  api.get("/state", (req, res) => {
-    const state = db.getState();
-    let sellerKeyUpdated = false;
-    (state.users || []).forEach((u) => {
-      if (u.isSeller && !u.apiKey) {
-        ensureSellerApiKey(u, false);
-        sellerKeyUpdated = true;
-      }
-    });
-    if (sellerKeyUpdated) {
-      db.updateState({ users: state.users });
+  const sendCompressedJson = (req, res, payload) => {
+    const jsonStr = JSON.stringify(payload);
+    const acceptEnc = String(req.headers["accept-encoding"] || "");
+    if (jsonStr.length > 262144 && /\bgzip\b/i.test(acceptEnc)) {
+      import_zlib2.default.gzip(Buffer.from(jsonStr, "utf8"), { level: 4 }, (err, gz) => {
+        if (err || !gz) {
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          return res.send(jsonStr);
+        }
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.setHeader("Content-Encoding", "gzip");
+        res.setHeader("Vary", "Accept-Encoding");
+        return res.send(gz);
+      });
+      return;
     }
-    const safeState = {
-      ...state,
-      panel: {
-        ...state.panel,
-        password: state.panel.password ? "********" : ""
-      },
-      rebeccaPanel: state.rebeccaPanel ? {
-        ...state.rebeccaPanel,
-        password: state.rebeccaPanel.password ? "********" : ""
-      } : void 0,
-      mroceanPanel: state.mroceanPanel ? {
-        ...state.mroceanPanel,
-        password: state.mroceanPanel.password ? "********" : ""
-      } : void 0,
-      panel4: state.panel4 ? {
-        ...state.panel4,
-        password: state.panel4.password ? "********" : ""
-      } : void 0,
-      customVolumePanelSettings: getNormalizedCustomVolumePanelSettings(state)
-    };
-    res.json(safeState);
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    return res.send(jsonStr);
+  };
+  api.get("/admin/users", (req, res) => {
+    try {
+      const state = db.getState();
+      const lightUsers = (state.users || []).map((u) => ({
+        chatId: u.chatId,
+        username: u.username || "",
+        name: u.name || "",
+        isSeller: !!u.isSeller,
+        balance: Number(u.balance) || 0,
+        debt: Number(u.debt) || 0,
+        totalSales: Number(u.totalSales) || 0,
+        registeredAt: u.registeredAt || "",
+        testUsed: !!u.testUsed,
+        testCount: typeof u.testCount === "number" ? u.testCount : u.testUsed ? 1 : 0,
+        freeTestLimit: u.freeTestLimit !== void 0 ? u.freeTestLimit : null
+      }));
+      return sendCompressedJson(req, res, { success: true, users: lightUsers, total: lightUsers.length });
+    } catch (e) {
+      console.error("[/api/admin/users Error]:", e?.message || e);
+      return res.status(500).json({ success: false, message: e?.message || "\u062E\u0637\u0627 \u062F\u0631 \u062F\u0631\u06CC\u0627\u0641\u062A \u0644\u06CC\u0633\u062A \u0645\u0634\u062A\u0631\u06CC\u0627\u0646" });
+    }
+  });
+  api.get("/admin/sellers", (req, res) => {
+    try {
+      const state = db.getState();
+      let sellerKeyUpdated = false;
+      const sellersList = (state.users || []).filter((u) => !!u?.isSeller).map((u) => {
+        if (!u.apiKey) {
+          ensureSellerApiKey(u, false);
+          sellerKeyUpdated = true;
+        }
+        const lightPurchases = Array.isArray(u.purchases) ? u.purchases.map((p) => ({
+          id: p.id,
+          name: p.name,
+          price: p.price,
+          originalPrice: p.originalPrice,
+          pricePerGb: p.pricePerGb,
+          originalPricePerGb: p.originalPricePerGb,
+          discountPercent: p.discountPercent,
+          volume: p.volume,
+          disabled: !!p.disabled,
+          paygDisabled: !!p.paygDisabled,
+          isPayAsYouGo: !!p.isPayAsYouGo,
+          isDeleted: !!p.isDeleted,
+          isCancelled: !!p.isCancelled,
+          purchasedAt: p.purchasedAt,
+          lastUsedBytes: Number(p.lastUsedBytes) || 0,
+          baseSettledBytes: Number(p.baseSettledBytes) || 0,
+          panelType: p.panelType
+        })) : [];
+        return {
+          chatId: u.chatId,
+          username: u.username || "",
+          name: u.name || "",
+          isSeller: true,
+          debt: Number(u.debt) || 0,
+          debtLimit: u.debtLimit,
+          isUnlimitedLimit: !!u.isUnlimitedLimit,
+          debtVolume: Number(u.debtVolume) || 0,
+          totalSales: Number(u.totalSales) || 0,
+          totalPayments: Number(u.totalPayments) || 0,
+          sellerDiscount: Number(u.sellerDiscount) || 0,
+          sellerDiscounts: Array.isArray(u.sellerDiscounts) ? u.sellerDiscounts : [],
+          portalUsername: u.portalUsername || "",
+          portalPassword: u.portalPassword || "",
+          apiKey: u.apiKey || "",
+          apiEnabled: u.apiEnabled !== false,
+          testUsed: !!u.testUsed,
+          testCount: typeof u.testCount === "number" ? u.testCount : u.testUsed ? 1 : 0,
+          freeTestLimit: u.freeTestLimit !== void 0 ? u.freeTestLimit : null,
+          registeredAt: u.registeredAt || "",
+          purchases: lightPurchases
+        };
+      });
+      if (sellerKeyUpdated) {
+        db.updateState({ users: state.users });
+      }
+      return sendCompressedJson(req, res, {
+        success: true,
+        users: sellersList,
+        products: state.products || [],
+        categories: state.categories || []
+      });
+    } catch (e) {
+      console.error("[/api/admin/sellers Error]:", e?.message || e);
+      return res.status(500).json({ success: false, message: e?.message || "\u062E\u0637\u0627 \u062F\u0631 \u062F\u0631\u06CC\u0627\u0641\u062A \u0644\u06CC\u0633\u062A \u0647\u0645\u06A9\u0627\u0631\u0627\u0646" });
+    }
+  });
+  api.get("/state", (req, res) => {
+    try {
+      const state = db.getState();
+      const isSlim = req.query.slim === "1" || req.query.slim === "true";
+      if (!isSlim) {
+        let sellerKeyUpdated = false;
+        (state.users || []).forEach((u) => {
+          if (u.isSeller && !u.apiKey) {
+            ensureSellerApiKey(u, false);
+            sellerKeyUpdated = true;
+          }
+        });
+        if (sellerKeyUpdated) {
+          db.updateState({ users: state.users });
+        }
+      }
+      const baseSafeState = {
+        ...state,
+        panel: state.panel ? {
+          ...state.panel,
+          password: state.panel.password ? "********" : ""
+        } : { url: "", username: "", password: "", inboundId: 1, subUrlBase: "" },
+        rebeccaPanel: state.rebeccaPanel ? {
+          ...state.rebeccaPanel,
+          password: state.rebeccaPanel.password ? "********" : ""
+        } : void 0,
+        mroceanPanel: state.mroceanPanel ? {
+          ...state.mroceanPanel,
+          password: state.mroceanPanel.password ? "********" : ""
+        } : void 0,
+        panel4: state.panel4 ? {
+          ...state.panel4,
+          password: state.panel4.password ? "********" : ""
+        } : void 0,
+        customVolumePanelSettings: getNormalizedCustomVolumePanelSettings(state)
+      };
+      if (isSlim) {
+        baseSafeState.users = [];
+        baseSafeState.pendingPayments = [];
+        baseSafeState.usersCount = (state.users || []).length;
+        return sendCompressedJson(req, res, baseSafeState);
+      }
+      if (Array.isArray(state.pendingPayments)) {
+        baseSafeState.pendingPayments = state.pendingPayments.map((p) => {
+          if (p && p.receiptBase64) {
+            const { receiptBase64: _rb, ...rest } = p;
+            return rest;
+          }
+          return p;
+        });
+      }
+      if (Array.isArray(state.users)) {
+        baseSafeState.users = state.users.map((u) => {
+          if (u?.sellerBot && Array.isArray(u.sellerBot.orders) && u.sellerBot.orders.some((o) => o?.receiptBase64)) {
+            return {
+              ...u,
+              sellerBot: {
+                ...u.sellerBot,
+                orders: u.sellerBot.orders.map((o) => {
+                  if (o && o.receiptBase64) {
+                    const { receiptBase64: _rb, ...rest } = o;
+                    return rest;
+                  }
+                  return o;
+                })
+              }
+            };
+          }
+          return u;
+        });
+      }
+      return sendCompressedJson(req, res, baseSafeState);
+    } catch (e) {
+      console.error("[/api/state Error]:", e?.message || e);
+      return res.status(500).json({ success: false, message: e?.message || "\u062E\u0637\u0627 \u062F\u0631 \u062E\u0648\u0627\u0646\u062F\u0646 \u0648\u0636\u0639\u06CC\u062A \u0633\u0631\u0648\u0631" });
+    }
   });
   api.post("/update-settings", (req, res) => {
     const {
@@ -99627,8 +99948,9 @@ async function startServer() {
       customVolumeEnabled,
       customVolumePanelSettings
     } = req.body;
+    const prevEffectiveToken = resolveEffectiveBotToken();
     const updates = {};
-    if (botToken !== void 0) updates.botToken = botToken;
+    if (botToken !== void 0 && botToken !== "********") updates.botToken = typeof botToken === "string" ? botToken.trim() : botToken;
     if (freeTestVolumeGb !== void 0) updates.freeTestVolumeGb = Number(freeTestVolumeGb) || 0;
     if (freeTestDurationDays !== void 0) updates.freeTestDurationDays = Number(freeTestDurationDays) || 0;
     if (freeTestEnabled !== void 0) updates.freeTestEnabled = Boolean(freeTestEnabled);
@@ -99686,11 +100008,14 @@ async function startServer() {
       updates.adminIds = Array.isArray(adminIds) ? adminIds.map((id) => parseInt(id)).filter((id) => !isNaN(id)) : [];
     }
     db.updateState(updates);
-    if (botToken) {
-      console.log("[Bot] Triggering initBot from settings update endpoint.");
+    const nextEffectiveToken = resolveEffectiveBotToken();
+    const tokenChanged = nextEffectiveToken !== prevEffectiveToken || nextEffectiveToken !== "" && nextEffectiveToken !== getActiveBotToken();
+    const needsBotStart = nextEffectiveToken !== "" && !isBotPollingActive();
+    if (tokenChanged || needsBotStart) {
+      console.log(`[Bot] Triggering initBot from settings update endpoint (tokenChanged=${tokenChanged}, needsBotStart=${needsBotStart}).`);
       initBot();
     }
-    res.json({ success: true });
+    res.json({ success: true, botRestarted: Boolean(tokenChanged || needsBotStart) });
   });
   api.post("/update-panel", async (req, res) => {
     const { url: url2, username, password, inboundId, inboundIds, apiKey, subUrlBase } = req.body;
@@ -99703,7 +100028,7 @@ async function startServer() {
     if (inboundIds !== void 0) {
       newPanel.inboundIds = parseInboundIds(inboundIds);
     }
-    if (apiKey !== void 0) newPanel.apiKey = apiKey;
+    if (apiKey !== void 0 && apiKey !== "********") newPanel.apiKey = apiKey;
     if (subUrlBase !== void 0) newPanel.subUrlBase = subUrlBase;
     db.updateState({ panel: newPanel });
     xui.invalidateCaches();
@@ -99716,7 +100041,7 @@ async function startServer() {
     if (url2 !== void 0) newRebecca.url = url2;
     if (username !== void 0) newRebecca.username = username;
     if (password && password !== "********") newRebecca.password = password;
-    if (apiKey !== void 0) newRebecca.apiKey = apiKey;
+    if (apiKey !== void 0 && apiKey !== "********") newRebecca.apiKey = apiKey;
     if (inboundTags !== void 0) newRebecca.inboundTags = Array.isArray(inboundTags) ? inboundTags : [];
     if (subUrlBase !== void 0) newRebecca.subUrlBase = subUrlBase;
     if (enabled !== void 0) newRebecca.enabled = Boolean(enabled);
@@ -99735,9 +100060,12 @@ async function startServer() {
   api.post("/test-rebecca-connection", async (req, res) => {
     try {
       const { url: url2, username, password, apiKey } = req.body;
+      const savedReb = db.getState().rebeccaPanel || {};
+      const resolvedPassword = !password || password === "********" ? savedReb.password : password;
+      const resolvedApiKey = apiKey === "********" ? savedReb.apiKey : apiKey;
       let result;
       if (url2) {
-        result = await rebecca.testConnection({ url: url2, username, password, apiKey });
+        result = await rebecca.testConnection({ url: url2, username, password: resolvedPassword, apiKey: resolvedApiKey });
       } else {
         result = await rebecca.testConnection();
       }
@@ -99753,19 +100081,29 @@ async function startServer() {
     if (url2 !== void 0) newMrOcean.url = url2;
     if (username !== void 0) newMrOcean.username = username;
     if (password && password !== "********") newMrOcean.password = password;
-    if (apiKey !== void 0) newMrOcean.apiKey = apiKey;
+    if (apiKey !== void 0 && apiKey !== "********") newMrOcean.apiKey = apiKey;
     if (serviceId !== void 0) newMrOcean.serviceId = serviceId;
     if (subUrlBase !== void 0) newMrOcean.subUrlBase = subUrlBase;
     if (enabled !== void 0) newMrOcean.enabled = Boolean(enabled);
     db.updateState({ mroceanPanel: newMrOcean });
+    mrocean.invalidateCaches();
     res.json({ success: true });
   });
   api.post("/test-mrocean-connection", async (req, res) => {
     try {
       const { url: url2, username, password, apiKey, serviceId } = req.body;
+      const savedOcean = db.getState().mroceanPanel || {};
+      const resolvedPassword = !password || password === "********" ? savedOcean.password : password;
+      const resolvedApiKey = apiKey === "********" ? savedOcean.apiKey : apiKey;
       let result;
-      if (url2 && username) {
-        result = await mrocean.testConnection({ url: url2, username, password, apiKey, serviceId });
+      if (url2 && (username || resolvedApiKey)) {
+        result = await mrocean.testConnection({
+          url: url2,
+          username: username || savedOcean.username,
+          password: resolvedPassword,
+          apiKey: resolvedApiKey,
+          serviceId: serviceId || savedOcean.serviceId
+        });
       } else {
         result = await mrocean.testConnection();
       }
@@ -99805,13 +100143,14 @@ async function startServer() {
     if (url2 !== void 0) newPanel4.url = url2;
     if (username !== void 0) newPanel4.username = username;
     if (password && password !== "********") newPanel4.password = password;
-    if (apiKey !== void 0) newPanel4.apiKey = apiKey;
+    if (apiKey !== void 0 && apiKey !== "********") newPanel4.apiKey = apiKey;
     if (subUrlBase !== void 0) newPanel4.subUrlBase = subUrlBase;
     if (enabled !== void 0) newPanel4.enabled = Boolean(enabled);
     if (panelType !== void 0) newPanel4.panelType = panelType;
     if (inboundId !== void 0) newPanel4.inboundId = parseInboundId(inboundId);
     if (inboundIds !== void 0) newPanel4.inboundIds = parseInboundIds(inboundIds);
     db.updateState({ panel4: newPanel4 });
+    panel4.invalidateCaches();
     res.json({ success: true });
   });
   api.post("/test-panel4-connection", async (req, res) => {
@@ -99917,9 +100256,6 @@ async function startServer() {
   api.get("/xui-inbounds", async (req, res) => {
     try {
       const inbounds = await xui.getInbounds();
-      if (inbounds && inbounds.length > 0) {
-        xui.selfHealProductsAndInbounds(inbounds);
-      }
       res.json({ success: true, inbounds: inbounds || [] });
     } catch (e) {
       res.json({ success: false, message: e.message, inbounds: [] });
@@ -99927,11 +100263,20 @@ async function startServer() {
   });
   api.post("/test-panel-connection", async (req, res) => {
     try {
-      const { url: url2, username, password, apiKey } = req.body;
+      const { url: url2, username, password, apiKey, panelType } = req.body;
+      const savedPanel = db.getState().panel || {};
+      const resolvedPassword = !password || password === "********" ? savedPanel.password : password;
+      const resolvedApiKey = apiKey === "********" ? savedPanel.apiKey : apiKey;
       let result;
       if (url2) {
         console.log(`[X-UI Test] Running test with provided credentials for url: ${url2}`);
-        result = await xui.testConnection({ url: url2, username, password, apiKey });
+        result = await xui.testConnection({
+          url: url2,
+          username: username || savedPanel.username,
+          password: resolvedPassword,
+          apiKey: resolvedApiKey,
+          panelType: panelType || savedPanel.panelType
+        });
       } else {
         result = await xui.testConnection();
       }
@@ -99942,7 +100287,8 @@ async function startServer() {
   });
   api.get("/backup/plain-download", (req, res) => {
     try {
-      const dbPath = import_path5.default.join(process.cwd(), "db.json");
+      db.saveImmediate();
+      const dbPath = db.getDbPath();
       if (!import_fs4.default.existsSync(dbPath)) {
         return res.status(404).json({ success: false, message: "\u0641\u0627\u06CC\u0644 \u062F\u06CC\u062A\u0627\u0628\u06CC\u0633 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F." });
       }
@@ -99960,7 +100306,8 @@ async function startServer() {
       if (!password) {
         return res.status(400).json({ success: false, message: "\u0631\u0645\u0632 \u0639\u0628\u0648\u0631 \u0628\u0631\u0627\u06CC \u0631\u0645\u0632\u06AF\u0630\u0627\u0631\u06CC \u0641\u0627\u06CC\u0644 \u0628\u06A9\u0627\u067E \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A." });
       }
-      const dbPath = import_path5.default.join(process.cwd(), "db.json");
+      db.saveImmediate();
+      const dbPath = db.getDbPath();
       if (!import_fs4.default.existsSync(dbPath)) {
         return res.status(404).json({ success: false, message: "\u0641\u0627\u06CC\u0644 \u062F\u06CC\u062A\u0627\u0628\u06CC\u0633 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F." });
       }
@@ -100045,9 +100392,7 @@ async function startServer() {
           }
         }
       }
-      const dbPath = import_path5.default.join(process.cwd(), "db.json");
-      import_fs4.default.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), "utf8");
-      db.updateState(parsed);
+      db.restoreFullState(parsed);
       initBot();
       resellerBotManager.initAllResellerBots().catch(console.error);
       res.json({ success: true, message: "\u0645\u0648\u0641\u0642\u06CC\u062A\u200C\u0622\u0645\u06CC\u0632: \u06A9\u0644 \u062F\u06CC\u062A\u0627\u0628\u06CC\u0633\u060C \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0648 \u0631\u0628\u0627\u062A\u200C\u0647\u0627\u06CC \u0647\u0645\u06A9\u0627\u0631\u0627\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0627\u0632\u06CC\u0627\u0628\u06CC \u0648 \u0628\u0647 \u0635\u0648\u0631\u062A \u062E\u0648\u062F\u06A9\u0627\u0631 \u0641\u0639\u0627\u0644 \u0634\u062F\u0646\u062F." });
@@ -100057,7 +100402,7 @@ async function startServer() {
   });
   api.get("/backup/local-list", (req, res) => {
     try {
-      const BACKUPS_DIR = import_path5.default.join(process.cwd(), "backups");
+      const BACKUPS_DIR = import_path5.default.join(db.getAppRoot(), "backups");
       if (!import_fs4.default.existsSync(BACKUPS_DIR)) {
         import_fs4.default.mkdirSync(BACKUPS_DIR, { recursive: true });
       }
@@ -100090,7 +100435,7 @@ async function startServer() {
       if (!filename) {
         return res.status(400).json({ success: false, message: "\u0646\u0627\u0645 \u0641\u0627\u06CC\u0644 \u067E\u0634\u062A\u06CC\u0628\u0627\u0646 \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A." });
       }
-      const BACKUPS_DIR = import_path5.default.join(process.cwd(), "backups");
+      const BACKUPS_DIR = import_path5.default.join(db.getAppRoot(), "backups");
       const backupPath = import_path5.default.join(BACKUPS_DIR, filename);
       if (!filename.startsWith("backup_") || !filename.endsWith(".json") || filename.includes("/") || filename.includes("..")) {
         return res.status(400).json({ success: false, message: "\u0646\u0627\u0645 \u0641\u0627\u06CC\u0644 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." });
@@ -100127,9 +100472,7 @@ async function startServer() {
           }
         }
       }
-      const dbPath = import_path5.default.join(process.cwd(), "db.json");
-      import_fs4.default.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), "utf8");
-      db.updateState(parsed);
+      db.restoreFullState(parsed);
       initBot();
       resellerBotManager.initAllResellerBots().catch(console.error);
       res.json({ success: true, message: "\u0645\u0648\u0641\u0642\u06CC\u062A\u200C\u0622\u0645\u06CC\u0632: \u06A9\u0644 \u062F\u06CC\u062A\u0627\u0628\u06CC\u0633 \u0648 \u0631\u0628\u0627\u062A\u200C\u0647\u0627\u06CC \u0647\u0645\u06A9\u0627\u0631\u0627\u0646 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 \u0627\u06CC\u0646 \u0646\u0642\u0637\u0647 \u0628\u0627\u0632\u06CC\u0627\u0628\u06CC \u0628\u0627\u0632\u06AF\u0631\u062F\u0627\u0646\u062F\u0647 \u0648 \u0641\u0639\u0627\u0644 \u0634\u062F\u0646\u062F." });
@@ -100143,7 +100486,7 @@ async function startServer() {
       if (!filename) {
         return res.status(400).json({ success: false, message: "\u0646\u0627\u0645 \u0641\u0627\u06CC\u0644 \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A." });
       }
-      const BACKUPS_DIR = import_path5.default.join(process.cwd(), "backups");
+      const BACKUPS_DIR = import_path5.default.join(db.getAppRoot(), "backups");
       const backupPath = import_path5.default.join(BACKUPS_DIR, filename);
       if (!filename.startsWith("backup_") || !filename.endsWith(".json") || filename.includes("/") || filename.includes("..")) {
         return res.status(400).json({ success: false, message: "\u0646\u0627\u0645 \u0641\u0627\u06CC\u0644 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." });
@@ -102506,6 +102849,15 @@ async function startServer() {
   rootProviderRouter.all("/create", handleProviderPurchaseRequest);
   app.use("/", rootProviderRouter);
   app.use("/api", api);
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ success: false, message: "\u0645\u0633\u06CC\u0631 API \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F." });
+  });
+  app.use("/api", (err, _req, res, _next) => {
+    console.error("[API Unhandled Error]:", err?.message || err);
+    if (!res.headersSent) {
+      res.status(err?.status || 500).json({ success: false, message: err?.message || "\u062E\u0637\u0627\u06CC \u062F\u0627\u062E\u0644\u06CC \u0633\u0631\u0648\u0631" });
+    }
+  });
   const isValidBuiltDir = (dir) => {
     try {
       const idxPath = import_path5.default.join(dir, "index.html");
@@ -102649,8 +103001,33 @@ async function startServer() {
   const isExplicitPort = Boolean(process.env.PORT);
   let currentPort = PORT;
   let listenRetries = 0;
+  let explicitPortRetries = 0;
+  let activeHttpServer = null;
+  let isShuttingDown = false;
+  const handleGracefulShutdown = (signal) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    console.log(`[Server] Received ${signal}. Flushing database and closing HTTP server cleanly...`);
+    try {
+      db.saveImmediate();
+    } catch {
+    }
+    if (activeHttpServer && typeof activeHttpServer.close === "function") {
+      try {
+        activeHttpServer.close(() => process.exit(0));
+      } catch {
+        process.exit(0);
+      }
+      setTimeout(() => process.exit(0), 2500).unref();
+    } else {
+      process.exit(0);
+    }
+  };
+  process.once("SIGTERM", () => handleGracefulShutdown("SIGTERM"));
+  process.once("SIGINT", () => handleGracefulShutdown("SIGINT"));
   function startListening() {
     const httpServer = app.listen(currentPort, "0.0.0.0", () => {
+      activeHttpServer = httpServer;
       console.log(`Server running on http://localhost:${currentPort}`);
       initBot();
       setTimeout(() => {
@@ -102662,9 +103039,18 @@ async function startServer() {
         });
       }, 6e3);
     });
+    httpServer.keepAliveTimeout = 65e3;
+    httpServer.headersTimeout = 66e3;
+    httpServer.requestTimeout = 12e4;
     httpServer.on("error", (err) => {
       if (err && err.code === "EADDRINUSE") {
         if (isExplicitPort) {
+          if (explicitPortRetries < 4) {
+            explicitPortRetries++;
+            console.warn(`[Server Warning] Port ${currentPort} is temporarily in use (attempt ${explicitPortRetries}/4). Retrying in 1.5s...`);
+            setTimeout(() => startListening(), 1500);
+            return;
+          }
           console.error(`[Server Error] Port ${currentPort} specified in PORT environment variable is already in use by another service on this server.`);
           process.exit(1);
         }

@@ -8,7 +8,7 @@ import { v4 as uuidv4 } from "uuid";
 import QRCode from "qrcode";
 import { execSync } from "child_process";
 import { db, recordUserTransaction, ensureSellerApiKey, generateSellerApiKey } from "./server/db.js";
-import { initBot, sendBroadcast, checkPaygReactivation, sendDirectMessage, syncAllUsersAndSellersFinancials, applyPaygSettlementToUser, settleSinglePaygPurchase, parseAmountInput, isSellerUnlimitedLimit, executeSellerPortalPurchase, executeSellerCustomVolumePurchase, getSellerDiscountForProduct, cancelSellerPurchase, getPurchaseLiveUsedBytes, isValidTelegramBotToken } from "./server/bot.js";
+import { initBot, sendBroadcast, checkPaygReactivation, sendDirectMessage, syncAllUsersAndSellersFinancials, applyPaygSettlementToUser, settleSinglePaygPurchase, parseAmountInput, isSellerUnlimitedLimit, executeSellerPortalPurchase, executeSellerCustomVolumePurchase, getSellerDiscountForProduct, cancelSellerPurchase, getPurchaseLiveUsedBytes, isValidTelegramBotToken, resolveEffectiveBotToken, isBotPollingActive, getActiveBotToken } from "./server/bot.js";
 import { getUserAccountingReport, getSystemAccountingReport, getPeriodTimeRange, formatShamsiDate } from "./server/accounting.js";
 import { generateUserStatementPdf, parseShamsiDateToTimestamp, extractShamsiDateRange, PdfRangeOptions } from "./server/pdfGenerator.js";
 import { xui } from "./server/xui.js";
@@ -115,6 +115,7 @@ async function startServer() {
     const mem = process.memoryUsage();
     res.json({
       ok: true,
+      botPolling: isBotPollingActive(),
       uptimeSec: Math.round(process.uptime()),
       rssMb: Math.round(mem.rss / (1024 * 1024)),
       heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024))
@@ -124,7 +125,8 @@ async function startServer() {
   const sendCompressedJson = (req: express.Request, res: express.Response, payload: any) => {
     const jsonStr = JSON.stringify(payload);
     const acceptEnc = String(req.headers['accept-encoding'] || '');
-    if (jsonStr.length > 4096 && /\bgzip\b/i.test(acceptEnc)) {
+    // Only gzip very large payloads (>256KB) so transparent HTTP proxies/VPNs on port 2020 never choke on compressed responses
+    if (jsonStr.length > 262144 && /\bgzip\b/i.test(acceptEnc)) {
       zlib.gzip(Buffer.from(jsonStr, 'utf8'), { level: 4 }, (err, gz) => {
         if (err || !gz) {
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -140,6 +142,102 @@ async function startServer() {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     return res.send(jsonStr);
   };
+
+  // Dedicated ultra-lightweight endpoint for UsersView (omits heavy transactions, purchases, sellerBot orders/buyers)
+  api.get("/admin/users", (req, res) => {
+    try {
+      const state = db.getState();
+      const lightUsers = (state.users || []).map((u: any) => ({
+        chatId: u.chatId,
+        username: u.username || '',
+        name: u.name || '',
+        isSeller: !!u.isSeller,
+        balance: Number(u.balance) || 0,
+        debt: Number(u.debt) || 0,
+        totalSales: Number(u.totalSales) || 0,
+        registeredAt: u.registeredAt || '',
+        testUsed: !!u.testUsed,
+        testCount: typeof u.testCount === 'number' ? u.testCount : (u.testUsed ? 1 : 0),
+        freeTestLimit: u.freeTestLimit !== undefined ? u.freeTestLimit : null
+      }));
+      return sendCompressedJson(req, res, { success: true, users: lightUsers, total: lightUsers.length });
+    } catch (e: any) {
+      console.error('[/api/admin/users Error]:', e?.message || e);
+      return res.status(500).json({ success: false, message: e?.message || 'خطا در دریافت لیست مشتریان' });
+    }
+  });
+
+  // Dedicated ultra-lightweight endpoint for SellersView (returns only sellers with summary purchases + products/categories)
+  api.get("/admin/sellers", (req, res) => {
+    try {
+      const state = db.getState();
+      let sellerKeyUpdated = false;
+      const sellersList = (state.users || [])
+        .filter((u: any) => !!u?.isSeller)
+        .map((u: any) => {
+          if (!u.apiKey) {
+            ensureSellerApiKey(u, false);
+            sellerKeyUpdated = true;
+          }
+          const lightPurchases = Array.isArray(u.purchases)
+            ? u.purchases.map((p: any) => ({
+                id: p.id,
+                name: p.name,
+                price: p.price,
+                originalPrice: p.originalPrice,
+                pricePerGb: p.pricePerGb,
+                originalPricePerGb: p.originalPricePerGb,
+                discountPercent: p.discountPercent,
+                volume: p.volume,
+                disabled: !!p.disabled,
+                paygDisabled: !!p.paygDisabled,
+                isPayAsYouGo: !!p.isPayAsYouGo,
+                isDeleted: !!p.isDeleted,
+                isCancelled: !!p.isCancelled,
+                purchasedAt: p.purchasedAt,
+                lastUsedBytes: Number(p.lastUsedBytes) || 0,
+                baseSettledBytes: Number(p.baseSettledBytes) || 0,
+                panelType: p.panelType
+              }))
+            : [];
+          return {
+            chatId: u.chatId,
+            username: u.username || '',
+            name: u.name || '',
+            isSeller: true,
+            debt: Number(u.debt) || 0,
+            debtLimit: u.debtLimit,
+            isUnlimitedLimit: !!u.isUnlimitedLimit,
+            debtVolume: Number(u.debtVolume) || 0,
+            totalSales: Number(u.totalSales) || 0,
+            totalPayments: Number(u.totalPayments) || 0,
+            sellerDiscount: Number(u.sellerDiscount) || 0,
+            sellerDiscounts: Array.isArray(u.sellerDiscounts) ? u.sellerDiscounts : [],
+            portalUsername: u.portalUsername || '',
+            portalPassword: u.portalPassword || '',
+            apiKey: u.apiKey || '',
+            apiEnabled: u.apiEnabled !== false,
+            testUsed: !!u.testUsed,
+            testCount: typeof u.testCount === 'number' ? u.testCount : (u.testUsed ? 1 : 0),
+            freeTestLimit: u.freeTestLimit !== undefined ? u.freeTestLimit : null,
+            registeredAt: u.registeredAt || '',
+            purchases: lightPurchases
+          };
+        });
+      if (sellerKeyUpdated) {
+        db.updateState({ users: state.users });
+      }
+      return sendCompressedJson(req, res, {
+        success: true,
+        users: sellersList,
+        products: state.products || [],
+        categories: state.categories || []
+      });
+    } catch (e: any) {
+      console.error('[/api/admin/sellers Error]:', e?.message || e);
+      return res.status(500).json({ success: false, message: e?.message || 'خطا در دریافت لیست همکاران' });
+    }
+  });
 
   api.get("/state", (req, res) => {
     try {
@@ -189,7 +287,7 @@ async function startServer() {
         return sendCompressedJson(req, res, baseSafeState);
       }
 
-      // Full mode (Users / Sellers tabs): strip heavy receiptBase64 blobs from HTTP response while preserving all records
+      // Full mode (Users / Sellers tabs fallback): strip heavy receiptBase64 blobs from HTTP response while preserving all records
       if (Array.isArray(state.pendingPayments)) {
         baseSafeState.pendingPayments = state.pendingPayments.map((p: any) => {
           if (p && p.receiptBase64) {
@@ -260,8 +358,9 @@ async function startServer() {
       customVolumePanelSettings
     } = req.body;
     
+    const prevEffectiveToken = resolveEffectiveBotToken();
     const updates: any = {};
-    if (botToken !== undefined) updates.botToken = botToken;
+    if (botToken !== undefined && botToken !== '********') updates.botToken = typeof botToken === 'string' ? botToken.trim() : botToken;
     if (freeTestVolumeGb !== undefined) updates.freeTestVolumeGb = Number(freeTestVolumeGb) || 0;
     if (freeTestDurationDays !== undefined) updates.freeTestDurationDays = Number(freeTestDurationDays) || 0;
     if (freeTestEnabled !== undefined) updates.freeTestEnabled = Boolean(freeTestEnabled);
@@ -330,13 +429,16 @@ async function startServer() {
     }
 
     db.updateState(updates);
-    
-    // Start or restart bot if token is present
-    if (botToken) {
-      console.log('[Bot] Triggering initBot from settings update endpoint.');
+
+    // Only restart Telegram polling if the effective bot token actually changed or bot isn't polling yet
+    const nextEffectiveToken = resolveEffectiveBotToken();
+    const tokenChanged = nextEffectiveToken !== prevEffectiveToken || (nextEffectiveToken !== '' && nextEffectiveToken !== getActiveBotToken());
+    const needsBotStart = nextEffectiveToken !== '' && !isBotPollingActive();
+    if (tokenChanged || needsBotStart) {
+      console.log(`[Bot] Triggering initBot from settings update endpoint (tokenChanged=${tokenChanged}, needsBotStart=${needsBotStart}).`);
       initBot();
     }
-    res.json({ success: true });
+    res.json({ success: true, botRestarted: Boolean(tokenChanged || needsBotStart) });
   });
 
   api.post("/update-panel", async (req, res) => {
@@ -351,7 +453,7 @@ async function startServer() {
     if (inboundIds !== undefined) {
       newPanel.inboundIds = parseInboundIds(inboundIds);
     }
-    if (apiKey !== undefined) newPanel.apiKey = apiKey;
+    if (apiKey !== undefined && apiKey !== '********') newPanel.apiKey = apiKey;
     if (subUrlBase !== undefined) newPanel.subUrlBase = subUrlBase;
 
     db.updateState({ panel: newPanel });
@@ -367,7 +469,7 @@ async function startServer() {
     if (url !== undefined) newRebecca.url = url;
     if (username !== undefined) newRebecca.username = username;
     if (password && password !== '********') newRebecca.password = password;
-    if (apiKey !== undefined) newRebecca.apiKey = apiKey;
+    if (apiKey !== undefined && apiKey !== '********') newRebecca.apiKey = apiKey;
     if (inboundTags !== undefined) newRebecca.inboundTags = Array.isArray(inboundTags) ? inboundTags : [];
     if (subUrlBase !== undefined) newRebecca.subUrlBase = subUrlBase;
     if (enabled !== undefined) newRebecca.enabled = Boolean(enabled);
@@ -389,9 +491,12 @@ async function startServer() {
   api.post("/test-rebecca-connection", async (req, res) => {
     try {
       const { url, username, password, apiKey } = req.body;
+      const savedReb = db.getState().rebeccaPanel || {};
+      const resolvedPassword = (!password || password === '********') ? savedReb.password : password;
+      const resolvedApiKey = (apiKey === '********') ? savedReb.apiKey : apiKey;
       let result;
       if (url) {
-        result = await rebecca.testConnection({ url, username, password, apiKey });
+        result = await rebecca.testConnection({ url, username, password: resolvedPassword, apiKey: resolvedApiKey });
       } else {
         result = await rebecca.testConnection();
       }
@@ -409,21 +514,31 @@ async function startServer() {
     if (url !== undefined) newMrOcean.url = url;
     if (username !== undefined) newMrOcean.username = username;
     if (password && password !== '********') newMrOcean.password = password;
-    if (apiKey !== undefined) newMrOcean.apiKey = apiKey;
+    if (apiKey !== undefined && apiKey !== '********') newMrOcean.apiKey = apiKey;
     if (serviceId !== undefined) newMrOcean.serviceId = serviceId;
     if (subUrlBase !== undefined) newMrOcean.subUrlBase = subUrlBase;
     if (enabled !== undefined) newMrOcean.enabled = Boolean(enabled);
 
     db.updateState({ mroceanPanel: newMrOcean });
+    mrocean.invalidateCaches();
     res.json({ success: true });
   });
 
   api.post("/test-mrocean-connection", async (req, res) => {
     try {
       const { url, username, password, apiKey, serviceId } = req.body;
+      const savedOcean = db.getState().mroceanPanel || {};
+      const resolvedPassword = (!password || password === '********') ? savedOcean.password : password;
+      const resolvedApiKey = (apiKey === '********') ? savedOcean.apiKey : apiKey;
       let result;
-      if (url && username) {
-        result = await mrocean.testConnection({ url, username, password, apiKey, serviceId });
+      if (url && (username || resolvedApiKey)) {
+        result = await mrocean.testConnection({
+          url,
+          username: username || savedOcean.username,
+          password: resolvedPassword,
+          apiKey: resolvedApiKey,
+          serviceId: serviceId || savedOcean.serviceId
+        });
       } else {
         result = await mrocean.testConnection();
       }
@@ -468,7 +583,7 @@ async function startServer() {
     if (url !== undefined) newPanel4.url = url;
     if (username !== undefined) newPanel4.username = username;
     if (password && password !== '********') newPanel4.password = password;
-    if (apiKey !== undefined) newPanel4.apiKey = apiKey;
+    if (apiKey !== undefined && apiKey !== '********') newPanel4.apiKey = apiKey;
     if (subUrlBase !== undefined) newPanel4.subUrlBase = subUrlBase;
     if (enabled !== undefined) newPanel4.enabled = Boolean(enabled);
     if (panelType !== undefined) newPanel4.panelType = panelType;
@@ -476,6 +591,7 @@ async function startServer() {
     if (inboundIds !== undefined) newPanel4.inboundIds = parseInboundIds(inboundIds);
 
     db.updateState({ panel4: newPanel4 });
+    panel4.invalidateCaches();
     res.json({ success: true });
   });
 
@@ -590,9 +706,6 @@ async function startServer() {
   api.get("/xui-inbounds", async (req, res) => {
     try {
       const inbounds = await xui.getInbounds();
-      if (inbounds && inbounds.length > 0) {
-        xui.selfHealProductsAndInbounds(inbounds);
-      }
       res.json({ success: true, inbounds: inbounds || [] });
     } catch (e: any) {
       // Still good to have a backup catch although xui.getInbounds now suppresses most errors
@@ -602,12 +715,21 @@ async function startServer() {
 
   api.post("/test-panel-connection", async (req, res) => {
     try {
-      const { url, username, password, apiKey } = req.body;
+      const { url, username, password, apiKey, panelType } = req.body;
+      const savedPanel = db.getState().panel || {};
+      const resolvedPassword = (!password || password === '********') ? savedPanel.password : password;
+      const resolvedApiKey = (apiKey === '********') ? savedPanel.apiKey : apiKey;
       let result;
       
       if (url) {
         console.log(`[X-UI Test] Running test with provided credentials for url: ${url}`);
-        result = await (xui as any).testConnection({ url, username, password, apiKey });
+        result = await (xui as any).testConnection({
+          url,
+          username: username || savedPanel.username,
+          password: resolvedPassword,
+          apiKey: resolvedApiKey,
+          panelType: panelType || savedPanel.panelType
+        });
       } else {
         result = await xui.testConnection();
       }
@@ -619,7 +741,8 @@ async function startServer() {
 
   api.get("/backup/plain-download", (req, res) => {
     try {
-      const dbPath = path.join(process.cwd(), 'db.json');
+      db.saveImmediate();
+      const dbPath = db.getDbPath();
       if (!fs.existsSync(dbPath)) {
         return res.status(404).json({ success: false, message: 'فایل دیتابیس یافت نشد.' });
       }
@@ -639,7 +762,8 @@ async function startServer() {
         return res.status(400).json({ success: false, message: 'رمز عبور برای رمزگذاری فایل بکاپ الزامی است.' });
       }
       
-      const dbPath = path.join(process.cwd(), 'db.json');
+      db.saveImmediate();
+      const dbPath = db.getDbPath();
       if (!fs.existsSync(dbPath)) {
         return res.status(404).json({ success: false, message: 'فایل دیتابیس یافت نشد.' });
       }
@@ -747,10 +871,8 @@ async function startServer() {
         }
       }
 
-      // Write to db.json and update memory state
-      const dbPath = path.join(process.cwd(), 'db.json');
-      fs.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), 'utf8');
-      db.updateState(parsed);
+      // Atomically sanitize, persist to disk, and update memory state
+      db.restoreFullState(parsed);
       
       // Re-initialize the Telegram bot and all reseller bots automatically
       initBot();
@@ -764,7 +886,7 @@ async function startServer() {
 
   api.get("/backup/local-list", (req, res) => {
     try {
-      const BACKUPS_DIR = path.join(process.cwd(), 'backups');
+      const BACKUPS_DIR = path.join(db.getAppRoot(), 'backups');
       if (!fs.existsSync(BACKUPS_DIR)) {
         fs.mkdirSync(BACKUPS_DIR, { recursive: true });
       }
@@ -805,7 +927,7 @@ async function startServer() {
         return res.status(400).json({ success: false, message: 'نام فایل پشتیبان الزامی است.' });
       }
 
-      const BACKUPS_DIR = path.join(process.cwd(), 'backups');
+      const BACKUPS_DIR = path.join(db.getAppRoot(), 'backups');
       const backupPath = path.join(BACKUPS_DIR, filename);
 
       // Simple security check (prevent directory traversal)
@@ -851,12 +973,8 @@ async function startServer() {
         }
       }
 
-      // Overwrite db.json
-      const dbPath = path.join(process.cwd(), 'db.json');
-      fs.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), 'utf8');
-      
-      // Update DB state
-      db.updateState(parsed);
+      // Atomically sanitize, persist, and update DB state
+      db.restoreFullState(parsed);
 
       // Re-initialize main bot and all reseller bots automatically
       initBot();
@@ -875,7 +993,7 @@ async function startServer() {
         return res.status(400).json({ success: false, message: 'نام فایل الزامی است.' });
       }
 
-      const BACKUPS_DIR = path.join(process.cwd(), 'backups');
+      const BACKUPS_DIR = path.join(db.getAppRoot(), 'backups');
       const backupPath = path.join(BACKUPS_DIR, filename);
 
       // Security check (prevent directory traversal)
@@ -3600,6 +3718,15 @@ async function startServer() {
 
   app.use('/', rootProviderRouter);
   app.use("/api", api);
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ success: false, message: 'مسیر API مورد نظر یافت نشد.' });
+  });
+  app.use('/api', (err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('[API Unhandled Error]:', err?.message || err);
+    if (!res.headersSent) {
+      res.status(err?.status || 500).json({ success: false, message: err?.message || 'خطای داخلی سرور' });
+    }
+  });
 
   // Dynamically resolve compiled static assets directory (never match raw source root containing /src/main.tsx)
   const isValidBuiltDir = (dir: string): boolean => {
@@ -3800,6 +3927,11 @@ async function startServer() {
         });
       }, 6000);
     });
+
+    // Prevent Node's 5s default keepAliveTimeout from causing intermittent 502/503 connection resets behind VPNs & proxies
+    httpServer.keepAliveTimeout = 65000;
+    httpServer.headersTimeout = 66000;
+    httpServer.requestTimeout = 120000;
 
     httpServer.on('error', (err: any) => {
       if (err && err.code === 'EADDRINUSE') {

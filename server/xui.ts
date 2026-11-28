@@ -1137,15 +1137,24 @@ class XuiClient {
     }
   }
 
+  private usesSanaeiPanel(panelType?: string): boolean {
+    const raw = String(panelType || 'sanaei').trim().toLowerCase();
+    const tokens = new Set(raw.split(/[_\s+,|]+/).filter(Boolean));
+    return tokens.has('sanaei') || tokens.has('xui') || tokens.has('both') || tokens.has('all');
+  }
+
   public selfHealProductsAndInbounds(inboundsList: any[]) {
     if (!inboundsList || inboundsList.length === 0) return;
     try {
       const state = db.getState();
-      
+      if (!state.panel?.url || this.isPlaceholderPanelUrl(state.panel.url)) {
+        return;
+      }
+
       const isTargetValid = (target: any) => {
         if (target === undefined || target === null || target === '') return false;
         const targetStr = String(target).trim().toLowerCase();
-        // In dual-panel mode or for Rebecca inbounds, preserve string/tag IDs
+        // Preserve Rebecca string/tag IDs
         if (targetStr.startsWith('reb_') || (isNaN(Number(target)) && isNaN(Number(targetStr)))) {
           return true;
         }
@@ -1160,8 +1169,12 @@ class XuiClient {
 
       let stateChanged = false;
 
-      // 1. Clean products
+      // 1. Clean only products that actually use Sanaei/X-UI
       const updatedProducts = (state.products || []).map(product => {
+        if (!this.usesSanaeiPanel(product.panelType)) {
+          return product;
+        }
+
         let inboundIdsChanged = false;
         let validInboundIds: (string | number)[] = [];
 
@@ -1189,7 +1202,7 @@ class XuiClient {
           const fallbackInboundId = inboundsList[0].id;
           validInboundIds = [fallbackInboundId];
           inboundIdsChanged = true;
-          console.log(`[Self-Heal] Product "${product.name}" had all configured inbounds deleted. Falling back to inbound ID: ${fallbackInboundId}`);
+          console.log(`[Self-Heal] Sanaei product "${product.name}" had invalid inbounds. Falling back to inbound ID: ${fallbackInboundId}`);
         }
 
         if (inboundIdsChanged) {
@@ -1202,40 +1215,49 @@ class XuiClient {
         return product;
       });
 
-      // 2. Clean free test config
-      let validFreeTestInboundIds: (string | number)[] = [];
+      // 2. Clean free test config ONLY if legacy freeTestPanel actually uses Sanaei
+      let validFreeTestInboundIds = state.freeTestInboundIds;
+      let validFreeTestInboundId = state.freeTestInboundId;
       let freeTestChanged = false;
 
-      if (Array.isArray(state.freeTestInboundIds) && state.freeTestInboundIds.length > 0) {
-        validFreeTestInboundIds = state.freeTestInboundIds.filter(id => {
-          if (isTargetValid(id)) {
-            return true;
-          } else {
-            freeTestChanged = true;
-            return false;
-          }
-        });
+      if (this.usesSanaeiPanel(state.freeTestPanel || 'sanaei')) {
+        let nextFreeIds: (string | number)[] = [];
+        if (Array.isArray(state.freeTestInboundIds) && state.freeTestInboundIds.length > 0) {
+          nextFreeIds = state.freeTestInboundIds.filter(id => {
+            if (isTargetValid(id)) {
+              return true;
+            } else {
+              freeTestChanged = true;
+              return false;
+            }
+          });
+        }
+
+        let nextFreeSingleId = state.freeTestInboundId;
+        if (state.freeTestInboundId && !isTargetValid(state.freeTestInboundId)) {
+          nextFreeSingleId = undefined;
+          freeTestChanged = true;
+        }
+
+        if (nextFreeIds.length === 0 && !nextFreeSingleId && (Array.isArray(state.freeTestInboundIds) && state.freeTestInboundIds.length > 0 || state.freeTestInboundId)) {
+          const fallbackInboundId = inboundsList[0].id;
+          nextFreeIds = [fallbackInboundId];
+          freeTestChanged = true;
+          console.log(`[Self-Heal] Free test had invalid Sanaei inbounds. Falling back to inbound ID: ${fallbackInboundId}`);
+        }
+
+        if (freeTestChanged) {
+          validFreeTestInboundIds = nextFreeIds;
+          validFreeTestInboundId = nextFreeSingleId;
+        }
       }
 
-      let validFreeTestInboundId = state.freeTestInboundId;
-      if (state.freeTestInboundId && !isTargetValid(state.freeTestInboundId)) {
-        validFreeTestInboundId = undefined;
-        freeTestChanged = true;
-      }
-
-      if (validFreeTestInboundIds.length === 0 && !validFreeTestInboundId) {
-        const fallbackInboundId = inboundsList[0].id;
-        validFreeTestInboundIds = [fallbackInboundId];
-        freeTestChanged = true;
-        console.log(`[Self-Heal] Free test had all configured inbounds deleted. Falling back to inbound ID: ${fallbackInboundId}`);
-      }
-
-      // 3. Clean default panel settings
+      // 3. Clean default Sanaei panel settings only when panel is not exclusively Rebecca
       let panelInboundIdsChanged = false;
       let validPanelInboundIds: (string | number)[] = [];
       let validPanelInboundId = state.panel ? state.panel.inboundId : undefined;
 
-      if (state.panel) {
+      if (state.panel && state.panel.panelType !== 'rebecca') {
         if (Array.isArray(state.panel.inboundIds) && state.panel.inboundIds.length > 0) {
           validPanelInboundIds = state.panel.inboundIds.filter(id => {
             if (isTargetValid(id)) {
@@ -1256,24 +1278,26 @@ class XuiClient {
           const fallbackInboundId = inboundsList[0].id;
           validPanelInboundIds = [fallbackInboundId];
           panelInboundIdsChanged = true;
-          console.log(`[Self-Heal] Panel settings had all configured inbounds deleted. Falling back to inbound ID: ${fallbackInboundId}`);
+          console.log(`[Self-Heal] Panel settings had invalid inbounds. Falling back to inbound ID: ${fallbackInboundId}`);
         }
       }
 
       if (stateChanged || freeTestChanged || panelInboundIdsChanged) {
-        const updatedPanel = state.panel ? {
-          ...state.panel,
-          inboundIds: validPanelInboundIds,
-          inboundId: validPanelInboundId
-        } : undefined;
-
-        db.updateState({
-          products: updatedProducts,
-          freeTestInboundIds: validFreeTestInboundIds,
-          freeTestInboundId: validFreeTestInboundId,
-          panel: updatedPanel
-        });
-        console.log('[Self-Heal] Successfully synchronized database state to remove deleted inbounds.');
+        const updates: any = {};
+        if (stateChanged) updates.products = updatedProducts;
+        if (freeTestChanged) {
+          updates.freeTestInboundIds = validFreeTestInboundIds;
+          updates.freeTestInboundId = validFreeTestInboundId;
+        }
+        if (panelInboundIdsChanged && state.panel) {
+          updates.panel = {
+            ...state.panel,
+            inboundIds: validPanelInboundIds,
+            inboundId: validPanelInboundId
+          };
+        }
+        db.updateState(updates);
+        console.log('[Self-Heal] Successfully synchronized Sanaei inbound references.');
       }
     } catch (err: any) {
       console.error('[Self-Heal Error] Failed to execute self healing:', err.message);

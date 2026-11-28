@@ -73,6 +73,15 @@ export class MrOceanClient {
     });
   }
 
+  public invalidateCaches() {
+    this.cachedDashboard = null;
+    this.cachedDashboardTime = 0;
+    this.failureCooldownUntil = 0;
+    this.sessionCookie = '';
+    this.csrfToken = '';
+    this.sessionExpiryTime = 0;
+  }
+
   private isNetworkTimeoutOrRefused(err: any): boolean {
     const code = String(err?.code || '');
     const msg = String(err?.message || '');
