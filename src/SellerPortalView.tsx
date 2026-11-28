@@ -119,7 +119,8 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
     freeTestTotalLimit: 0,
     freeTestAllowedOptionIds: [],
     customRetailPrices: {},
-    customVolumeRetailPricePerGb: 3500
+    customVolumeRetailPricePerGb: 3500,
+    customVolumePanelRetailPrices: {}
   });
   const [availableBotFreeTestOptions, setAvailableBotFreeTestOptions] = useState<any[]>([]);
   const [sellerBotFreeTestQuota, setSellerBotFreeTestQuota] = useState<any>(null);
@@ -325,7 +326,15 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
     minGb: number;
     defaultDays: number;
     defaultPanel: string;
-    availablePanels: { id: string; name: string }[];
+    availablePanels: {
+      id: string;
+      name: string;
+      shortName?: string;
+      emoji?: string;
+      basePricePerGb?: number;
+      finalPricePerGb?: number;
+      sellerDiscount?: number;
+    }[];
   }>({
     enabled: true,
     pricePerGb: 3000,
@@ -335,10 +344,10 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
     defaultDays: 30,
     defaultPanel: 'mrocean',
     availablePanels: [
-      { id: 'mrocean', name: 'مستر اوشن (Mr Ocean) 🌊' },
-      { id: 'sanaei', name: 'سنایی (X-UI) 🔵' },
-      { id: 'rebecca', name: 'ربکا (Rebecca) 🟣' },
-      { id: 'panel4', name: 'پنل ۴ (Panel 4) 🔸' }
+      { id: 'sanaei', name: 'سنایی (X-UI) 🔵', basePricePerGb: 3000, finalPricePerGb: 3000 },
+      { id: 'rebecca', name: 'ربکا (Rebecca) 🟣', basePricePerGb: 3000, finalPricePerGb: 3000 },
+      { id: 'mrocean', name: 'مستر اوشن (Mr Ocean) 🌊', basePricePerGb: 3000, finalPricePerGb: 3000 },
+      { id: 'panel4', name: 'پنل ۴ (Panel 4) 🔸', basePricePerGb: 3000, finalPricePerGb: 3000 }
     ]
   });
 
@@ -447,7 +456,12 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
         }
         if (data.customVolume) {
           setCustomVolumeInfo(data.customVolume);
-          if (data.customVolume.defaultPanel) {
+          const avail = Array.isArray(data.customVolume.availablePanels) ? data.customVolume.availablePanels : [];
+          if (avail.length > 0) {
+            const preferred = data.customVolume.defaultPanel;
+            const matched = avail.find((p: any) => p.id === preferred);
+            setCustomSelectedPanel(matched ? matched.id : avail[0].id);
+          } else if (data.customVolume.defaultPanel) {
             setCustomSelectedPanel(data.customVolume.defaultPanel);
           }
           if (data.customVolume.defaultDays) {
@@ -484,6 +498,7 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
           setBotConfig({
             ...data.sellerBot,
             customRetailPrices: data.sellerBot.customRetailPrices || {},
+            customVolumePanelRetailPrices: data.sellerBot.customVolumePanelRetailPrices || {},
             adminChatId: data.sellerBot.adminChatId || (sellerData?.chatId ? String(sellerData.chatId) : targetId)
           });
         }
@@ -548,6 +563,7 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
           setBotConfig({
             ...data.sellerBot,
             customRetailPrices: data.sellerBot.customRetailPrices || {},
+            customVolumePanelRetailPrices: data.sellerBot.customVolumePanelRetailPrices || {},
             adminChatId: data.sellerBot.adminChatId || ''
           });
         }
@@ -1243,20 +1259,42 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
             )}
 
             {/* Mode Switcher */}
-            <div className="bg-slate-900/90 backdrop-blur-md p-1.5 rounded-2xl border border-slate-800 flex items-center gap-2 shadow-lg">
+            {(() => {
+              const activeCustomPanelObj = (customVolumeInfo.availablePanels || []).find(p => p.id === customSelectedPanel) || customVolumeInfo.availablePanels?.[0];
+              const activePanelRatePerGb = activeCustomPanelObj?.finalPricePerGb !== undefined
+                ? activeCustomPanelObj.finalPricePerGb
+                : customVolumeInfo.finalPricePerGb;
+              const activePanelBaseRatePerGb = activeCustomPanelObj?.basePricePerGb !== undefined
+                ? activeCustomPanelObj.basePricePerGb
+                : customVolumeInfo.pricePerGb;
+              const activePanelName = activeCustomPanelObj?.name || 'پنل پیش‌فرض';
+              const minRateAcrossPanels = (customVolumeInfo.availablePanels || []).length > 1
+                ? Math.min(...customVolumeInfo.availablePanels.map(p => p.finalPricePerGb ?? customVolumeInfo.finalPricePerGb))
+                : activePanelRatePerGb;
+              const maxRateAcrossPanels = (customVolumeInfo.availablePanels || []).length > 1
+                ? Math.max(...customVolumeInfo.availablePanels.map(p => p.finalPricePerGb ?? customVolumeInfo.finalPricePerGb))
+                : activePanelRatePerGb;
+
+              return (
+                <>
+            <div className="bg-slate-900/90 backdrop-blur-md p-1.5 rounded-2xl border border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shadow-lg">
               <button
                 type="button"
                 onClick={() => setStoreMode('custom_volume')}
-                className={`flex-1 py-3 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
+                className={`flex-1 py-3 px-4 rounded-xl text-xs font-bold transition flex flex-wrap items-center justify-center gap-2 ${
                   storeMode === 'custom_volume'
                     ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-slate-950 shadow-lg shadow-emerald-500/20'
                     : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
                 }`}
               >
-                <Sliders className="w-4 h-4" />
+                <Sliders className="w-4 h-4 shrink-0" />
                 <span>⚡ سفارش با حجم دلخواه (نرخ هر گیگ)</span>
-                <span className="text-[10px] bg-slate-950/40 text-emerald-950 px-2 py-0.5 rounded-full font-bold">
-                  {customVolumeInfo.finalPricePerGb.toLocaleString()} ت/گیگ
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold font-mono ${
+                  storeMode === 'custom_volume' ? 'bg-slate-950/25 text-slate-950' : 'bg-emerald-500/15 text-emerald-400'
+                }`}>
+                  {minRateAcrossPanels !== maxRateAcrossPanels
+                    ? `از ${minRateAcrossPanels.toLocaleString()} ت/گیگ`
+                    : `${activePanelRatePerGb.toLocaleString()} ت/گیگ`}
                 </span>
               </button>
 
@@ -1269,41 +1307,41 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                     : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
                 }`}
               >
-                <ShoppingBag className="w-4 h-4" />
+                <ShoppingBag className="w-4 h-4 shrink-0" />
                 <span>📦 لیست پکیج‌های آماده فروش ({products.length})</span>
               </button>
             </div>
 
             {/* SUB-TAB 1: CUSTOM VOLUME ORDERING */}
             {storeMode === 'custom_volume' && (
-              <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-3xl p-5 sm:p-7 shadow-2xl space-y-6">
+              <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-3xl p-4 sm:p-7 shadow-2xl space-y-6">
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-5 border-b border-slate-800/80">
                   <div className="flex items-center gap-3.5">
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
                       <Sliders className="w-6 h-6" />
                     </div>
                     <div>
-                      <h2 className="text-base sm:text-lg font-bold text-slate-100 flex items-center gap-2">
+                      <h2 className="text-base sm:text-lg font-bold text-slate-100 flex flex-wrap items-center gap-2">
                         <span>سفارش کانفیگ بر اساس حجم دلخواه</span>
                         <span className="text-[10px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-semibold">
                           تحویل لحظه‌ای
                         </span>
                       </h2>
                       <p className="text-xs text-slate-400 mt-0.5">
-                        تعیین دقیق گیگابایت و مدت زمان با نرخ ثابت هر گیگابایت برای همکار
+                        انتخاب پنل دلخواه و تعیین دقیق گیگابایت و مدت اعتبار با نرخ اختصاصی هر پنل
                       </p>
                     </div>
                   </div>
 
                   <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-3 text-left sm:text-right w-full sm:w-auto">
-                    <div className="text-[11px] text-slate-400">نرخ هر گیگابایت برای شما:</div>
+                    <div className="text-[11px] text-slate-400">نرخ هر گیگ ({activePanelName}):</div>
                     <div className="text-base font-extrabold text-emerald-400 font-mono">
-                      {customVolumeInfo.finalPricePerGb.toLocaleString()} <span className="text-xs font-normal text-slate-400">تومان</span>
+                      {activePanelRatePerGb.toLocaleString()} <span className="text-xs font-normal text-slate-400">تومان</span>
                     </div>
-                    {customVolumeInfo.sellerDiscount > 0 && (
+                    {customVolumeInfo.sellerDiscount > 0 && activePanelBaseRatePerGb > activePanelRatePerGb && (
                       <div className="text-[10px] text-teal-300">
-                        ({customVolumeInfo.sellerDiscount}٪ تخفیف از {customVolumeInfo.pricePerGb.toLocaleString()} ت)
+                        ({customVolumeInfo.sellerDiscount}٪ تخفیف از {activePanelBaseRatePerGb.toLocaleString()} ت)
                       </div>
                     )}
                   </div>
@@ -1313,6 +1351,62 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                   <div className="p-4 bg-rose-500/10 border border-rose-500/30 rounded-2xl flex items-center gap-3 text-rose-400 text-xs leading-relaxed">
                     <AlertCircle className="w-5 h-5 shrink-0" />
                     <span>{customVolumeError}</span>
+                  </div>
+                )}
+
+                {/* 0. Panel Selector (All enabled panels among the 4 panels with independent per-GB pricing) */}
+                {customVolumeInfo.availablePanels && customVolumeInfo.availablePanels.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                      <label className="block text-xs font-bold text-slate-200">
+                        🏢 انتخاب پنل / سرور (با قیمت اختصاصی هر گیگابایت):
+                      </label>
+                      <span className="text-[11px] text-emerald-400 font-medium">
+                        {customVolumeInfo.availablePanels.length} پنل فعال برای فروش
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {customVolumeInfo.availablePanels.map((panel) => {
+                        const isSelected = customSelectedPanel === panel.id;
+                        const panelRate = panel.finalPricePerGb !== undefined ? panel.finalPricePerGb : customVolumeInfo.finalPricePerGb;
+                        const panelBase = panel.basePricePerGb !== undefined ? panel.basePricePerGb : customVolumeInfo.pricePerGb;
+                        return (
+                          <button
+                            key={panel.id}
+                            type="button"
+                            onClick={() => setCustomSelectedPanel(panel.id)}
+                            className={`text-right cursor-pointer rounded-2xl p-3.5 border transition-all flex flex-col justify-between gap-2 ${
+                              isSelected
+                                ? 'bg-emerald-500/15 border-emerald-400 ring-1 ring-emerald-400/50 shadow-lg shadow-emerald-500/10'
+                                : 'bg-slate-950/70 border-slate-800 hover:border-slate-700 hover:bg-slate-900/80'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 w-full">
+                              <span className="font-bold text-xs text-slate-100 truncate">{panel.name}</span>
+                              {isSelected && (
+                                <span className="text-[10px] bg-emerald-500 text-slate-950 px-2 py-0.5 rounded-full font-extrabold shrink-0">
+                                  انتخاب شده
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-baseline justify-between gap-2 w-full pt-1 border-t border-slate-800/70">
+                              <span className="text-[10px] text-slate-400">هر گیگابایت:</span>
+                              <div className="flex items-baseline gap-1.5 font-mono">
+                                {panelBase > panelRate && (
+                                  <span className="text-[10px] text-slate-500 line-through">
+                                    {panelBase.toLocaleString()}
+                                  </span>
+                                )}
+                                <span className={`text-sm font-extrabold ${isSelected ? 'text-emerald-300' : 'text-emerald-400'}`}>
+                                  {panelRate.toLocaleString()}
+                                </span>
+                                <span className="text-[10px] text-slate-400">تومان</span>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -1486,22 +1580,26 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
 
                 {/* 5. Live Financial Summary & Optional Client Retail Price */}
                 {(() => {
-                  const wholesaleCost = Math.round(customVolGb * customVolumeInfo.finalPricePerGb);
+                  const wholesaleCost = Math.round(customVolGb * activePanelRatePerGb);
                   const retailPriceNum = Number(customClientSellingPrice) || 0;
                   const estimatedProfit = retailPriceNum > 0 ? (retailPriceNum - wholesaleCost) : 0;
 
                   return (
                     <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-4 sm:p-5 space-y-4">
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                        <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800/60">
+                          <span className="text-[11px] text-slate-400 block mb-1">پنل انتخابی:</span>
+                          <span className="font-bold text-slate-100 text-xs truncate block">{activePanelName}</span>
+                        </div>
                         <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800/60">
                           <span className="text-[11px] text-slate-400 block mb-1">حجم سفارش:</span>
                           <span className="font-bold font-mono text-slate-100 text-sm">{customVolGb} GB</span>
                         </div>
                         <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800/60">
                           <span className="text-[11px] text-slate-400 block mb-1">نرخ هر گیگابایت:</span>
-                          <span className="font-bold font-mono text-emerald-400 text-sm">{customVolumeInfo.finalPricePerGb.toLocaleString()} ت</span>
+                          <span className="font-bold font-mono text-emerald-400 text-sm">{activePanelRatePerGb.toLocaleString()} ت</span>
                         </div>
-                        <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800/60 col-span-2 sm:col-span-1">
+                        <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800/60">
                           <span className="text-[11px] text-slate-400 block mb-1">مبلغ ثبت در بدهی:</span>
                           <span className="font-extrabold font-mono text-emerald-400 text-base">{wholesaleCost.toLocaleString()} ت</span>
                         </div>
@@ -1542,7 +1640,7 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                 <button
                   type="button"
                   onClick={handleOrderCustomVolume}
-                  disabled={orderingCustomVolume}
+                  disabled={orderingCustomVolume || (customVolumeInfo.availablePanels && customVolumeInfo.availablePanels.length === 0)}
                   className="w-full py-4 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 disabled:opacity-50 text-slate-950 font-bold text-sm rounded-2xl shadow-xl shadow-emerald-500/20 transition flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {orderingCustomVolume ? (
@@ -1554,13 +1652,16 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                     <>
                       <Zap className="w-5 h-5 fill-current" />
                       <span>
-                        ثبت سفارش و تحویل آنی کانفیگ ({Math.round(customVolGb * customVolumeInfo.finalPricePerGb).toLocaleString()} تومان)
+                        ثبت سفارش روی {activePanelName} ({Math.round(customVolGb * activePanelRatePerGb).toLocaleString()} تومان)
                       </span>
                     </>
                   )}
                 </button>
               </div>
             )}
+                </>
+              );
+            })()}
 
             {/* SUB-TAB 2: READY PACKAGES LIST */}
             {storeMode === 'packages' && (
@@ -2929,26 +3030,88 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                   </table>
                 </div>
 
-                {/* Custom Volume Pricing per GB */}
-                <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 mt-4 flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div>
-                    <h5 className="text-xs font-bold text-slate-200">⚡ نرخ فروش هر گیگابایت در سفارش حجم دلخواه:</h5>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      قیمت عمده خرید هر گیگابایت شما: <b>{((botCustomVolume && botCustomVolume.wholesalePricePerGb) || 0).toLocaleString()} تومان</b>
-                    </p>
+                {/* Custom Volume Pricing per GB (Independent for each active panel) */}
+                <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 mt-4 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h5 className="text-xs font-bold text-slate-200">⚡ نرخ فروش هر گیگابایت در سفارش حجم دلخواه (به تفکیک پنل):</h5>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        برای هر پنل فعال، قیمت فروش خود به مشتری در ربات اختصاصی را به صورت جداگانه مشخص کنید.
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <label className="text-xs text-slate-400">نرخ فروش شما به مشتری:</label>
-                    <input
-                      type="number"
-                      value={botConfig?.customVolumeRetailPricePerGb || ''}
-                      onChange={(e) => setBotConfig({ ...botConfig, customVolumeRetailPricePerGb: parseInt(e.target.value) || 0 })}
-                      className="w-32 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-xl px-3 py-1.5 text-xs text-emerald-400 font-mono font-bold outline-none"
-                    />
-                    <span className="text-xs text-emerald-400 font-mono font-bold">
-                      سود: +{Math.max(0, (botConfig?.customVolumeRetailPricePerGb || 0) - ((botCustomVolume && botCustomVolume.wholesalePricePerGb) || 0)).toLocaleString()} ت/گیگ
-                    </span>
-                  </div>
+
+                  {Array.isArray(botCustomVolume?.panels) && botCustomVolume.panels.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {botCustomVolume.panels.map((panel: any) => {
+                        const savedVal = botConfig?.customVolumePanelRetailPrices?.[panel.id];
+                        const currentRetail = savedVal !== undefined && Number(savedVal) > 0
+                          ? Number(savedVal)
+                          : (Number(panel.retailPricePerGb) || 0);
+                        const wholesaleVal = Number(panel.wholesalePricePerGb) || 0;
+                        const profitPerGb = currentRetail - wholesaleVal;
+
+                        return (
+                          <div
+                            key={panel.id}
+                            className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-100 truncate">{panel.name}</span>
+                              <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg ${
+                                profitPerGb >= 0
+                                  ? 'bg-emerald-500/15 text-emerald-400'
+                                  : 'bg-rose-500/15 text-rose-400'
+                              }`}>
+                                {profitPerGb >= 0 ? `سود: +${profitPerGb.toLocaleString()} ت` : `زیان: ${profitPerGb.toLocaleString()} ت`}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                              <span>خرید عمده شما:</span>
+                              <span className="font-mono font-bold text-slate-200">{wholesaleVal.toLocaleString()} تومان/گیگ</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="text-[11px] text-slate-400 shrink-0">فروش شما (ت/گیگ):</label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={savedVal !== undefined ? savedVal : currentRetail}
+                                onChange={(e) => {
+                                  const val = parseInt(e.target.value) || 0;
+                                  setBotConfig({
+                                    ...botConfig,
+                                    customVolumePanelRetailPrices: {
+                                      ...(botConfig?.customVolumePanelRetailPrices || {}),
+                                      [panel.id]: val
+                                    }
+                                  });
+                                }}
+                                className="w-32 bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded-xl px-3 py-1.5 text-xs text-emerald-400 font-mono font-bold outline-none text-left"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+                      <p className="text-[11px] text-slate-400">
+                        قیمت عمده خرید هر گیگابایت شما: <b>{((botCustomVolume && botCustomVolume.wholesalePricePerGb) || 0).toLocaleString()} تومان</b>
+                      </p>
+                      <div className="flex items-center gap-3">
+                        <label className="text-xs text-slate-400">نرخ فروش شما به مشتری:</label>
+                        <input
+                          type="number"
+                          value={botConfig?.customVolumeRetailPricePerGb || ''}
+                          onChange={(e) => setBotConfig({ ...botConfig, customVolumeRetailPricePerGb: parseInt(e.target.value) || 0 })}
+                          className="w-32 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-xl px-3 py-1.5 text-xs text-emerald-400 font-mono font-bold outline-none"
+                        />
+                        <span className="text-xs text-emerald-400 font-mono font-bold">
+                          سود: +{Math.max(0, (botConfig?.customVolumeRetailPricePerGb || 0) - ((botCustomVolume && botCustomVolume.wholesalePricePerGb) || 0)).toLocaleString()} ت/گیگ
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Free test settings for reseller bot (quota, per-buyer count & allowed groups) */}

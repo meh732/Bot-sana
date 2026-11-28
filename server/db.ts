@@ -76,6 +76,14 @@ export type PanelType =
   | 'both'
   | (string & {});
 
+export type CustomVolumePanelKey = 'sanaei' | 'rebecca' | 'mrocean' | 'panel4';
+
+export interface CustomVolumePanelSetting {
+  enabled: boolean;
+  pricePerGb: number;
+  label?: string;
+}
+
 export interface FreeTestOption {
   id: string;
   name: string;
@@ -179,6 +187,7 @@ export interface SellerBotOrder {
   type: 'product' | 'custom_volume' | 'free_test' | 'renew' | 'deposit';
   productId?: string;
   productName?: string;
+  panelType?: PanelType | string;
   volumeGb?: number;
   durationDays?: number;
   retailPrice: number;
@@ -214,6 +223,7 @@ export interface SellerBotConfig {
   autoDeliverAfterPayment?: boolean;
   customRetailPrices?: Record<string, number>;
   customVolumeRetailPricePerGb?: number;
+  customVolumePanelRetailPrices?: Partial<Record<CustomVolumePanelKey, number>>;
   freeTestEnabled?: boolean;
   freeTestVolumeGb?: number;
   freeTestDurationDays?: number;
@@ -275,6 +285,7 @@ export interface User {
   totalSales?: number;
   totalPayments?: number;
   customVolumePricePerGb?: number;
+  customVolumePanelPrices?: Partial<Record<CustomVolumePanelKey, number>>;
   apiKey?: string;
   apiEnabled?: boolean;
   sellerBot?: SellerBotConfig;
@@ -345,6 +356,7 @@ export interface AppState {
   customVolumeDefaultDays?: number;
   customVolumePanelType?: PanelType;
   customVolumeEnabled?: boolean;
+  customVolumePanelSettings?: Partial<Record<CustomVolumePanelKey, CustomVolumePanelSetting>>;
   autoBackupIntervalHours?: number;
   autoBackupPassword?: string;
   lastAutoBackupSent?: number;
@@ -604,6 +616,24 @@ class Database {
       inboundIds: Array.isArray(rawP4.inboundIds) && rawP4.inboundIds.length > 0 ? rawP4.inboundIds : defP4.inboundIds,
       enabled: rawP4.enabled !== undefined ? Boolean(rawP4.enabled) : true
     };
+
+    // Preserve and sanitize per-panel custom volume pricing settings if defined
+    if (rawState && typeof rawState.customVolumePanelSettings === 'object' && rawState.customVolumePanelSettings !== null) {
+      const validKeys: CustomVolumePanelKey[] = ['sanaei', 'rebecca', 'mrocean', 'panel4'];
+      const cleanedPanelSettings: Partial<Record<CustomVolumePanelKey, CustomVolumePanelSetting>> = {};
+      for (const k of validKeys) {
+        const entry = rawState.customVolumePanelSettings[k];
+        if (entry && typeof entry === 'object') {
+          const parsedPrice = Number(entry.pricePerGb);
+          cleanedPanelSettings[k] = {
+            enabled: entry.enabled !== false,
+            pricePerGb: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? Math.round(parsedPrice) : (Number(sanitized.customVolumePricePerGb) || 3000),
+            ...(entry.label && String(entry.label).trim() ? { label: String(entry.label).trim() } : {})
+          };
+        }
+      }
+      sanitized.customVolumePanelSettings = cleanedPanelSettings;
+    }
 
     return sanitized;
   }

@@ -20,6 +20,11 @@ import {
   formatPanelsLabel,
   formatQuotaSummaryFa
 } from './freeTestHelper.js';
+import {
+  getEnabledCustomVolumePanels,
+  resolveCustomVolumePanelPricing,
+  isCustomVolumePanelKey
+} from './customVolumeHelper.js';
 
 function escapeHtml(text: string): string {
   return (text || '')
@@ -402,15 +407,22 @@ export async function executeSellerCustomVolumePurchase(params: {
   }
 
   const vol = Math.max(1, Math.round(Number(volumeGb)));
+  const minGb = Math.max(1, Math.round(Number(state.customVolumeMinGb) || 1));
+  if (vol < minGb) {
+    throw new Error(`حداقل حجم قابل سفارش ${minGb} گیگابایت می‌باشد.`);
+  }
   const dur = Math.max(1, Math.round(Number(durationDays || state.customVolumeDefaultDays || 30)));
 
-  // Rate per GB
-  const rawRatePerGb = user.customVolumePricePerGb || state.customVolumePricePerGb || 3000;
+  // Authoritative per-panel rate per GB
   const sellerDiscount = getSellerDiscountForProduct(user);
-  let finalRatePerGb = rawRatePerGb;
-  if (sellerDiscount > 0) {
-    finalRatePerGb = Math.max(0, Math.round(rawRatePerGb * (1 - sellerDiscount / 100)));
+  const pricing = resolveCustomVolumePanelPricing(state, user, sellerDiscount, panelType);
+  if (!pricing.isPanelEnabled) {
+    throw new Error(`فروش حجم دلخواه روی پنل «${pricing.panelLabel}» در حال حاضر غیرفعال است.`);
   }
+
+  const targetPanel: PanelType = pricing.targetPanel;
+  const rawRatePerGb = pricing.rawRatePerGb;
+  const finalRatePerGb = pricing.finalRatePerGb;
 
   const finalPrice = Math.round(vol * finalRatePerGb);
 
@@ -423,19 +435,7 @@ export async function executeSellerCustomVolumePurchase(params: {
     }
   }
 
-  // Panel determination: prefer mrocean, fallback to others or state.activePanelMode
-  let targetPanel: PanelType = panelType || state.customVolumePanelType || 'mrocean';
-  if (!panelType && !state.customVolumePanelType) {
-    if (state.mroceanPanel?.url && state.mroceanPanel?.enabled !== false) {
-      targetPanel = 'mrocean';
-    } else if (state.activePanelMode) {
-      targetPanel = state.activePanelMode === 'xui' ? 'sanaei' : (state.activePanelMode as PanelType);
-    } else {
-      targetPanel = 'sanaei';
-    }
-  }
-
-  const packageName = `سفارش دلخواه ${vol} گیگ (${dur} روز)`;
+  const packageName = `سفارش دلخواه ${vol} گیگ (${dur} روز) - ${pricing.panelLabel}`;
 
   const cleanCustomName = customName ? sanitizeCustomConfigName(customName) : undefined;
 
@@ -486,7 +486,7 @@ export async function executeSellerCustomVolumePurchase(params: {
     type: 'purchase',
     amount: finalPrice,
     direction: 'debit',
-    description: `سفارش حجم دلخواه ${vol} GB (${dur} روز) با نرخ ${finalRatePerGb.toLocaleString()} ت/گیگ${source === 'api' ? ' - وب‌سرویس API' : ''}`,
+    description: `سفارش حجم دلخواه ${vol} GB (${dur} روز) [${pricing.panelLabel}] با نرخ ${finalRatePerGb.toLocaleString()} ت/گیگ${source === 'api' ? ' - وب‌سرویس API' : ''}`,
     configName: newPurchase.name,
     volumeGb: vol,
     balanceAfter: user.balance,
@@ -502,11 +502,11 @@ export async function executeSellerCustomVolumePurchase(params: {
       : `⚡ <b>سفارش حجم دلخواه همکار ثبت شد</b>`;
     const mainLink = newPurchase.subUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || '';
     const notifyMsg = `${headerMsg}\n\n` +
-      `📦 <b>سرویس:</b> ${newPurchase.name}\n` +
+      `📦 <b>سرویس:</b> ${escapeHtml(newPurchase.name)}\n` +
       `📊 <b>حجم:</b> ${vol} گیگابایت (${dur} روز)\n` +
       `🏷 <b>نرخ هر گیگ:</b> ${finalRatePerGb.toLocaleString()} تومان\n` +
       `💰 <b>مبلغ ثبت‌شده در بدهی:</b> ${finalPrice.toLocaleString()} تومان\n` +
-      `🏢 <b>پنل:</b> ${targetPanel}\n` +
+      `🏢 <b>پنل:</b> ${escapeHtml(pricing.panelLabel)}\n` +
       `📉 <b>بدهی جدید:</b> ${(user.debt || 0).toLocaleString()} تومان\n\n` +
       (mainLink ? `🔗 <b>لینک سابسکریپشن صادر شده:</b>\n<code>${mainLink}</code>\n\n` : '') +
       `ℹ️ <i>این لینک به صورت وب‌سرویس به ربات خریدار (بات دوم) تحویل داده شد تا به مشتری نمایش داده شود.</i>`;
@@ -515,6 +515,113 @@ export async function executeSellerCustomVolumePurchase(params: {
   }
 
   return newPurchase;
+}
+
+function sendSellerCustomVolumeMenu(chatId: number, userObj: any, selectedPanel?: string) {
+  if (!bot) return;
+  const stateObj = db.getState();
+  if (stateObj.customVolumeEnabled === false) {
+    bot.sendMessage(chatId, '❌ قابلیت سفارش با حجم دلخواه در حال حاضر توسط مدیریت غیرفعال شده است.');
+    return;
+  }
+
+  if (!isSellerUnlimitedLimit(userObj)) {
+    const currentDebt = userObj.debt || 0;
+    const limit = userObj.debtLimit !== undefined && userObj.debtLimit > 0 ? userObj.debtLimit : 1000000;
+    if (currentDebt >= limit) {
+      bot.sendMessage(chatId, `❌ خطا: سقف بدهی مجاز شما به پایان رسیده است!\n\nبدهی شما: ${currentDebt.toLocaleString()} تومان\nسقف مجاز: ${limit.toLocaleString()} تومان\n\nلطفاً جهت تسویه یا افزایش سقف با مدیریت در ارتباط باشید.`);
+      return;
+    }
+  }
+
+  const sellerDiscount = getSellerDiscountForProduct(userObj);
+  const enabledPanels = getEnabledCustomVolumePanels(stateObj, userObj, sellerDiscount);
+  if (enabledPanels.length === 0) {
+    bot.sendMessage(chatId, '❌ در حال حاضر هیچ پنلی برای سفارش با حجم دلخواه فعال نیست.');
+    return;
+  }
+
+  const defaultDays = stateObj.customVolumeDefaultDays || 30;
+  const minGb = Math.max(1, Number(stateObj.customVolumeMinGb) || 1);
+
+  // Step 1: If no panel selected yet and 2+ panels are enabled, show per-panel picker with exact per-GB rates
+  if (!selectedPanel && enabledPanels.length > 1) {
+    const lines = enabledPanels.map(
+      p => `• <b>${escapeHtml(p.name)}</b>: <code>${p.finalPricePerGb.toLocaleString()}</code> تومان / هر گیگ`
+    );
+    const msg =
+      `⚡ <b>سفارش آنی سرویس بر اساس حجم دلخواه (ویژه همکاران)</b>\n\n` +
+      `🏢 <b>نرخ هر گیگابایت به تفکیک هر پنل:</b>\n${lines.join('\n')}\n\n` +
+      (sellerDiscount > 0 ? `🎁 <i>تخفیف همکاری شما (${sellerDiscount}٪) روی نرخ‌های بالا اعمال شده است.</i>\n` : '') +
+      `⏳ <b>مدت اعتبار پیش‌فرض:</b> ${defaultDays} روز | 📦 <b>حداقل حجم:</b> ${minGb} گیگ\n\n` +
+      `👇 لطفاً ابتدا <b>پنل مورد نظر</b> خود را انتخاب نمایید:`;
+
+    const inlineKeyboard = enabledPanels.map(p => [
+      {
+        text: `${p.name} — ${p.finalPricePerGb.toLocaleString()} ت/گیگ`,
+        callback_data: `seller_cvol_panel_${p.id}`
+      }
+    ]);
+
+    bot.sendMessage(chatId, msg, {
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: inlineKeyboard } as any
+    });
+    return;
+  }
+
+  // Step 2: Panel chosen (or only 1 panel enabled) -> show quick GB options & manual entry for that panel
+  const targetPanelKey = selectedPanel && isCustomVolumePanelKey(selectedPanel)
+    ? selectedPanel
+    : enabledPanels[0].id;
+  const pricing = resolveCustomVolumePanelPricing(stateObj, userObj, sellerDiscount, targetPanelKey);
+  if (!pricing.isPanelEnabled) {
+    bot.sendMessage(chatId, `❌ فروش حجم دلخواه روی پنل «${escapeHtml(pricing.panelLabel)}» در حال حاضر غیرفعال است.`);
+    return;
+  }
+
+  const finalRatePerGb = pricing.finalRatePerGb;
+  const rawRatePerGb = pricing.rawRatePerGb;
+
+  const msg =
+    `⚡ <b>سفارش آنی سرویس بر اساس حجم دلخواه (ویژه همکاران)</b>\n\n` +
+    `🏢 <b>پنل انتخابی:</b> ${escapeHtml(pricing.panelLabel)}\n` +
+    `💰 <b>نرخ هر گیگابایت برای شما:</b> <code>${finalRatePerGb.toLocaleString()}</code> تومان` +
+    (sellerDiscount > 0 ? ` <i>(با ${sellerDiscount}٪ تخفیف از نرخ پایه ${rawRatePerGb.toLocaleString()} ت)</i>\n` : `\n`) +
+    `⏳ <b>مدت اعتبار پیش‌فرض:</b> ${defaultDays} روز | 📦 <b>حداقل حجم:</b> ${minGb} گیگ\n\n` +
+    `👇 لطفاً یکی از بسته‌های سریع زیر را انتخاب کنید یا گزینه <b>ورود حجم دلخواه</b> را لمس نمایید:`;
+
+  const quickGbs = [10, 20, 30, 50, 80, 100].filter(gb => gb >= minGb);
+  const inlineKeyboard: any[] = [];
+  for (let i = 0; i < quickGbs.length; i += 2) {
+    const row = [];
+    row.push({
+      text: `📦 ${quickGbs[i]} گیگ (${(quickGbs[i] * finalRatePerGb).toLocaleString()} ت)`,
+      callback_data: `seller_cvol_buy_${targetPanelKey}_${quickGbs[i]}`
+    });
+    if (i + 1 < quickGbs.length) {
+      row.push({
+        text: `📦 ${quickGbs[i + 1]} گیگ (${(quickGbs[i + 1] * finalRatePerGb).toLocaleString()} ت)`,
+        callback_data: `seller_cvol_buy_${targetPanelKey}_${quickGbs[i + 1]}`
+      });
+    }
+    inlineKeyboard.push(row);
+  }
+  inlineKeyboard.push([
+    { text: '✏️ ورود حجم دستی (گیگابایت دلخواه)', callback_data: `seller_cvol_manual_${targetPanelKey}` }
+  ]);
+  if (enabledPanels.length > 1) {
+    inlineKeyboard.push([
+      { text: '🔙 تغییر پنل', callback_data: 'seller_open_cvol' }
+    ]);
+  }
+
+  bot.sendMessage(chatId, msg, {
+    parse_mode: 'HTML',
+    reply_markup: {
+      inline_keyboard: inlineKeyboard
+    } as any
+  });
 }
 
 function getProductButtonText(user: any, p: any): string {
@@ -614,6 +721,7 @@ const userSession = new Map<number, {
   productId?: string; 
   couponCode?: string;
   targetChatId?: number;
+  panelType?: PanelType | string;
   pendingPurchase?: {
     productId: string;
     couponCode?: string;
@@ -801,9 +909,9 @@ export async function cancelSellerPurchase(sellerChatId: number, purchaseId: str
     if (originalVolGb > 0 && originalPrice > 0) {
       ratePerGb = Math.round(originalPrice / originalVolGb);
     } else {
-      const baseRate = user.customVolumePricePerGb || state.customVolumePricePerGb || 3000;
       const discount = getSellerDiscountForProduct(user);
-      ratePerGb = discount > 0 ? Math.max(1, Math.round(baseRate * (1 - discount / 100))) : baseRate;
+      const fallbackPricing = resolveCustomVolumePanelPricing(state, user, discount, purchase.panelType);
+      ratePerGb = Math.max(1, fallbackPricing.finalRatePerGb);
     }
   }
 
@@ -3941,17 +4049,22 @@ export async function initBot() {
     }
 
     if (userSg && userSg.action === 'seller_custom_volume_gb' && text && !text.startsWith('/')) {
-      const volNum = parseInt(text.replace(/[^0-9]/g, ''));
+      const normalizedDigits = text
+        .replace(/[۰-۹]/g, d => String.fromCharCode(d.charCodeAt(0) - 1728))
+        .replace(/[٠-٩]/g, d => String.fromCharCode(d.charCodeAt(0) - 1632));
+      const volNum = parseInt(normalizedDigits.replace(/[^0-9]/g, ''));
       if (isNaN(volNum) || volNum <= 0) {
         bot!.sendMessage(chatId, '❌ حجم وارد شده نامعتبر است. لطفاً مقدار حجم را به گیگابایت به صورت عددی ارسال فرمایید (مثلاً: 15 یا 25):');
         return;
       }
+      const chosenPanel = userSg.panelType as PanelType | undefined;
       userSession.delete(chatId);
       const loadingMsg = await bot!.sendMessage(chatId, `⏳ در حال ثبت سفارش و ایجاد کانفیگ اختصاصی با حجم ${volNum} گیگابایت...`);
       try {
         const newPurchase = await executeSellerCustomVolumePurchase({
           sellerChatId: chatId,
-          volumeGb: volNum
+          volumeGb: volNum,
+          panelType: chosenPanel
         });
         await sendCleanCustomerConfigMessage(chatId, newPurchase);
         bot!.deleteMessage(chatId, loadingMsg.message_id).catch(() => {});
@@ -5443,59 +5556,7 @@ export async function initBot() {
     if (cleanText === '⚡ سفارش با حجم دلخواه' || text.includes('سفارش با حجم دلخواه') || cleanText === 'سفارش حجم دلخواه') {
       const user = db.getUser(chatId);
       if (!user || !user.isSeller) return;
-      const stateObj = db.getState();
-      if (stateObj.customVolumeEnabled === false) {
-        bot!.sendMessage(chatId, '❌ قابلیت سفارش با حجم دلخواه در حال حاضر توسط مدیریت غیرفعال شده است.');
-        return;
-      }
-
-      // Check debt limit
-      if (!isSellerUnlimitedLimit(user)) {
-        const currentDebt = user.debt || 0;
-        const limit = user.debtLimit !== undefined && user.debtLimit > 0 ? user.debtLimit : 1000000;
-        if (currentDebt >= limit) {
-          bot!.sendMessage(chatId, `❌ خطا: سقف بدهی مجاز شما به پایان رسیده است!\n\nبدهی شما: ${currentDebt.toLocaleString()} تومان\nسقف مجاز: ${limit.toLocaleString()} تومان\n\nلطفاً جهت تسویه یا افزایش سقف با مدیریت در ارتباط باشید.`);
-          return;
-        }
-      }
-
-      const rawRatePerGb = user.customVolumePricePerGb || stateObj.customVolumePricePerGb || 3000;
-      const sellerDiscount = getSellerDiscountForProduct(user);
-      const finalRatePerGb = sellerDiscount > 0 ? Math.max(0, Math.round(rawRatePerGb * (1 - sellerDiscount / 100))) : rawRatePerGb;
-
-      let msg = `⚡ <b>سفارش آنی سرویس بر اساس حجم دلخواه (ویژه همکاران)</b>\n\n` +
-        `💰 <b>نرخ هر گیگابایت برای شما:</b> <code>${finalRatePerGb.toLocaleString()}</code> تومان` +
-        (sellerDiscount > 0 ? ` <i>(با ${sellerDiscount}٪ تخفیف اختصاصی از نرخ پایه ${rawRatePerGb.toLocaleString()} ت)</i>\n` : `\n`) +
-        `🏢 <b>پنل پیش‌فرض:</b> ${stateObj.mroceanPanel?.url ? 'مستر اوشن (Mr Ocean 🌊 - پیشنهادی)' : 'سنایی (X-UI 🔵)'}\n` +
-        `⏳ <b>مدت اعتبار پیش‌فرض:</b> ${stateObj.customVolumeDefaultDays || 30} روز\n\n` +
-        `👇 لطفاً یکی از بسته‌های سریع زیر را انتخاب کنید یا گزینه <b>ورود حجم دلخواه</b> را لمس نمایید:`;
-
-      const quickGbs = [10, 20, 30, 50, 80, 100];
-      const inlineKeyboard: any[] = [];
-      for (let i = 0; i < quickGbs.length; i += 2) {
-        const row = [];
-        row.push({
-          text: `📦 ${quickGbs[i]} گیگ (${(quickGbs[i] * finalRatePerGb).toLocaleString()} ت)`,
-          callback_data: `seller_cvol_${quickGbs[i]}`
-        });
-        if (i + 1 < quickGbs.length) {
-          row.push({
-            text: `📦 ${quickGbs[i + 1]} گیگ (${(quickGbs[i + 1] * finalRatePerGb).toLocaleString()} ت)`,
-            callback_data: `seller_cvol_${quickGbs[i + 1]}`
-          });
-        }
-        inlineKeyboard.push(row);
-      }
-      inlineKeyboard.push([
-        { text: '✏️ ورود حجم دستی (گیگابایت دلخواه)', callback_data: 'seller_cvol_manual' }
-      ]);
-
-      bot!.sendMessage(chatId, msg, {
-        parse_mode: 'HTML',
-        reply_markup: {
-          inline_keyboard: inlineKeyboard
-        } as any
-      });
+      sendSellerCustomVolumeMenu(chatId, user);
       return;
     }
 
@@ -6865,44 +6926,7 @@ export async function initBot() {
         return;
       }
       answerQuery();
-      const stateObj = db.getState();
-      const rawRatePerGb = userObj.customVolumePricePerGb || stateObj.customVolumePricePerGb || 3000;
-      const sellerDiscount = getSellerDiscountForProduct(userObj);
-      const finalRatePerGb = sellerDiscount > 0 ? Math.max(0, Math.round(rawRatePerGb * (1 - sellerDiscount / 100))) : rawRatePerGb;
-
-      let msg = `⚡ <b>سفارش آنی سرویس بر اساس حجم دلخواه (ویژه همکاران)</b>\n\n` +
-        `💰 <b>نرخ هر گیگابایت برای شما:</b> <code>${finalRatePerGb.toLocaleString()}</code> تومان` +
-        (sellerDiscount > 0 ? ` <i>(با ${sellerDiscount}٪ تخفیف از نرخ پایه ${rawRatePerGb.toLocaleString()} ت)</i>\n` : `\n`) +
-        `🏢 <b>پنل پیش‌فرض:</b> ${stateObj.mroceanPanel?.url ? 'مستر اوشن (Mr Ocean 🌊 - پیشنهادی)' : 'سنایی (X-UI 🔵)'}\n` +
-        `⏳ <b>مدت اعتبار پیش‌فرض:</b> ${stateObj.customVolumeDefaultDays || 30} روز\n\n` +
-        `👇 لطفاً یکی از بسته‌های سریع زیر را انتخاب کنید یا گزینه <b>ورود حجم دلخواه</b> را لمس نمایید:`;
-
-      const quickGbs = [10, 20, 30, 50, 80, 100];
-      const inlineKeyboard: any[] = [];
-      for (let i = 0; i < quickGbs.length; i += 2) {
-        const row = [];
-        row.push({
-          text: `📦 ${quickGbs[i]} گیگ (${(quickGbs[i] * finalRatePerGb).toLocaleString()} ت)`,
-          callback_data: `seller_cvol_${quickGbs[i]}`
-        });
-        if (i + 1 < quickGbs.length) {
-          row.push({
-            text: `📦 ${quickGbs[i + 1]} گیگ (${(quickGbs[i + 1] * finalRatePerGb).toLocaleString()} ت)`,
-            callback_data: `seller_cvol_${quickGbs[i + 1]}`
-          });
-        }
-        inlineKeyboard.push(row);
-      }
-      inlineKeyboard.push([
-        { text: '✏️ ورود حجم دستی (گیگابایت دلخواه)', callback_data: 'seller_cvol_manual' }
-      ]);
-
-      bot!.sendMessage(chatId, msg, {
-        parse_mode: 'HTML',
-        reply_markup: {
-          inline_keyboard: inlineKeyboard
-        } as any
-      });
+      sendSellerCustomVolumeMenu(chatId, userObj);
       return;
     }
 
@@ -6942,19 +6966,48 @@ export async function initBot() {
         answerQuery({ text: 'دسترسی همکار ندارید', show_alert: true });
         return;
       }
-      if (data === 'seller_cvol_manual') {
-        userSession.set(chatId, { action: 'seller_custom_volume_gb' });
+
+      if (data.startsWith('seller_cvol_panel_')) {
+        const panelKey = data.replace('seller_cvol_panel_', '');
         answerQuery();
-        bot!.sendMessage(chatId, `✏️ <b>ورود حجم دستی (ویژه همکار)</b>:\n\nلطفاً میزان حجم مد نظر خود را به <b>گیگابایت</b> ارسال فرمایید:\n(مثلاً: <code>15</code> یا <code>25</code> یا <code>70</code>)`, {
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [[{ text: '❌ انصراف', callback_data: 'cancel_purchase' }]]
-          }
-        });
+        sendSellerCustomVolumeMenu(chatId, userObj, panelKey);
         return;
       }
 
-      const volNum = parseInt(data.replace('seller_cvol_', ''));
+      if (data === 'seller_cvol_manual' || data.startsWith('seller_cvol_manual_')) {
+        const panelKey = data.startsWith('seller_cvol_manual_') ? data.replace('seller_cvol_manual_', '') : undefined;
+        const pricing = resolveCustomVolumePanelPricing(db.getState(), userObj, getSellerDiscountForProduct(userObj), panelKey);
+        userSession.set(chatId, { action: 'seller_custom_volume_gb', panelType: panelKey });
+        answerQuery();
+        bot!.sendMessage(
+          chatId,
+          `✏️ <b>ورود حجم دستی (ویژه همکار)</b>:\n\n` +
+            `🏢 <b>پنل انتخابی:</b> ${escapeHtml(pricing.panelLabel)}\n` +
+            `💰 <b>نرخ هر گیگابایت:</b> <code>${pricing.finalRatePerGb.toLocaleString()}</code> تومان\n\n` +
+            `لطفاً میزان حجم مد نظر خود را به <b>گیگابایت</b> ارسال فرمایید:\n(مثلاً: <code>15</code> یا <code>25</code> یا <code>70</code>)`,
+          {
+            parse_mode: 'HTML',
+            reply_markup: {
+              inline_keyboard: [[{ text: '❌ انصراف', callback_data: 'cancel_purchase' }]]
+            }
+          }
+        );
+        return;
+      }
+
+      let targetPanelForBuy: PanelType | undefined = undefined;
+      let volNum = NaN;
+      if (data.startsWith('seller_cvol_buy_')) {
+        const rest = data.replace('seller_cvol_buy_', '');
+        const lastIdx = rest.lastIndexOf('_');
+        if (lastIdx > 0) {
+          targetPanelForBuy = rest.slice(0, lastIdx) as PanelType;
+          volNum = parseInt(rest.slice(lastIdx + 1));
+        }
+      } else {
+        volNum = parseInt(data.replace('seller_cvol_', ''));
+      }
+
       if (isNaN(volNum) || volNum <= 0) {
         answerQuery({ text: 'حجم نامعتبر است', show_alert: true });
         return;
@@ -6964,7 +7017,8 @@ export async function initBot() {
       try {
         const newPurchase = await executeSellerCustomVolumePurchase({
           sellerChatId: chatId,
-          volumeGb: volNum
+          volumeGb: volNum,
+          panelType: targetPanelForBuy
         });
         await sendCleanCustomerConfigMessage(chatId, newPurchase);
         bot!.deleteMessage(chatId, loadingMsg.message_id).catch(() => {});
@@ -8015,9 +8069,9 @@ export async function initBot() {
         if (originalVolGb > 0 && originalPrice > 0) {
           ratePerGb = Math.round(originalPrice / originalVolGb);
         } else {
-          const baseRate = currentUser.customVolumePricePerGb || db.getState().customVolumePricePerGb || 3000;
           const discount = getSellerDiscountForProduct(currentUser);
-          ratePerGb = discount > 0 ? Math.max(1, Math.round(baseRate * (1 - discount / 100))) : baseRate;
+          const fallbackPricing = resolveCustomVolumePanelPricing(db.getState(), currentUser, discount, purchase.panelType);
+          ratePerGb = Math.max(1, fallbackPricing.finalRatePerGb);
         }
       }
 

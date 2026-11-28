@@ -24,6 +24,15 @@ import {
   incrementUserTestCount,
   formatPanelsLabel
 } from "./server/freeTestHelper.js";
+import {
+  CUSTOM_VOLUME_PANEL_KEYS,
+  getNormalizedCustomVolumePanelSettings,
+  getEnabledCustomVolumePanels,
+  getCustomVolumeDefaultPanelKey,
+  resolveCustomVolumePanelPricing,
+  sanitizeCustomVolumePanelSettingsInput
+} from "./server/customVolumeHelper.js";
+import type { CustomVolumePanelKey } from "./server/db.js";
 
 const currentDir = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
 
@@ -141,7 +150,8 @@ async function startServer() {
       panel4: state.panel4 ? {
         ...state.panel4,
         password: state.panel4.password ? '********' : ''
-      } : undefined
+      } : undefined,
+      customVolumePanelSettings: getNormalizedCustomVolumePanelSettings(state)
     };
     res.json(safeState);
   });
@@ -175,7 +185,8 @@ async function startServer() {
       customVolumeMinGb,
       customVolumeDefaultDays,
       customVolumePanelType,
-      customVolumeEnabled
+      customVolumeEnabled,
+      customVolumePanelSettings
     } = req.body;
     
     const updates: any = {};
@@ -199,6 +210,12 @@ async function startServer() {
     if (customVolumeDefaultDays !== undefined) updates.customVolumeDefaultDays = Number(customVolumeDefaultDays);
     if (customVolumePanelType !== undefined) updates.customVolumePanelType = customVolumePanelType;
     if (customVolumeEnabled !== undefined) updates.customVolumeEnabled = Boolean(customVolumeEnabled);
+    if (customVolumePanelSettings !== undefined && typeof customVolumePanelSettings === 'object' && customVolumePanelSettings !== null) {
+      const fallbackRate = updates.customVolumePricePerGb !== undefined
+        ? updates.customVolumePricePerGb
+        : (db.getState().customVolumePricePerGb || 3000);
+      updates.customVolumePanelSettings = sanitizeCustomVolumePanelSettingsInput(customVolumePanelSettings, fallbackRate);
+    }
     if (freeTestRebeccaInbounds !== undefined) updates.freeTestRebeccaInbounds = freeTestRebeccaInbounds;
     if (freeTestRebeccaTags !== undefined) updates.freeTestRebeccaTags = freeTestRebeccaTags;
     if (freeTestInboundId !== undefined) {
@@ -1532,20 +1549,24 @@ async function startServer() {
             }))
           };
         })(),
-        customVolume: {
-          enabled: state.customVolumeEnabled !== false,
-          pricePerGb: user.customVolumePricePerGb || state.customVolumePricePerGb || 3000,
-          sellerDiscount: user.sellerDiscount || 0,
-          finalPricePerGb: Math.max(0, Math.round((user.customVolumePricePerGb || state.customVolumePricePerGb || 3000) * (1 - (user.sellerDiscount || 0) / 100))),
-          minGb: state.customVolumeMinGb || 1,
-          defaultDays: state.customVolumeDefaultDays || 30,
-          defaultPanel: state.customVolumePanelType || 'mrocean',
-          availablePanels: [
-            ...(state.mroceanPanel?.url ? [{ id: 'mrocean', name: 'مستر اوشن (Mr Ocean) 🌊 - پیشنهادی' }] : [{ id: 'mrocean', name: 'مستر اوشن (Mr Ocean) 🌊' }]),
-            ...(state.panel?.url ? [{ id: 'sanaei', name: 'سنایی (X-UI) 🔵' }] : []),
-            ...(state.rebeccaPanel?.url ? [{ id: 'rebecca', name: 'ربکا (Rebecca) 🟣' }] : [])
-          ]
-        },
+        customVolume: (() => {
+          const sellerDiscount = getSellerDiscountForProduct(user);
+          const availablePanels = getEnabledCustomVolumePanels(state, user, sellerDiscount);
+          const defaultPanel = availablePanels.some(p => p.id === state.customVolumePanelType)
+            ? String(state.customVolumePanelType)
+            : (availablePanels[0]?.id || getCustomVolumeDefaultPanelKey(state));
+          const defaultPricing = resolveCustomVolumePanelPricing(state, user, sellerDiscount, defaultPanel);
+          return {
+            enabled: state.customVolumeEnabled !== false && availablePanels.length > 0,
+            pricePerGb: defaultPricing.rawRatePerGb,
+            sellerDiscount,
+            finalPricePerGb: defaultPricing.finalRatePerGb,
+            minGb: state.customVolumeMinGb || 1,
+            defaultDays: state.customVolumeDefaultDays || 30,
+            defaultPanel,
+            availablePanels
+          };
+        })(),
         categories: activeCategories,
         products
       });
@@ -1760,7 +1781,7 @@ async function startServer() {
       });
 
       let qrCodeDataUrl = '';
-      const mainSub = purchase.mroceanSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '';
+      const mainSub = purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '';
       if (mainSub) {
         try {
           qrCodeDataUrl = await QRCode.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -2198,10 +2219,33 @@ async function startServer() {
           };
         });
 
-      const wholesaleVolGbPrice = Math.max(0, Math.round((user.customVolumePricePerGb || state.customVolumePricePerGb || 3000) * (1 - (user.sellerDiscount || 0) / 100)));
-      const retailVolGbPrice = user.sellerBot?.customVolumeRetailPricePerGb !== undefined
+      const sellerCvolDiscount = getSellerDiscountForProduct(user);
+      const enabledCvolPanels = getEnabledCustomVolumePanels(state, user, sellerCvolDiscount);
+      const defaultCvolKey = getCustomVolumeDefaultPanelKey(state);
+      const defaultCvolPricing = resolveCustomVolumePanelPricing(state, user, sellerCvolDiscount, defaultCvolKey);
+      const wholesaleVolGbPrice = defaultCvolPricing.finalRatePerGb;
+      const retailVolGbPrice = user.sellerBot?.customVolumeRetailPricePerGb !== undefined && user.sellerBot.customVolumeRetailPricePerGb > 0
         ? user.sellerBot.customVolumeRetailPricePerGb
         : Math.round(wholesaleVolGbPrice * 1.3);
+
+      const perPanelCustomVolume = enabledCvolPanels.map(p => {
+        const savedRetail = user.sellerBot?.customVolumePanelRetailPrices?.[p.id];
+        const retailRate = savedRetail !== undefined && Number(savedRetail) > 0
+          ? Math.round(Number(savedRetail))
+          : (user.sellerBot?.customVolumeRetailPricePerGb && user.sellerBot.customVolumeRetailPricePerGb >= p.finalPricePerGb
+              ? Math.round(Number(user.sellerBot.customVolumeRetailPricePerGb))
+              : Math.max(p.basePricePerGb, Math.round(p.finalPricePerGb * 1.25)));
+        return {
+          id: p.id,
+          name: p.name,
+          shortName: p.shortName,
+          emoji: p.emoji,
+          basePricePerGb: p.basePricePerGb,
+          wholesalePricePerGb: p.finalPricePerGb,
+          retailPricePerGb: retailRate,
+          profitPerGb: Math.max(0, retailRate - p.finalPricePerGb)
+        };
+      });
 
       const rawSavedBotName = (user.sellerBot?.botName || '').trim();
       const isSellerIdentityName =
@@ -2291,6 +2335,7 @@ async function startServer() {
           ? {
               ...user.sellerBot,
               botName: cleanBotName,
+              customVolumePanelRetailPrices: user.sellerBot.customVolumePanelRetailPrices || {},
               freeTestMaxPerBuyer: user.sellerBot.freeTestMaxPerBuyer !== undefined ? user.sellerBot.freeTestMaxPerBuyer : 1,
               freeTestTotalLimit: user.sellerBot.freeTestTotalLimit !== undefined ? user.sellerBot.freeTestTotalLimit : 0,
               freeTestAllowedOptionIds: Array.isArray(user.sellerBot.freeTestAllowedOptionIds) ? user.sellerBot.freeTestAllowedOptionIds : [],
@@ -2310,6 +2355,7 @@ async function startServer() {
               cardNumber: '',
               cardHolder: '',
               autoDeliverAfterPayment: false,
+              customVolumePanelRetailPrices: {},
               freeTestEnabled: true,
               freeTestMaxPerBuyer: 1,
               freeTestTotalLimit: 0,
@@ -2325,7 +2371,8 @@ async function startServer() {
         customVolume: {
           wholesalePricePerGb: wholesaleVolGbPrice,
           retailPricePerGb: retailVolGbPrice,
-          profitPerGb: Math.max(0, retailVolGbPrice - wholesaleVolGbPrice)
+          profitPerGb: Math.max(0, retailVolGbPrice - wholesaleVolGbPrice),
+          panels: perPanelCustomVolume
         }
       });
     } catch (e: any) {
@@ -2357,6 +2404,7 @@ async function startServer() {
         autoDeliverAfterPayment,
         customRetailPrices,
         customVolumeRetailPricePerGb,
+        customVolumePanelRetailPrices,
         freeTestEnabled,
         freeTestVolumeGb,
         freeTestDurationDays,
@@ -2368,6 +2416,21 @@ async function startServer() {
       } = req.body;
 
       const currentBot = user.sellerBot || ({} as any);
+      const sanitizedPanelRetailPrices: Partial<Record<CustomVolumePanelKey, number>> = {
+        ...(currentBot.customVolumePanelRetailPrices || {})
+      };
+      if (customVolumePanelRetailPrices && typeof customVolumePanelRetailPrices === 'object') {
+        for (const k of CUSTOM_VOLUME_PANEL_KEYS) {
+          if (customVolumePanelRetailPrices[k] !== undefined) {
+            const num = Number(customVolumePanelRetailPrices[k]);
+            if (Number.isFinite(num) && num > 0) {
+              sanitizedPanelRetailPrices[k] = Math.round(num);
+            } else {
+              delete sanitizedPanelRetailPrices[k];
+            }
+          }
+        }
+      }
       const incomingBotName = botName !== undefined ? String(botName).trim() : (currentBot.botName || '');
       const isIncomingSellerIdentity =
         incomingBotName === user.username ||
@@ -2394,6 +2457,7 @@ async function startServer() {
         autoDeliverAfterPayment: autoDeliverAfterPayment !== undefined ? !!autoDeliverAfterPayment : !!currentBot.autoDeliverAfterPayment,
         customRetailPrices: customRetailPrices || currentBot.customRetailPrices || {},
         customVolumeRetailPricePerGb: customVolumeRetailPricePerGb !== undefined ? Number(customVolumeRetailPricePerGb) : currentBot.customVolumeRetailPricePerGb,
+        customVolumePanelRetailPrices: sanitizedPanelRetailPrices,
         freeTestEnabled: freeTestEnabled !== undefined ? !!freeTestEnabled : currentBot.freeTestEnabled !== false,
         freeTestVolumeGb: freeTestVolumeGb ? Number(freeTestVolumeGb) : currentBot.freeTestVolumeGb,
         freeTestDurationDays: freeTestDurationDays ? Number(freeTestDurationDays) : currentBot.freeTestDurationDays,
@@ -2903,9 +2967,14 @@ async function startServer() {
     const debtLimit = seller.debtLimit || 0;
     const remainingCredit = isUnlimited ? 999999999 : Math.max(0, debtLimit - currentDebt);
 
-    const customVolBasePrice = seller.customVolumePricePerGb || state.customVolumePricePerGb || 3000;
-    const customVolDiscount = seller.sellerDiscount || 0;
-    const customVolFinalPrice = Math.max(0, Math.round(customVolBasePrice * (1 - customVolDiscount / 100)));
+    const customVolDiscount = getSellerDiscountForProduct(seller);
+    const customVolPanels = getEnabledCustomVolumePanels(state, seller, customVolDiscount);
+    const customVolDefaultPanel = customVolPanels.some(p => p.id === state.customVolumePanelType)
+      ? String(state.customVolumePanelType)
+      : (customVolPanels[0]?.id || getCustomVolumeDefaultPanelKey(state));
+    const customVolDefaultPricing = resolveCustomVolumePanelPricing(state, seller, customVolDiscount, customVolDefaultPanel);
+    const customVolBasePrice = customVolDefaultPricing.rawRatePerGb;
+    const customVolFinalPrice = customVolDefaultPricing.finalRatePerGb;
 
     return {
       seller: {
@@ -2928,13 +2997,20 @@ async function startServer() {
       })),
       products,
       customVolume: {
-        enabled: state.customVolumeEnabled !== false,
+        enabled: state.customVolumeEnabled !== false && customVolPanels.length > 0,
         pricePerGb: customVolFinalPrice,
         basePricePerGb: customVolBasePrice,
         discountPercent: customVolDiscount,
         minGb: state.customVolumeMinGb || 1,
         defaultDays: state.customVolumeDefaultDays || 30,
-        defaultPanel: state.customVolumePanelType || 'mrocean'
+        defaultPanel: customVolDefaultPanel,
+        panels: customVolPanels.map(p => ({
+          id: p.id,
+          name: p.name,
+          pricePerGb: p.finalPricePerGb,
+          basePricePerGb: p.basePricePerGb,
+          discountPercent: p.sellerDiscount
+        }))
       }
     };
   };

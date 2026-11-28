@@ -791,7 +791,8 @@ function SettingsView() {
         customVolumeMinGb: state.customVolumeMinGb !== undefined ? Number(state.customVolumeMinGb) : 1,
         customVolumeDefaultDays: state.customVolumeDefaultDays !== undefined ? Number(state.customVolumeDefaultDays) : 30,
         customVolumePanelType: state.customVolumePanelType || 'mrocean',
-        customVolumeEnabled: state.customVolumeEnabled !== false
+        customVolumeEnabled: state.customVolumeEnabled !== false,
+        customVolumePanelSettings: state.customVolumePanelSettings || undefined
       })
     });
     const data = await res.json();
@@ -2789,16 +2790,16 @@ function SettingsView() {
             </div>
 
             {/* Custom Volume Pricing & Configuration for Sellers */}
-            <div className="border border-indigo-100 bg-indigo-50/20 rounded-2xl p-5 space-y-4">
-              <div className="flex items-center justify-between">
+            <div className="border border-indigo-100 bg-indigo-50/20 rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-slate-800 flex flex-wrap items-center gap-2">
                     <span>⚡ تنظیمات سفارش با حجم دلخواه همکاران (فروش بر اساس هر گیگ)</span>
-                    <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold">ویژه همکاران و مستر اوشن</span>
+                    <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold">قیمت‌گذاری مجزای ۴ پنل</span>
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">امکان ثبت و ساخت آنی کانفیگ با حجم و مدت دلخواه در پورتال و ربات با نرخ ثابت به ازای هر گیگابایت</p>
+                  <p className="text-xs text-slate-500 mt-0.5">تعیین قیمت هر گیگابایت، نام نمایشی و فعال/غیرفعال بودن فروش حجم دلخواه به‌صورت جداگانه برای هر یک از ۴ پنل</p>
                 </div>
-                <label className="flex items-center cursor-pointer">
+                <label className="flex items-center cursor-pointer shrink-0">
                   <input 
                     type="checkbox" 
                     checked={state.customVolumeEnabled !== false} 
@@ -2809,9 +2810,9 @@ function SettingsView() {
                 </label>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-1">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">💰 نرخ هر گیگابایت برای همکار (تومان)</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">💰 نرخ پایه پیش‌فرض هر گیگ (تومان)</label>
                   <input 
                     type="number" 
                     value={state.customVolumePricePerGb !== undefined ? state.customVolumePricePerGb : 3000} 
@@ -2819,7 +2820,7 @@ function SettingsView() {
                     placeholder="مثال: ۳۰۰۰"
                     className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 font-mono text-sm bg-white" 
                   />
-                  <p className="text-[10px] text-slate-500 mt-1">مبنای محاسبه هزینه سفارشات دلخواه همکار</p>
+                  <p className="text-[10px] text-slate-500 mt-1">نرخ پیش‌فرض برای پنل ترکیبی یا زمانی که نرخ اختصاصی وارد نشده</p>
                 </div>
 
                 <div>
@@ -2829,12 +2830,13 @@ function SettingsView() {
                     onChange={e => setState({...state, customVolumePanelType: e.target.value})}
                     className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
                   >
-                    <option value="mrocean">🌊 مستر اوشن (Mr Ocean) - پیشنهادی</option>
                     <option value="sanaei">🔵 سنایی (X-UI)</option>
                     <option value="rebecca">🟣 ربکا (Rebecca)</option>
+                    <option value="mrocean">🌊 مستر اوشن (Mr Ocean)</option>
+                    <option value="panel4">🔸 پنل ۴ (Panel 4)</option>
                     <option value="all">🚀 تمام پنل‌ها (ترکیبی)</option>
                   </select>
-                  <p className="text-[10px] text-slate-500 mt-1">سروری که کانفیگ‌های دلخواه روی آن ساخته می‌شوند</p>
+                  <p className="text-[10px] text-slate-500 mt-1">پنل انتخاب‌شده به‌صورت پیش‌فرض در پورتال و ربات</p>
                 </div>
 
                 <div>
@@ -2859,6 +2861,107 @@ function SettingsView() {
                     className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 font-mono text-sm bg-white" 
                   />
                   <p className="text-[10px] text-slate-500 mt-1">کف مجاز ثبت گیگابایت</p>
+                </div>
+              </div>
+
+              {/* Per-Panel Independent Per-GB Pricing & Enable/Disable (All 4 Panels) */}
+              <div className="pt-3 border-t border-indigo-100/90 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <h4 className="text-xs font-bold text-slate-800">
+                    💎 قیمت‌گذاری و فروش جداگانه هر گیگابایت برای ۴ پنل
+                  </h4>
+                  <span className="text-[11px] text-slate-500">
+                    هر پنل فعال به‌صورت مستقل با قیمت اختصاصی خود در پورتال همکار، ربات اصلی و ربات اختصاصی همکاران به فروش می‌رسد.
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  {[
+                    { key: 'sanaei', title: '🔵 سنایی (X-UI)', defaultLabel: 'سنایی (X-UI) 🔵', accent: 'border-sky-200 bg-sky-50/40' },
+                    { key: 'rebecca', title: '🟣 ربکا (Rebecca)', defaultLabel: 'ربکا (Rebecca) 🟣', accent: 'border-violet-200 bg-violet-50/40' },
+                    { key: 'mrocean', title: '🌊 مستر اوشن (Mr Ocean)', defaultLabel: 'مستر اوشن (Mr Ocean) 🌊', accent: 'border-cyan-200 bg-cyan-50/40' },
+                    { key: 'panel4', title: '🔸 پنل ۴ (Panel 4)', defaultLabel: 'پنل ۴ (Panel 4) 🔸', accent: 'border-amber-200 bg-amber-50/40' }
+                  ].map((panelDef) => {
+                    const fallbackRate = Number(state.customVolumePricePerGb) || 3000;
+                    const currentPanelCfg = (state.customVolumePanelSettings && state.customVolumePanelSettings[panelDef.key]) || {
+                      enabled: true,
+                      pricePerGb: fallbackRate,
+                      label: panelDef.defaultLabel
+                    };
+                    const isPanelEnabled = currentPanelCfg.enabled !== false;
+                    const panelPrice = currentPanelCfg.pricePerGb !== undefined ? Number(currentPanelCfg.pricePerGb) : fallbackRate;
+                    const panelLabel = currentPanelCfg.label !== undefined ? currentPanelCfg.label : panelDef.defaultLabel;
+
+                    const updatePanelField = (patch: any) => {
+                      const prevMap = state.customVolumePanelSettings || {};
+                      setState({
+                        ...state,
+                        customVolumePanelSettings: {
+                          ...prevMap,
+                          [panelDef.key]: {
+                            enabled: isPanelEnabled,
+                            pricePerGb: panelPrice,
+                            label: panelLabel,
+                            ...patch
+                          }
+                        }
+                      });
+                    };
+
+                    return (
+                      <div
+                        key={panelDef.key}
+                        className={`rounded-2xl border p-3.5 space-y-3 transition ${
+                          isPanelEnabled ? panelDef.accent : 'border-slate-200 bg-slate-100/70 opacity-75'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-slate-800 truncate">{panelDef.title}</span>
+                          <label className="flex items-center gap-1.5 cursor-pointer shrink-0">
+                            <input
+                              type="checkbox"
+                              checked={isPanelEnabled}
+                              onChange={e => updatePanelField({ enabled: e.target.checked })}
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4"
+                            />
+                            <span className={`text-[11px] font-bold ${isPanelEnabled ? 'text-emerald-700' : 'text-slate-500'}`}>
+                              {isPanelEnabled ? 'فعال' : 'غیرفعال'}
+                            </span>
+                          </label>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            قیمت هر گیگابایت (تومان)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={panelPrice}
+                            onChange={e => updatePanelField({ pricePerGb: Math.max(0, Number(e.target.value) || 0) })}
+                            placeholder={String(fallbackRate)}
+                            className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 font-mono text-sm font-bold bg-white text-slate-800"
+                          />
+                          <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                            {panelPrice.toLocaleString()} تومان / GB
+                          </p>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            نام نمایشی در فروش (اختیاری)
+                          </label>
+                          <input
+                            type="text"
+                            value={panelLabel}
+                            onChange={e => updatePanelField({ label: e.target.value })}
+                            placeholder={panelDef.defaultLabel}
+                            className="w-full px-3 py-1.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 text-xs bg-white text-slate-700"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>

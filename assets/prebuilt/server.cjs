@@ -28114,6 +28114,22 @@ var init_db = __esm({
           inboundIds: Array.isArray(rawP4.inboundIds) && rawP4.inboundIds.length > 0 ? rawP4.inboundIds : defP4.inboundIds,
           enabled: rawP4.enabled !== void 0 ? Boolean(rawP4.enabled) : true
         };
+        if (rawState && typeof rawState.customVolumePanelSettings === "object" && rawState.customVolumePanelSettings !== null) {
+          const validKeys = ["sanaei", "rebecca", "mrocean", "panel4"];
+          const cleanedPanelSettings = {};
+          for (const k of validKeys) {
+            const entry = rawState.customVolumePanelSettings[k];
+            if (entry && typeof entry === "object") {
+              const parsedPrice = Number(entry.pricePerGb);
+              cleanedPanelSettings[k] = {
+                enabled: entry.enabled !== false,
+                pricePerGb: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? Math.round(parsedPrice) : Number(sanitized.customVolumePricePerGb) || 3e3,
+                ...entry.label && String(entry.label).trim() ? { label: String(entry.label).trim() } : {}
+              };
+            }
+          }
+          sanitized.customVolumePanelSettings = cleanedPanelSettings;
+        }
         return sanitized;
       }
       load() {
@@ -85551,6 +85567,217 @@ var init_freeTestHelper = __esm({
   }
 });
 
+// server/customVolumeHelper.ts
+function isCustomVolumePanelKey(val) {
+  return val === "sanaei" || val === "rebecca" || val === "mrocean" || val === "panel4";
+}
+function isPanelConfiguredInState(state, key) {
+  if (key === "sanaei") {
+    return Boolean(state.panel?.url && String(state.panel.url).trim());
+  }
+  if (key === "rebecca") {
+    return Boolean(state.rebeccaPanel?.url && String(state.rebeccaPanel.url).trim() && state.rebeccaPanel?.enabled !== false);
+  }
+  if (key === "mrocean") {
+    return Boolean(state.mroceanPanel?.url && String(state.mroceanPanel.url).trim() && state.mroceanPanel?.enabled !== false);
+  }
+  if (key === "panel4") {
+    return Boolean(state.panel4?.url && String(state.panel4.url).trim() && state.panel4?.enabled !== false);
+  }
+  return false;
+}
+function sanitizeCustomVolumePanelSettingsInput(raw, fallbackPricePerGb = 3e3) {
+  const result = {};
+  if (!raw || typeof raw !== "object") return result;
+  const safeFallback = Number.isFinite(Number(fallbackPricePerGb)) && Number(fallbackPricePerGb) >= 0 ? Math.round(Number(fallbackPricePerGb)) : 3e3;
+  for (const key of CUSTOM_VOLUME_PANEL_KEYS) {
+    const entry = raw[key];
+    if (entry && typeof entry === "object") {
+      const parsedPrice = Number(entry.pricePerGb);
+      const label = entry.label !== void 0 ? String(entry.label).trim() : "";
+      result[key] = {
+        enabled: entry.enabled !== false,
+        pricePerGb: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? Math.round(parsedPrice) : safeFallback,
+        ...label ? { label } : {}
+      };
+    }
+  }
+  return result;
+}
+function getNormalizedCustomVolumePanelSettings(state) {
+  const fallbackPrice = Math.max(0, Math.round(Number(state.customVolumePricePerGb) || 3e3));
+  const stored = state.customVolumePanelSettings || {};
+  const hasStoredAny = CUSTOM_VOLUME_PANEL_KEYS.some((k) => Boolean(stored[k]));
+  const anyConfigured = CUSTOM_VOLUME_PANEL_KEYS.some((k) => isPanelConfiguredInState(state, k));
+  const out = {};
+  for (const key of CUSTOM_VOLUME_PANEL_KEYS) {
+    const rawEntry = stored[key];
+    const meta = CUSTOM_VOLUME_PANEL_META[key];
+    if (rawEntry) {
+      const parsedPrice = Number(rawEntry.pricePerGb);
+      out[key] = {
+        enabled: rawEntry.enabled !== false,
+        pricePerGb: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? Math.round(parsedPrice) : fallbackPrice,
+        label: rawEntry.label && String(rawEntry.label).trim() ? String(rawEntry.label).trim() : meta.defaultName
+      };
+    } else {
+      const configured = isPanelConfiguredInState(state, key);
+      out[key] = {
+        enabled: hasStoredAny ? configured : anyConfigured ? configured : key === "mrocean",
+        pricePerGb: fallbackPrice,
+        label: meta.defaultName
+      };
+    }
+  }
+  return out;
+}
+function getRawRateForSinglePanel(state, key, normalized, seller) {
+  const sellerPerPanel = seller?.customVolumePanelPrices?.[key];
+  if (sellerPerPanel !== void 0 && Number.isFinite(Number(sellerPerPanel)) && Number(sellerPerPanel) > 0) {
+    return Math.round(Number(sellerPerPanel));
+  }
+  const explicitAdminPanelEntry = state.customVolumePanelSettings?.[key];
+  if (explicitAdminPanelEntry && Number.isFinite(Number(explicitAdminPanelEntry.pricePerGb)) && Number(explicitAdminPanelEntry.pricePerGb) > 0) {
+    return Math.round(Number(explicitAdminPanelEntry.pricePerGb));
+  }
+  if (seller?.customVolumePricePerGb && Number(seller.customVolumePricePerGb) > 0) {
+    return Math.round(Number(seller.customVolumePricePerGb));
+  }
+  return Math.max(0, Math.round(Number(normalized[key]?.pricePerGb) || Number(state.customVolumePricePerGb) || 3e3));
+}
+function getAllCustomVolumePanelOptions(state, seller, discountPercent = 0) {
+  const normalized = getNormalizedCustomVolumePanelSettings(state);
+  const safeDiscount = Math.max(0, Math.min(100, Number(discountPercent) || 0));
+  return CUSTOM_VOLUME_PANEL_KEYS.map((key) => {
+    const setting = normalized[key];
+    const meta = CUSTOM_VOLUME_PANEL_META[key];
+    const basePricePerGb = getRawRateForSinglePanel(state, key, normalized, seller);
+    const finalPricePerGb = safeDiscount > 0 ? Math.max(0, Math.round(basePricePerGb * (1 - safeDiscount / 100))) : basePricePerGb;
+    return {
+      id: key,
+      name: setting.label && setting.label.trim() || meta.defaultName,
+      shortName: meta.shortName,
+      emoji: meta.emoji,
+      basePricePerGb,
+      sellerDiscount: safeDiscount,
+      finalPricePerGb,
+      enabled: setting.enabled !== false,
+      configured: isPanelConfiguredInState(state, key)
+    };
+  });
+}
+function getEnabledCustomVolumePanels(state, seller, discountPercent = 0) {
+  return getAllCustomVolumePanelOptions(state, seller, discountPercent).filter((p) => p.enabled);
+}
+function getCustomVolumeDefaultPanelKey(state) {
+  const normalized = getNormalizedCustomVolumePanelSettings(state);
+  const preferred = state.customVolumePanelType;
+  if (isCustomVolumePanelKey(preferred) && normalized[preferred]?.enabled) {
+    return preferred;
+  }
+  const firstEnabled = CUSTOM_VOLUME_PANEL_KEYS.find((k) => normalized[k]?.enabled);
+  if (firstEnabled) return firstEnabled;
+  if (isCustomVolumePanelKey(preferred)) return preferred;
+  return "mrocean";
+}
+function getCustomVolumePanelLabel(state, panelType) {
+  if (!panelType) {
+    const defKey = getCustomVolumeDefaultPanelKey(state);
+    return getNormalizedCustomVolumePanelSettings(state)[defKey].label || CUSTOM_VOLUME_PANEL_META[defKey].defaultName;
+  }
+  if (isCustomVolumePanelKey(panelType)) {
+    const normalized = getNormalizedCustomVolumePanelSettings(state);
+    return normalized[panelType]?.label || CUSTOM_VOLUME_PANEL_META[panelType].defaultName;
+  }
+  if (panelType === "all") return "\u{1F680} \u062A\u0645\u0627\u0645 \u067E\u0646\u0644\u200C\u0647\u0627 (\u062A\u0631\u06A9\u06CC\u0628\u06CC)";
+  if (panelType === "both") return "\u26A1\uFE0F \u062F\u0648\u067E\u0646\u0644\u0647 \u062A\u0631\u06A9\u06CC\u0628\u06CC";
+  return String(panelType);
+}
+function resolveCustomVolumePanelPricing(state, user, discountPercent, requestedPanelType) {
+  const normalized = getNormalizedCustomVolumePanelSettings(state);
+  const safeDiscount = Math.max(0, Math.min(100, Number(discountPercent) || 0));
+  let targetPanel;
+  if (requestedPanelType && String(requestedPanelType).trim() !== "") {
+    const cleaned = String(requestedPanelType).trim();
+    targetPanel = cleaned === "xui" ? "sanaei" : cleaned;
+  } else if (state.customVolumePanelType) {
+    const pref = String(state.customVolumePanelType).trim();
+    if (isCustomVolumePanelKey(pref) && !normalized[pref]?.enabled) {
+      targetPanel = getCustomVolumeDefaultPanelKey(state);
+    } else {
+      targetPanel = pref === "xui" ? "sanaei" : pref;
+    }
+  } else {
+    targetPanel = getCustomVolumeDefaultPanelKey(state);
+  }
+  if (isCustomVolumePanelKey(targetPanel)) {
+    const rawRatePerGb2 = getRawRateForSinglePanel(state, targetPanel, normalized, user);
+    const finalRatePerGb2 = safeDiscount > 0 ? Math.max(0, Math.round(rawRatePerGb2 * (1 - safeDiscount / 100))) : rawRatePerGb2;
+    const isPanelEnabled = normalized[targetPanel]?.enabled !== false;
+    const panelLabel = normalized[targetPanel]?.label || CUSTOM_VOLUME_PANEL_META[targetPanel].defaultName;
+    return {
+      targetPanel,
+      panelKey: targetPanel,
+      panelLabel,
+      rawRatePerGb: rawRatePerGb2,
+      sellerDiscount: safeDiscount,
+      finalRatePerGb: finalRatePerGb2,
+      isPanelEnabled
+    };
+  }
+  const rawRatePerGb = Math.max(
+    0,
+    Math.round(Number(user?.customVolumePricePerGb) || Number(state.customVolumePricePerGb) || 3e3)
+  );
+  const finalRatePerGb = safeDiscount > 0 ? Math.max(0, Math.round(rawRatePerGb * (1 - safeDiscount / 100))) : rawRatePerGb;
+  return {
+    targetPanel,
+    panelKey: void 0,
+    panelLabel: getCustomVolumePanelLabel(state, targetPanel),
+    rawRatePerGb,
+    sellerDiscount: safeDiscount,
+    finalRatePerGb,
+    isPanelEnabled: true
+  };
+}
+var CUSTOM_VOLUME_PANEL_KEYS, CUSTOM_VOLUME_PANEL_META;
+var init_customVolumeHelper = __esm({
+  "server/customVolumeHelper.ts"() {
+    CUSTOM_VOLUME_PANEL_KEYS = [
+      "sanaei",
+      "rebecca",
+      "mrocean",
+      "panel4"
+    ];
+    CUSTOM_VOLUME_PANEL_META = {
+      sanaei: {
+        key: "sanaei",
+        defaultName: "\u0633\u0646\u0627\u06CC\u06CC (X-UI) \u{1F535}",
+        shortName: "\u0633\u0646\u0627\u06CC\u06CC",
+        emoji: "\u{1F535}"
+      },
+      rebecca: {
+        key: "rebecca",
+        defaultName: "\u0631\u0628\u06A9\u0627 (Rebecca) \u{1F7E3}",
+        shortName: "\u0631\u0628\u06A9\u0627",
+        emoji: "\u{1F7E3}"
+      },
+      mrocean: {
+        key: "mrocean",
+        defaultName: "\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (Mr Ocean) \u{1F30A}",
+        shortName: "\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646",
+        emoji: "\u{1F30A}"
+      },
+      panel4: {
+        key: "panel4",
+        defaultName: "\u067E\u0646\u0644 \u06F4 (Panel 4) \u{1F538}",
+        shortName: "\u067E\u0646\u0644 \u06F4",
+        emoji: "\u{1F538}"
+      }
+    };
+  }
+});
+
 // server/resellerBotManager.ts
 var resellerBotManager_exports = {};
 __export(resellerBotManager_exports, {
@@ -85643,6 +85870,7 @@ var init_resellerBotManager = __esm({
     init_multiPanel();
     init_rebecca();
     init_freeTestHelper();
+    init_customVolumeHelper();
     ResellerBotManager = class {
       constructor() {
         this.activeBots = /* @__PURE__ */ new Map();
@@ -85991,14 +86219,158 @@ var init_resellerBotManager = __esm({
         }
         return { wholesalePrice, retailPrice: Math.max(0, retailPrice) };
       }
-      getCustomVolumePricesForSeller(seller) {
+      getCustomVolumePricesForSeller(seller, panelType) {
         const state = db.getState();
-        const rawRate = seller.customVolumePricePerGb || state.customVolumePricePerGb || 3e3;
         const discount = getSellerDiscountForProduct(seller);
-        const wholesalePricePerGb = Math.max(0, Math.round(rawRate * (1 - discount / 100)));
+        const pricing = resolveCustomVolumePanelPricing(state, seller, discount, panelType);
+        const wholesalePricePerGb = pricing.finalRatePerGb;
         const botCfg = seller.sellerBot || {};
-        const retailPricePerGb = botCfg.customVolumeRetailPricePerGb !== void 0 && botCfg.customVolumeRetailPricePerGb > 0 ? Number(botCfg.customVolumeRetailPricePerGb) : Math.max(rawRate, Math.round(wholesalePricePerGb * 1.25));
-        return { wholesalePricePerGb, retailPricePerGb };
+        const perPanelRetail = pricing.panelKey && botCfg.customVolumePanelRetailPrices ? Number(botCfg.customVolumePanelRetailPrices[pricing.panelKey]) : NaN;
+        let retailPricePerGb;
+        if (Number.isFinite(perPanelRetail) && perPanelRetail > 0) {
+          retailPricePerGb = Math.round(perPanelRetail);
+        } else if (botCfg.customVolumeRetailPricePerGb !== void 0 && Number(botCfg.customVolumeRetailPricePerGb) > 0 && Number(botCfg.customVolumeRetailPricePerGb) >= wholesalePricePerGb) {
+          retailPricePerGb = Math.round(Number(botCfg.customVolumeRetailPricePerGb));
+        } else {
+          retailPricePerGb = Math.max(pricing.rawRatePerGb, Math.round(wholesalePricePerGb * 1.25));
+        }
+        return {
+          wholesalePricePerGb,
+          retailPricePerGb,
+          panelKey: pricing.panelKey,
+          panelLabel: pricing.panelLabel,
+          targetPanel: String(pricing.targetPanel),
+          isPanelEnabled: pricing.isPanelEnabled
+        };
+      }
+      async sendBuyerCustomVolumeStart(bot2, seller, buyerChatId, sessionKey, selectedPanel) {
+        const state = db.getState();
+        if (state.customVolumeEnabled === false) {
+          await bot2.sendMessage(buyerChatId, "\u26A0\uFE0F \u062E\u0631\u06CC\u062F \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A.");
+          return;
+        }
+        const discount = getSellerDiscountForProduct(seller);
+        const enabledPanels = getEnabledCustomVolumePanels(state, seller, discount);
+        if (enabledPanels.length === 0) {
+          await bot2.sendMessage(buyerChatId, "\u26A0\uFE0F \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u0647\u06CC\u0686 \u0633\u0631\u0648\u0631\u06CC \u0628\u0631\u0627\u06CC \u062E\u0631\u06CC\u062F \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u0641\u0639\u0627\u0644 \u0646\u06CC\u0633\u062A.");
+          return;
+        }
+        const defaultDays = Math.max(1, Number(state.customVolumeDefaultDays) || 30);
+        const minGb = Math.max(1, Number(state.customVolumeMinGb) || 1);
+        if (!selectedPanel && enabledPanels.length > 1) {
+          const lines = enabledPanels.map((p) => {
+            const prices2 = this.getCustomVolumePricesForSeller(seller, p.id);
+            return `\u2022 <b>${escapeHtml(p.name)}</b>: <b>${prices2.retailPricePerGb.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> / \u0647\u0631 \u06AF\u06CC\u06AF`;
+          });
+          const inline_keyboard = enabledPanels.map((p) => {
+            const prices2 = this.getCustomVolumePricesForSeller(seller, p.id);
+            return [
+              {
+                text: `${p.name} \u2014 ${prices2.retailPricePerGb.toLocaleString()} \u062A/\u06AF\u06CC\u06AF`,
+                callback_data: `buyer_cvol_panel_${p.id}`,
+                style: "primary"
+              }
+            ];
+          });
+          await bot2.sendMessage(
+            buyerChatId,
+            `\u26A1 <b>\u062E\u0631\u06CC\u062F \u0633\u0631\u0648\u06CC\u0633 \u0628\u0627 \u062D\u062C\u0645 \u0627\u0646\u062A\u062E\u0627\u0628\u06CC \u0634\u0645\u0627:</b>
+
+\u{1F3E2} <b>\u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0628\u0647 \u062A\u0641\u06A9\u06CC\u06A9 \u0633\u0631\u0648\u0631 (\u0627\u0639\u062A\u0628\u0627\u0631 ${defaultDays} \u0631\u0648\u0632\u0647):</b>
+${lines.join("\n")}
+
+\u{1F447} \u0644\u0637\u0641\u0627\u064B \u0627\u0628\u062A\u062F\u0627 <b>\u0633\u0631\u0648\u0631 / \u067E\u0646\u0644 \u0645\u0648\u0631\u062F \u0646\u0638\u0631</b> \u062E\u0648\u062F \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
+            {
+              parse_mode: "HTML",
+              reply_markup: { inline_keyboard }
+            }
+          );
+          return;
+        }
+        const targetKey = selectedPanel && isCustomVolumePanelKey(selectedPanel) ? selectedPanel : enabledPanels[0].id;
+        const prices = this.getCustomVolumePricesForSeller(seller, targetKey);
+        if (!prices.isPanelEnabled) {
+          await bot2.sendMessage(buyerChatId, `\u26A0\uFE0F \u0641\u0631\u0648\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u0631\u0648\u06CC \xAB${escapeHtml(prices.panelLabel)}\xBB \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A.`, { parse_mode: "HTML" });
+          return;
+        }
+        this.userSessionStates.set(sessionKey, {
+          action: "awaiting_custom_volume_gb",
+          data: { panelType: targetKey }
+        });
+        await bot2.sendMessage(
+          buyerChatId,
+          `\u26A1 <b>\u062E\u0631\u06CC\u062F \u0633\u0631\u0648\u06CC\u0633 \u0628\u0627 \u062D\u062C\u0645 \u0627\u0646\u062A\u062E\u0627\u0628\u06CC \u0634\u0645\u0627:</b>
+
+\u{1F3E2} \u0633\u0631\u0648\u0631 \u0627\u0646\u062A\u062E\u0627\u0628\u06CC: <b>${escapeHtml(prices.panelLabel)}</b>
+\u{1F4B0} \u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A: <b>${prices.retailPricePerGb.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> (\u0645\u062F\u062A \u0627\u0639\u062A\u0628\u0627\u0631: ${defaultDays} \u0631\u0648\u0632 | \u062D\u062F\u0627\u0642\u0644: ${minGb} \u06AF\u06CC\u06AF)
+
+\u0644\u0637\u0641\u0627\u064B \u0645\u06CC\u0632\u0627\u0646 \u062D\u062C\u0645 \u062F\u0631\u062E\u0648\u0627\u0633\u062A\u06CC \u062E\u0648\u062F \u0631\u0627 \u0628\u0647 <b>\u0639\u062F\u062F \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</b> (\u0645\u062B\u0644\u0627\u064B: 15 \u06CC\u0627 30 \u06CC\u0627 50) \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
+          {
+            parse_mode: "HTML",
+            reply_markup: {
+              keyboard: [[{ text: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC", style: "danger" }]],
+              resize_keyboard: true
+            }
+          }
+        );
+      }
+      async sendSellerDirectCustomVolumeStart(bot2, seller, buyerChatId, sessionKey, selectedPanel) {
+        const state = db.getState();
+        if (state.customVolumeEnabled === false) {
+          await bot2.sendMessage(buyerChatId, "\u26A0\uFE0F \u062E\u0631\u06CC\u062F \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A.");
+          return;
+        }
+        const discount = getSellerDiscountForProduct(seller);
+        const enabledPanels = getEnabledCustomVolumePanels(state, seller, discount);
+        if (enabledPanels.length === 0) {
+          await bot2.sendMessage(buyerChatId, "\u26A0\uFE0F \u0647\u06CC\u0686 \u067E\u0646\u0644\u06CC \u0628\u0631\u0627\u06CC \u0633\u0641\u0627\u0631\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u0641\u0639\u0627\u0644 \u0646\u06CC\u0633\u062A.");
+          return;
+        }
+        if (!selectedPanel && enabledPanels.length > 1) {
+          const inline_keyboard = enabledPanels.map((p) => [
+            {
+              text: `${p.name} \u2014 ${p.finalPricePerGb.toLocaleString()} \u062A/\u06AF\u06CC\u06AF`,
+              callback_data: `seller_direct_cvol_panel_${p.id}`,
+              style: "success"
+            }
+          ]);
+          inline_keyboard.push([
+            { text: "\u{1F519} \u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u067E\u0646\u0644 \u0645\u062F\u06CC\u0631\u06CC\u062A", callback_data: "admin_panel_main", style: "danger" }
+          ]);
+          await bot2.sendMessage(
+            buyerChatId,
+            `\u26A1 <b>\u0635\u062F\u0648\u0631 \u0645\u0633\u062A\u0642\u06CC\u0645 \u06A9\u0627\u0646\u0641\u06CC\u06AF \u0628\u0627 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 (\u0646\u0631\u062E \u0647\u0645\u06A9\u0627\u0631\u06CC):</b>
+
+\u{1F447} \u0644\u0637\u0641\u0627\u064B \u0627\u0628\u062A\u062F\u0627 <b>\u067E\u0646\u0644 \u0645\u0648\u0631\u062F \u0646\u0638\u0631</b> \u062E\u0648\u062F \u0631\u0627 \u062C\u0647\u062A \u0635\u062F\u0648\u0631 \u0645\u0633\u062A\u0642\u06CC\u0645 \u0627\u0646\u062A\u062E\u0627\u0628 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
+            {
+              parse_mode: "HTML",
+              reply_markup: { inline_keyboard }
+            }
+          );
+          return;
+        }
+        const targetKey = selectedPanel && isCustomVolumePanelKey(selectedPanel) ? selectedPanel : enabledPanels[0].id;
+        const { wholesalePricePerGb, panelLabel } = this.getCustomVolumePricesForSeller(seller, targetKey);
+        this.userSessionStates.set(sessionKey, {
+          action: "seller_direct_cvol_gb",
+          data: { panelType: targetKey }
+        });
+        await bot2.sendMessage(
+          buyerChatId,
+          `\u26A1 <b>\u0635\u062F\u0648\u0631 \u0645\u0633\u062A\u0642\u06CC\u0645 \u06A9\u0627\u0646\u0641\u06CC\u06AF \u0628\u0627 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 (\u0646\u0631\u062E \u0647\u0645\u06A9\u0627\u0631\u06CC):</b>
+
+\u{1F3E2} \u067E\u0646\u0644 \u0627\u0646\u062A\u062E\u0627\u0628\u06CC: <b>${escapeHtml(panelLabel)}</b>
+\u{1F4B0} \u0646\u0631\u062E \u0647\u0645\u06A9\u0627\u0631\u06CC \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0628\u0631\u0627\u06CC \u0634\u0645\u0627: <b>${wholesalePricePerGb.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
+
+\u0644\u0637\u0641\u0627\u064B \u062D\u062C\u0645 \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u062E\u0648\u062F \u0631\u0627 \u0628\u0647 <b>\u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</b> (\u0645\u062B\u0644\u0627\u064B: <code>30</code> \u06CC\u0627 <code>100</code>) \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
+          {
+            parse_mode: "HTML",
+            reply_markup: {
+              keyboard: [[{ text: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC", style: "danger" }]],
+              resize_keyboard: true
+            }
+          }
+        );
       }
       getProductBadge(p) {
         if (!p) return "";
@@ -87432,28 +87804,7 @@ ${refLink}`
             }
             if (text === "\u26A1 \u062E\u0631\u06CC\u062F \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647") {
               this.userSessionStates.delete(sessionKey);
-              const state = db.getState();
-              if (state.customVolumeEnabled === false) {
-                await bot2.sendMessage(buyerChatId, "\u26A0\uFE0F \u062E\u0631\u06CC\u062F \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A.");
-                return;
-              }
-              const { retailPricePerGb } = this.getCustomVolumePricesForSeller(seller);
-              this.userSessionStates.set(sessionKey, { action: "awaiting_custom_volume_gb" });
-              await bot2.sendMessage(
-                buyerChatId,
-                `\u26A1 <b>\u062E\u0631\u06CC\u062F \u0633\u0631\u0648\u06CC\u0633 \u0628\u0627 \u062D\u062C\u0645 \u0627\u0646\u062A\u062E\u0627\u0628\u06CC \u0634\u0645\u0627:</b>
-
-\u{1F4B0} \u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A: <b>${retailPricePerGb.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> (\u0645\u062F\u062A \u0627\u0639\u062A\u0628\u0627\u0631: \u06F3\u06F0 \u0631\u0648\u0632)
-
-\u0644\u0637\u0641\u0627\u064B \u0645\u06CC\u0632\u0627\u0646 \u062D\u062C\u0645 \u062F\u0631\u062E\u0648\u0627\u0633\u062A\u06CC \u062E\u0648\u062F \u0631\u0627 \u0628\u0647 <b>\u0639\u062F\u062F \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</b> (\u0645\u062B\u0644\u0627\u064B: 15 \u06CC\u0627 30 \u06CC\u0627 50) \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
-                {
-                  parse_mode: "HTML",
-                  reply_markup: {
-                    keyboard: [[{ text: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC", style: "danger" }]],
-                    resize_keyboard: true
-                  }
-                }
-              );
+              await this.sendBuyerCustomVolumeStart(bot2, seller, buyerChatId, sessionKey);
               return;
             }
             const issueBuyerFreeTest = async (targetBuyerChatId, targetSeller, targetBuyerRecord, targetIsAdmin, optionId) => {
@@ -87708,14 +88059,30 @@ ${refLink}`
                   await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0631\u0627 \u0628\u0647 \u062A\u0648\u0645\u0627\u0646 \u0648\u0627\u0631\u062F \u06A9\u0646\u06CC\u062F (\u0645\u062B\u0644\u0627\u064B 4500):");
                   return;
                 }
-                botCfg.customVolumeRetailPricePerGb = parsed;
-                db.saveUser(seller);
-                this.userSessionStates.delete(sessionKey);
-                await bot2.sendMessage(
-                  buyerChatId,
-                  `\u2705 \u0646\u0631\u062E \u0641\u0631\u0648\u0634 \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u062F\u0631 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u0628\u0647 <b>${parsed.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`,
-                  { parse_mode: "HTML", reply_markup: getMainKeyboard(seller, true) }
-                );
+                const panelKey = session.data?.panelKey;
+                if (panelKey && isCustomVolumePanelKey(panelKey)) {
+                  botCfg.customVolumePanelRetailPrices = {
+                    ...botCfg.customVolumePanelRetailPrices || {},
+                    [panelKey]: parsed
+                  };
+                  db.saveUser(seller);
+                  this.userSessionStates.delete(sessionKey);
+                  const { panelLabel } = this.getCustomVolumePricesForSeller(seller, panelKey);
+                  await bot2.sendMessage(
+                    buyerChatId,
+                    `\u2705 \u0646\u0631\u062E \u0641\u0631\u0648\u0634 \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u0628\u0631\u0627\u06CC \u067E\u0646\u0644 <b>${escapeHtml(panelLabel)}</b> \u0628\u0647 <b>${parsed.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`,
+                    { parse_mode: "HTML", reply_markup: getMainKeyboard(seller, true) }
+                  );
+                } else {
+                  botCfg.customVolumeRetailPricePerGb = parsed;
+                  db.saveUser(seller);
+                  this.userSessionStates.delete(sessionKey);
+                  await bot2.sendMessage(
+                    buyerChatId,
+                    `\u2705 \u0646\u0631\u062E \u0641\u0631\u0648\u0634 \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u062F\u0631 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u0628\u0647 <b>${parsed.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`,
+                    { parse_mode: "HTML", reply_markup: getMainKeyboard(seller, true) }
+                  );
+                }
                 return;
               }
               if (session.action === "admin_set_support_id") {
@@ -87990,11 +88357,14 @@ ${refLink}`
                 return;
               }
               if (session.action === "seller_direct_cvol_gb") {
-                const gb = parseInt(text.replace(/[۰-۹]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1728)));
+                const gb = parseInt(
+                  text.replace(/[۰-۹]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1728)).replace(/[٠-٩]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1632))
+                );
                 if (isNaN(gb) || gb <= 0 || gb > 1e3) {
                   await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9 \u0639\u062F\u062F \u0645\u0639\u062A\u0628\u0631 \u0628\u06CC\u0646 \u06F1 \u062A\u0627 \u06F1\u06F0\u06F0\u06F0 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0648\u0627\u0631\u062F \u0641\u0631\u0645\u0627\u06CC\u06CC\u062F:");
                   return;
                 }
+                const chosenPanel = session.data?.panelType;
                 this.userSessionStates.delete(sessionKey);
                 await bot2.sendMessage(buyerChatId, `\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0635\u062F\u0648\u0631 \u0645\u0633\u062A\u0642\u06CC\u0645 \u06A9\u0627\u0646\u0641\u06CC\u06AF \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 ${gb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0628\u0627 \u0646\u0631\u062E \u0647\u0645\u06A9\u0627\u0631\u06CC \u0634\u0645\u0627...`, {
                   reply_markup: getMainKeyboard(seller, true)
@@ -88003,6 +88373,7 @@ ${refLink}`
                   const purchase = await executeSellerCustomVolumePurchase({
                     sellerChatId,
                     volumeGb: gb,
+                    panelType: chosenPanel,
                     source: "portal"
                   });
                   const updatedSeller = db.getUser(sellerChatId) || seller;
@@ -88010,7 +88381,7 @@ ${refLink}`
                   await bot2.sendMessage(
                     buyerChatId,
                     `\u2705 <b>\u06A9\u0627\u0646\u0641\u06CC\u06AF \u0645\u0633\u062A\u0642\u06CC\u0645 \u0647\u0645\u06A9\u0627\u0631 (${gb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A) \u0635\u0627\u062F\u0631 \u0634\u062F!</b>
-\u{1F4C9} \u0645\u0628\u0644\u063A \u0647\u0645\u06A9\u0627\u0631\u06CC \u0628\u0647 \u0644\u06CC\u0633\u062A \u0628\u062F\u0647\u06CC \u0634\u0645\u0627 \u0627\u0636\u0627\u0641\u0647 \u06AF\u0631\u062F\u06CC\u062F.
+\u{1F4C9} \u0645\u0628\u0644\u063A \u0647\u0645\u06A9\u0627\u0631\u06CC (<b>${(purchase.price || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>) \u0628\u0647 \u0644\u06CC\u0633\u062A \u0628\u062F\u0647\u06CC \u0634\u0645\u0627 \u0627\u0636\u0627\u0641\u0647 \u06AF\u0631\u062F\u06CC\u062F.
 \u{1F4B0} \u0628\u062F\u0647\u06CC \u0641\u0639\u0644\u06CC \u0634\u0645\u0627: <b>${(updatedSeller.debt || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>`,
                     { parse_mode: "HTML" }
                   );
@@ -88322,12 +88693,27 @@ ${refLink}`
               return;
             }
             if (session && session.action === "awaiting_custom_volume_gb") {
-              const gb = parseInt(text.replace(/[۰-۹]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1728)));
-              if (isNaN(gb) || gb <= 0 || gb > 1e3) {
-                await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9 \u0639\u062F\u062F \u0645\u0639\u062A\u0628\u0631 \u0628\u06CC\u0646 \u06F1 \u062A\u0627 \u06F1\u06F0\u06F0\u06F0 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0648\u0627\u0631\u062F \u0641\u0631\u0645\u0627\u06CC\u06CC\u062F:");
+              const state = db.getState();
+              const minGb = Math.max(1, Number(state.customVolumeMinGb) || 1);
+              const defaultDays = Math.max(1, Number(state.customVolumeDefaultDays) || 30);
+              const gb = parseInt(
+                text.replace(/[۰-۹]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1728)).replace(/[٠-٩]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1632))
+              );
+              if (isNaN(gb) || gb < minGb || gb > 1e3) {
+                await bot2.sendMessage(buyerChatId, `\u274C \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9 \u0639\u062F\u062F \u0645\u0639\u062A\u0628\u0631 \u0628\u06CC\u0646 ${minGb} \u062A\u0627 \u06F1\u06F0\u06F0\u06F0 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0648\u0627\u0631\u062F \u0641\u0631\u0645\u0627\u06CC\u06CC\u062F:`);
                 return;
               }
-              const { wholesalePricePerGb, retailPricePerGb } = this.getCustomVolumePricesForSeller(seller);
+              const selectedPanelType = session.data?.panelType;
+              const cvolPrices = this.getCustomVolumePricesForSeller(seller, selectedPanelType);
+              if (!cvolPrices.isPanelEnabled) {
+                this.userSessionStates.delete(sessionKey);
+                await bot2.sendMessage(buyerChatId, `\u26A0\uFE0F \u0641\u0631\u0648\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u0631\u0648\u06CC \xAB${escapeHtml(cvolPrices.panelLabel)}\xBB \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.`, {
+                  parse_mode: "HTML",
+                  reply_markup: getMainKeyboard(seller, isUserAdmin2)
+                });
+                return;
+              }
+              const { wholesalePricePerGb, retailPricePerGb, panelLabel, targetPanel } = cvolPrices;
               const totalRetailPrice = gb * retailPricePerGb;
               const totalWholesalePrice = gb * wholesalePricePerGb;
               const buyerBalance = buyerRecord.balance || 0;
@@ -88340,12 +88726,13 @@ ${refLink}`
                   buyerUsername: buyerRecord.username || "",
                   buyerName: buyerRecord.name || "\u0645\u0634\u062A\u0631\u06CC",
                   type: "custom_volume",
+                  panelType: targetPanel,
                   volumeGb: gb,
-                  durationDays: 30,
+                  durationDays: defaultDays,
                   retailPrice: totalRetailPrice,
                   wholesalePrice: totalWholesalePrice,
                   profit: Math.max(0, totalRetailPrice - totalWholesalePrice),
-                  productName: `\u0633\u0631\u0648\u06CC\u0633 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 ${gb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A`,
+                  productName: `\u0633\u0631\u0648\u06CC\u0633 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 ${gb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A (${panelLabel})`,
                   status: "pending",
                   createdAt: (/* @__PURE__ */ new Date()).toISOString()
                 };
@@ -88355,7 +88742,7 @@ ${refLink}`
                 this.userSessionStates.delete(sessionKey);
                 await bot2.sendMessage(
                   buyerChatId,
-                  `\u23F3 \u0645\u0628\u0644\u063A <b>${totalRetailPrice.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> \u0627\u0632 \u06A9\u06CC\u0641 \u067E\u0648\u0644 \u0634\u0645\u0627 \u06A9\u0633\u0631 \u0634\u062F. \u062F\u0631 \u062D\u0627\u0644 \u0633\u0627\u062E\u062A \u0633\u0631\u0648\u06CC\u0633 ${gb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A...`,
+                  `\u23F3 \u0645\u0628\u0644\u063A <b>${totalRetailPrice.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> \u0627\u0632 \u06A9\u06CC\u0641 \u067E\u0648\u0644 \u0634\u0645\u0627 \u06A9\u0633\u0631 \u0634\u062F. \u062F\u0631 \u062D\u0627\u0644 \u0633\u0627\u062E\u062A \u0633\u0631\u0648\u06CC\u0633 ${gb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0631\u0648\u06CC <b>${escapeHtml(panelLabel)}</b>...`,
                   { parse_mode: "HTML", reply_markup: getMainKeyboard(seller, isUserAdmin2) }
                 );
                 await this.fulfillResellerOrder(sellerChatId, orderId);
@@ -88366,21 +88753,24 @@ ${refLink}`
                 action: "awaiting_receipt",
                 data: {
                   type: "custom_volume",
+                  panelType: targetPanel,
                   volumeGb: gb,
-                  durationDays: 30,
+                  durationDays: defaultDays,
                   retailPrice: totalRetailPrice,
                   payableAmount,
                   usedWalletAmount: buyerBalance > 0 ? buyerBalance : 0,
                   wholesalePrice: totalWholesalePrice,
-                  productName: `\u0633\u0631\u0648\u06CC\u0633 \u0633\u0641\u0627\u0631\u0634\u06CC ${gb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A`
+                  productName: `\u0633\u0631\u0648\u06CC\u0633 \u0633\u0641\u0627\u0631\u0634\u06CC ${gb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A (${panelLabel})`
                 }
               });
               const cardNum = (botCfg.cardNumber || "").trim() || "\u0634\u0645\u0627\u0631\u0647 \u06A9\u0627\u0631\u062A \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631 \u0641\u0631\u0648\u0634\u06AF\u0627\u0647 \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A";
               const cardHolder = (botCfg.cardHolder || "").trim() || "\u0645\u062F\u06CC\u0631 \u0641\u0631\u0648\u0634\u06AF\u0627\u0647";
               await bot2.sendMessage(
                 buyerChatId,
-                `\u2705 <b>\u0633\u0641\u0627\u0631\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 ${gb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A (\u06F3\u06F0 \u0631\u0648\u0632\u0647) \u0622\u0645\u0627\u062F\u0647 \u067E\u0631\u062F\u0627\u062E\u062A \u0627\u0633\u062A:</b>
+                `\u2705 <b>\u0633\u0641\u0627\u0631\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 ${gb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A (${defaultDays} \u0631\u0648\u0632\u0647) \u0622\u0645\u0627\u062F\u0647 \u067E\u0631\u062F\u0627\u062E\u062A \u0627\u0633\u062A:</b>
 
+\u{1F3E2} \u0633\u0631\u0648\u0631 \u0627\u0646\u062A\u062E\u0627\u0628\u06CC: <b>${escapeHtml(panelLabel)}</b>
+\u{1F3F7} \u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF: <b>${retailPricePerGb.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
 \u{1F4B0} \u0642\u06CC\u0645\u062A \u06A9\u0644: <b>${totalRetailPrice.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
 ` + (buyerBalance > 0 ? `\u{1F45B} \u06A9\u0633\u0631 \u0627\u0632 \u06A9\u06CC\u0641 \u067E\u0648\u0644: <b>${buyerBalance.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
 \u{1F4B5} \u0645\u0628\u0644\u063A \u0642\u0627\u0628\u0644 \u0648\u0627\u0631\u06CC\u0632: <b>${payableAmount.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
@@ -88477,6 +88867,7 @@ ${refLink}`
                 type: orderData.type || "product",
                 productId: orderData.productId,
                 productName: orderData.productName,
+                panelType: orderData.panelType,
                 volumeGb: orderData.volumeGb,
                 durationDays: orderData.durationDays,
                 retailPrice: orderData.retailPrice,
@@ -88792,23 +89183,14 @@ ${refLink}`
             if (data === "open_cvol") {
               await bot2.answerCallbackQuery(query.id).catch(() => {
               });
-              const { retailPricePerGb } = this.getCustomVolumePricesForSeller(seller);
-              this.userSessionStates.set(sessionKey, { action: "awaiting_custom_volume_gb" });
-              await bot2.sendMessage(
-                buyerChatId,
-                `\u26A1 <b>\u062E\u0631\u06CC\u062F \u0633\u0631\u0648\u06CC\u0633 \u0628\u0627 \u062D\u062C\u0645 \u0627\u0646\u062A\u062E\u0627\u0628\u06CC \u0634\u0645\u0627:</b>
-
-\u{1F4B0} \u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A: <b>${retailPricePerGb.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> (\u0645\u062F\u062A \u0627\u0639\u062A\u0628\u0627\u0631: \u06F3\u06F0 \u0631\u0648\u0632)
-
-\u0644\u0637\u0641\u0627\u064B \u0645\u06CC\u0632\u0627\u0646 \u062D\u062C\u0645 \u062F\u0631\u062E\u0648\u0627\u0633\u062A\u06CC \u062E\u0648\u062F \u0631\u0627 \u0628\u0647 <b>\u0639\u062F\u062F \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</b> (\u0645\u062B\u0644\u0627\u064B: 15 \u06CC\u0627 30 \u06CC\u0627 50) \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
-                {
-                  parse_mode: "HTML",
-                  reply_markup: {
-                    keyboard: [[{ text: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC", style: "danger" }]],
-                    resize_keyboard: true
-                  }
-                }
-              );
+              await this.sendBuyerCustomVolumeStart(bot2, seller, buyerChatId, sessionKey);
+              return;
+            }
+            if (data.startsWith("buyer_cvol_panel_")) {
+              const panelKey = data.replace("buyer_cvol_panel_", "");
+              await bot2.answerCallbackQuery(query.id).catch(() => {
+              });
+              await this.sendBuyerCustomVolumeStart(bot2, seller, buyerChatId, sessionKey, panelKey);
               return;
             }
             if (data.startsWith("select_prod_") || data.startsWith("buy_prod_")) {
@@ -89039,7 +89421,7 @@ ${refLink}`
                 wholesalePrice = prices.wholesalePrice;
                 retailPrice = prices.retailPrice;
               } else {
-                const cvol = this.getCustomVolumePricesForSeller(seller);
+                const cvol = this.getCustomVolumePricesForSeller(seller, purchase?.panelType || ord?.panelType);
                 wholesalePrice = Math.round(volGb * cvol.wholesalePricePerGb);
                 retailPrice = ord?.retailPrice && ord.retailPrice > 0 ? ord.retailPrice : Math.round(volGb * cvol.retailPricePerGb);
               }
@@ -89108,7 +89490,7 @@ ${refLink}`
                 wholesalePrice = prices.wholesalePrice;
                 retailPrice = prices.retailPrice;
               } else {
-                const cvol = this.getCustomVolumePricesForSeller(seller);
+                const cvol = this.getCustomVolumePricesForSeller(seller, purchase?.panelType || ord?.panelType);
                 wholesalePrice = Math.round(volGb * cvol.wholesalePricePerGb);
                 retailPrice = ord?.retailPrice && ord.retailPrice > 0 ? ord.retailPrice : Math.round(volGb * cvol.retailPricePerGb);
               }
@@ -89443,7 +89825,7 @@ ${refLink}`
                 wholesalePrice = prices.wholesalePrice;
                 retailPrice = prices.retailPrice;
               } else {
-                const cvol = this.getCustomVolumePricesForSeller(seller);
+                const cvol = this.getCustomVolumePricesForSeller(seller, purchase?.panelType || ord?.panelType);
                 wholesalePrice = Math.round(volGb * cvol.wholesalePricePerGb);
                 retailPrice = ord?.retailPrice || Math.round(volGb * cvol.retailPricePerGb);
               }
@@ -89695,23 +90077,15 @@ ${refLink}`
               if (!isFromAdmin) return;
               await bot2.answerCallbackQuery(query.id).catch(() => {
               });
-              const { wholesalePricePerGb } = this.getCustomVolumePricesForSeller(seller);
-              this.userSessionStates.set(sessionKey, { action: "seller_direct_cvol_gb" });
-              await bot2.sendMessage(
-                buyerChatId,
-                `\u26A1 <b>\u0635\u062F\u0648\u0631 \u0645\u0633\u062A\u0642\u06CC\u0645 \u06A9\u0627\u0646\u0641\u06CC\u06AF \u0628\u0627 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 (\u0646\u0631\u062E \u0647\u0645\u06A9\u0627\u0631\u06CC):</b>
-
-\u{1F4B0} \u0646\u0631\u062E \u0647\u0645\u06A9\u0627\u0631\u06CC \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0628\u0631\u0627\u06CC \u0634\u0645\u0627: <b>${wholesalePricePerGb.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
-
-\u0644\u0637\u0641\u0627\u064B \u062D\u062C\u0645 \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u062E\u0648\u062F \u0631\u0627 \u0628\u0647 <b>\u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</b> (\u0645\u062B\u0644\u0627\u064B: <code>30</code> \u06CC\u0627 <code>100</code>) \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
-                {
-                  parse_mode: "HTML",
-                  reply_markup: {
-                    keyboard: [[{ text: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC", style: "danger" }]],
-                    resize_keyboard: true
-                  }
-                }
-              );
+              await this.sendSellerDirectCustomVolumeStart(bot2, seller, buyerChatId, sessionKey);
+              return;
+            }
+            if (data.startsWith("seller_direct_cvol_panel_")) {
+              if (!isFromAdmin) return;
+              const panelKey = data.replace("seller_direct_cvol_panel_", "");
+              await bot2.answerCallbackQuery(query.id).catch(() => {
+              });
+              await this.sendSellerDirectCustomVolumeStart(bot2, seller, buyerChatId, sessionKey, panelKey);
               return;
             }
             if (data.startsWith("child_approve_")) {
@@ -89924,13 +90298,27 @@ ${fulfillRes.message}`,
                   }
                 ]);
               }
-              inline_keyboard.push([
-                {
-                  text: `\u26A1 \u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 | \u062E\u0631\u06CC\u062F: ${wholesalePricePerGb.toLocaleString()} | \u0641\u0631\u0648\u0634: ${retailPricePerGb.toLocaleString()} \u062A`,
-                  callback_data: "admin_edit_cvol_price",
-                  style: "success"
+              const enabledCvolPanels = getEnabledCustomVolumePanels(db.getState(), seller, getSellerDiscountForProduct(seller));
+              if (enabledCvolPanels.length > 0) {
+                for (const p of enabledCvolPanels) {
+                  const pRates = this.getCustomVolumePricesForSeller(seller, p.id);
+                  inline_keyboard.push([
+                    {
+                      text: `\u26A1 ${p.shortName} (\u0647\u0631 \u06AF\u06CC\u06AF) | \u062E\u0631\u06CC\u062F: ${pRates.wholesalePricePerGb.toLocaleString()} | \u0641\u0631\u0648\u0634: ${pRates.retailPricePerGb.toLocaleString()} \u062A`,
+                      callback_data: `admin_edit_cvol_panel_${p.id}`,
+                      style: "success"
+                    }
+                  ]);
                 }
-              ]);
+              } else {
+                inline_keyboard.push([
+                  {
+                    text: `\u26A1 \u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 | \u062E\u0631\u06CC\u062F: ${wholesalePricePerGb.toLocaleString()} | \u0641\u0631\u0648\u0634: ${retailPricePerGb.toLocaleString()} \u062A`,
+                    callback_data: "admin_edit_cvol_price",
+                    style: "success"
+                  }
+                ]);
+              }
               inline_keyboard.push([{ text: "\u{1F519} \u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u067E\u0646\u0644 \u0645\u062F\u06CC\u0631\u06CC\u062A", callback_data: "admin_main", style: "danger" }]);
               await bot2.sendMessage(buyerChatId, msg, { parse_mode: "HTML", reply_markup: { inline_keyboard } });
               return;
@@ -89957,15 +90345,19 @@ ${fulfillRes.message}`,
               );
               return;
             }
-            if (data === "admin_edit_cvol_price") {
+            if (data === "admin_edit_cvol_price" || data.startsWith("admin_edit_cvol_panel_")) {
               if (!isFromAdmin) return;
-              const { wholesalePricePerGb, retailPricePerGb } = this.getCustomVolumePricesForSeller(seller);
+              const panelKey = data.startsWith("admin_edit_cvol_panel_") ? data.replace("admin_edit_cvol_panel_", "") : void 0;
+              const { wholesalePricePerGb, retailPricePerGb, panelLabel } = this.getCustomVolumePricesForSeller(seller, panelKey);
               await bot2.answerCallbackQuery(query.id).catch(() => {
               });
-              this.userSessionStates.set(sessionKey, { action: "admin_set_cvol_price" });
+              this.userSessionStates.set(sessionKey, {
+                action: "admin_set_cvol_price",
+                data: panelKey ? { panelKey } : void 0
+              });
               await bot2.sendMessage(
                 buyerChatId,
-                `\u26A1 <b>\u062A\u063A\u06CC\u06CC\u0631 \u0646\u0631\u062E \u0641\u0631\u0648\u0634 \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647:</b>
+                `\u26A1 <b>\u062A\u063A\u06CC\u06CC\u0631 \u0646\u0631\u062E \u0641\u0631\u0648\u0634 \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647${panelKey ? ` (${escapeHtml(panelLabel)})` : ""}:</b>
 
 \u{1F4C9} \u0646\u0631\u062E \u062E\u0631\u06CC\u062F \u0639\u0645\u062F\u0647 \u0634\u0645\u0627: <b>${wholesalePricePerGb.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
 \u{1F4B5} \u0646\u0631\u062E \u0641\u0631\u0648\u0634 \u0641\u0639\u0644\u06CC \u0628\u0647 \u0645\u0634\u062A\u0631\u06CC: <b>${retailPricePerGb.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
@@ -90307,6 +90699,7 @@ ${fulfillRes.message}`,
               volumeGb: order.volumeGb,
               durationDays: order.durationDays || 30,
               customName: cleanCustomName,
+              panelType: order.panelType,
               source: "api"
             });
           } else if (order.productId || order.type === "product") {
@@ -90319,6 +90712,7 @@ ${fulfillRes.message}`,
                   volumeGb: order.volumeGb,
                   durationDays: order.durationDays || 30,
                   customName: cleanCustomName,
+                  panelType: order.panelType,
                   source: "api"
                 });
               } else {
@@ -90331,6 +90725,7 @@ ${fulfillRes.message}`,
               volumeGb: order.volumeGb,
               durationDays: order.durationDays || 30,
               customName: cleanCustomName,
+              panelType: order.panelType,
               source: "api"
             });
           } else {
@@ -90766,13 +91161,19 @@ async function executeSellerCustomVolumePurchase(params) {
     throw new Error("\u0642\u0627\u0628\u0644\u06CC\u062A \u0633\u0641\u0627\u0631\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A.");
   }
   const vol = Math.max(1, Math.round(Number(volumeGb)));
-  const dur = Math.max(1, Math.round(Number(durationDays || state.customVolumeDefaultDays || 30)));
-  const rawRatePerGb = user.customVolumePricePerGb || state.customVolumePricePerGb || 3e3;
-  const sellerDiscount = getSellerDiscountForProduct(user);
-  let finalRatePerGb = rawRatePerGb;
-  if (sellerDiscount > 0) {
-    finalRatePerGb = Math.max(0, Math.round(rawRatePerGb * (1 - sellerDiscount / 100)));
+  const minGb = Math.max(1, Math.round(Number(state.customVolumeMinGb) || 1));
+  if (vol < minGb) {
+    throw new Error(`\u062D\u062F\u0627\u0642\u0644 \u062D\u062C\u0645 \u0642\u0627\u0628\u0644 \u0633\u0641\u0627\u0631\u0634 ${minGb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0645\u06CC\u200C\u0628\u0627\u0634\u062F.`);
   }
+  const dur = Math.max(1, Math.round(Number(durationDays || state.customVolumeDefaultDays || 30)));
+  const sellerDiscount = getSellerDiscountForProduct(user);
+  const pricing = resolveCustomVolumePanelPricing(state, user, sellerDiscount, panelType);
+  if (!pricing.isPanelEnabled) {
+    throw new Error(`\u0641\u0631\u0648\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u0631\u0648\u06CC \u067E\u0646\u0644 \xAB${pricing.panelLabel}\xBB \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A.`);
+  }
+  const targetPanel = pricing.targetPanel;
+  const rawRatePerGb = pricing.rawRatePerGb;
+  const finalRatePerGb = pricing.finalRatePerGb;
   const finalPrice = Math.round(vol * finalRatePerGb);
   if (!isSellerUnlimitedLimit(user)) {
     const currentDebt = user.debt || 0;
@@ -90781,17 +91182,7 @@ async function executeSellerCustomVolumePurchase(params) {
       throw new Error(`\u0633\u0642\u0641 \u0627\u0639\u062A\u0628\u0627\u0631 \u0645\u062C\u0627\u0632 \u062E\u0631\u06CC\u062F \u0647\u0645\u06A9\u0627\u0631 \u067E\u0631 \u0634\u062F\u0647 \u0627\u0633\u062A! (\u0628\u062F\u0647\u06CC \u0641\u0639\u0644\u06CC: ${currentDebt.toLocaleString()} \u062A\u0648\u0645\u0627\u0646 / \u0633\u0642\u0641: ${limit.toLocaleString()} \u062A\u0648\u0645\u0627\u0646)`);
     }
   }
-  let targetPanel = panelType || state.customVolumePanelType || "mrocean";
-  if (!panelType && !state.customVolumePanelType) {
-    if (state.mroceanPanel?.url && state.mroceanPanel?.enabled !== false) {
-      targetPanel = "mrocean";
-    } else if (state.activePanelMode) {
-      targetPanel = state.activePanelMode === "xui" ? "sanaei" : state.activePanelMode;
-    } else {
-      targetPanel = "sanaei";
-    }
-  }
-  const packageName = `\u0633\u0641\u0627\u0631\u0634 \u062F\u0644\u062E\u0648\u0627\u0647 ${vol} \u06AF\u06CC\u06AF (${dur} \u0631\u0648\u0632)`;
+  const packageName = `\u0633\u0641\u0627\u0631\u0634 \u062F\u0644\u062E\u0648\u0627\u0647 ${vol} \u06AF\u06CC\u06AF (${dur} \u0631\u0648\u0632) - ${pricing.panelLabel}`;
   const cleanCustomName = customName ? sanitizeCustomConfigName(customName) : void 0;
   const clientResult = await multiPanel.createClientConfig({
     user,
@@ -90835,7 +91226,7 @@ async function executeSellerCustomVolumePurchase(params) {
     type: "purchase",
     amount: finalPrice,
     direction: "debit",
-    description: `\u0633\u0641\u0627\u0631\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 ${vol} GB (${dur} \u0631\u0648\u0632) \u0628\u0627 \u0646\u0631\u062E ${finalRatePerGb.toLocaleString()} \u062A/\u06AF\u06CC\u06AF${source === "api" ? " - \u0648\u0628\u200C\u0633\u0631\u0648\u06CC\u0633 API" : ""}`,
+    description: `\u0633\u0641\u0627\u0631\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 ${vol} GB (${dur} \u0631\u0648\u0632) [${pricing.panelLabel}] \u0628\u0627 \u0646\u0631\u062E ${finalRatePerGb.toLocaleString()} \u062A/\u06AF\u06CC\u06AF${source === "api" ? " - \u0648\u0628\u200C\u0633\u0631\u0648\u06CC\u0633 API" : ""}`,
     configName: newPurchase.name,
     volumeGb: vol,
     balanceAfter: user.balance,
@@ -90848,11 +91239,11 @@ async function executeSellerCustomVolumePurchase(params) {
     const mainLink = newPurchase.subUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || "";
     const notifyMsg = `${headerMsg}
 
-\u{1F4E6} <b>\u0633\u0631\u0648\u06CC\u0633:</b> ${newPurchase.name}
+\u{1F4E6} <b>\u0633\u0631\u0648\u06CC\u0633:</b> ${escapeHtml2(newPurchase.name)}
 \u{1F4CA} <b>\u062D\u062C\u0645:</b> ${vol} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A (${dur} \u0631\u0648\u0632)
 \u{1F3F7} <b>\u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF:</b> ${finalRatePerGb.toLocaleString()} \u062A\u0648\u0645\u0627\u0646
 \u{1F4B0} <b>\u0645\u0628\u0644\u063A \u062B\u0628\u062A\u200C\u0634\u062F\u0647 \u062F\u0631 \u0628\u062F\u0647\u06CC:</b> ${finalPrice.toLocaleString()} \u062A\u0648\u0645\u0627\u0646
-\u{1F3E2} <b>\u067E\u0646\u0644:</b> ${targetPanel}
+\u{1F3E2} <b>\u067E\u0646\u0644:</b> ${escapeHtml2(pricing.panelLabel)}
 \u{1F4C9} <b>\u0628\u062F\u0647\u06CC \u062C\u062F\u06CC\u062F:</b> ${(user.debt || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646
 
 ` + (mainLink ? `\u{1F517} <b>\u0644\u06CC\u0646\u06A9 \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646 \u0635\u0627\u062F\u0631 \u0634\u062F\u0647:</b>
@@ -90863,6 +91254,106 @@ async function executeSellerCustomVolumePurchase(params) {
     });
   }
   return newPurchase;
+}
+function sendSellerCustomVolumeMenu(chatId, userObj, selectedPanel) {
+  if (!bot) return;
+  const stateObj = db.getState();
+  if (stateObj.customVolumeEnabled === false) {
+    bot.sendMessage(chatId, "\u274C \u0642\u0627\u0628\u0644\u06CC\u062A \u0633\u0641\u0627\u0631\u0634 \u0628\u0627 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631\u06CC\u062A \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.");
+    return;
+  }
+  if (!isSellerUnlimitedLimit(userObj)) {
+    const currentDebt = userObj.debt || 0;
+    const limit = userObj.debtLimit !== void 0 && userObj.debtLimit > 0 ? userObj.debtLimit : 1e6;
+    if (currentDebt >= limit) {
+      bot.sendMessage(chatId, `\u274C \u062E\u0637\u0627: \u0633\u0642\u0641 \u0628\u062F\u0647\u06CC \u0645\u062C\u0627\u0632 \u0634\u0645\u0627 \u0628\u0647 \u067E\u0627\u06CC\u0627\u0646 \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A!
+
+\u0628\u062F\u0647\u06CC \u0634\u0645\u0627: ${currentDebt.toLocaleString()} \u062A\u0648\u0645\u0627\u0646
+\u0633\u0642\u0641 \u0645\u062C\u0627\u0632: ${limit.toLocaleString()} \u062A\u0648\u0645\u0627\u0646
+
+\u0644\u0637\u0641\u0627\u064B \u062C\u0647\u062A \u062A\u0633\u0648\u06CC\u0647 \u06CC\u0627 \u0627\u0641\u0632\u0627\u06CC\u0634 \u0633\u0642\u0641 \u0628\u0627 \u0645\u062F\u06CC\u0631\u06CC\u062A \u062F\u0631 \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627\u0634\u06CC\u062F.`);
+      return;
+    }
+  }
+  const sellerDiscount = getSellerDiscountForProduct(userObj);
+  const enabledPanels = getEnabledCustomVolumePanels(stateObj, userObj, sellerDiscount);
+  if (enabledPanels.length === 0) {
+    bot.sendMessage(chatId, "\u274C \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u0647\u06CC\u0686 \u067E\u0646\u0644\u06CC \u0628\u0631\u0627\u06CC \u0633\u0641\u0627\u0631\u0634 \u0628\u0627 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u0641\u0639\u0627\u0644 \u0646\u06CC\u0633\u062A.");
+    return;
+  }
+  const defaultDays = stateObj.customVolumeDefaultDays || 30;
+  const minGb = Math.max(1, Number(stateObj.customVolumeMinGb) || 1);
+  if (!selectedPanel && enabledPanels.length > 1) {
+    const lines = enabledPanels.map(
+      (p) => `\u2022 <b>${escapeHtml2(p.name)}</b>: <code>${p.finalPricePerGb.toLocaleString()}</code> \u062A\u0648\u0645\u0627\u0646 / \u0647\u0631 \u06AF\u06CC\u06AF`
+    );
+    const msg2 = `\u26A1 <b>\u0633\u0641\u0627\u0631\u0634 \u0622\u0646\u06CC \u0633\u0631\u0648\u06CC\u0633 \u0628\u0631 \u0627\u0633\u0627\u0633 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 (\u0648\u06CC\u0698\u0647 \u0647\u0645\u06A9\u0627\u0631\u0627\u0646)</b>
+
+\u{1F3E2} <b>\u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0628\u0647 \u062A\u0641\u06A9\u06CC\u06A9 \u0647\u0631 \u067E\u0646\u0644:</b>
+${lines.join("\n")}
+
+` + (sellerDiscount > 0 ? `\u{1F381} <i>\u062A\u062E\u0641\u06CC\u0641 \u0647\u0645\u06A9\u0627\u0631\u06CC \u0634\u0645\u0627 (${sellerDiscount}\u066A) \u0631\u0648\u06CC \u0646\u0631\u062E\u200C\u0647\u0627\u06CC \u0628\u0627\u0644\u0627 \u0627\u0639\u0645\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.</i>
+` : "") + `\u23F3 <b>\u0645\u062F\u062A \u0627\u0639\u062A\u0628\u0627\u0631 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636:</b> ${defaultDays} \u0631\u0648\u0632 | \u{1F4E6} <b>\u062D\u062F\u0627\u0642\u0644 \u062D\u062C\u0645:</b> ${minGb} \u06AF\u06CC\u06AF
+
+\u{1F447} \u0644\u0637\u0641\u0627\u064B \u0627\u0628\u062A\u062F\u0627 <b>\u067E\u0646\u0644 \u0645\u0648\u0631\u062F \u0646\u0638\u0631</b> \u062E\u0648\u062F \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u0646\u0645\u0627\u06CC\u06CC\u062F:`;
+    const inlineKeyboard2 = enabledPanels.map((p) => [
+      {
+        text: `${p.name} \u2014 ${p.finalPricePerGb.toLocaleString()} \u062A/\u06AF\u06CC\u06AF`,
+        callback_data: `seller_cvol_panel_${p.id}`
+      }
+    ]);
+    bot.sendMessage(chatId, msg2, {
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: inlineKeyboard2 }
+    });
+    return;
+  }
+  const targetPanelKey = selectedPanel && isCustomVolumePanelKey(selectedPanel) ? selectedPanel : enabledPanels[0].id;
+  const pricing = resolveCustomVolumePanelPricing(stateObj, userObj, sellerDiscount, targetPanelKey);
+  if (!pricing.isPanelEnabled) {
+    bot.sendMessage(chatId, `\u274C \u0641\u0631\u0648\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u0631\u0648\u06CC \u067E\u0646\u0644 \xAB${escapeHtml2(pricing.panelLabel)}\xBB \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0627\u0633\u062A.`);
+    return;
+  }
+  const finalRatePerGb = pricing.finalRatePerGb;
+  const rawRatePerGb = pricing.rawRatePerGb;
+  const msg = `\u26A1 <b>\u0633\u0641\u0627\u0631\u0634 \u0622\u0646\u06CC \u0633\u0631\u0648\u06CC\u0633 \u0628\u0631 \u0627\u0633\u0627\u0633 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 (\u0648\u06CC\u0698\u0647 \u0647\u0645\u06A9\u0627\u0631\u0627\u0646)</b>
+
+\u{1F3E2} <b>\u067E\u0646\u0644 \u0627\u0646\u062A\u062E\u0627\u0628\u06CC:</b> ${escapeHtml2(pricing.panelLabel)}
+\u{1F4B0} <b>\u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0628\u0631\u0627\u06CC \u0634\u0645\u0627:</b> <code>${finalRatePerGb.toLocaleString()}</code> \u062A\u0648\u0645\u0627\u0646` + (sellerDiscount > 0 ? ` <i>(\u0628\u0627 ${sellerDiscount}\u066A \u062A\u062E\u0641\u06CC\u0641 \u0627\u0632 \u0646\u0631\u062E \u067E\u0627\u06CC\u0647 ${rawRatePerGb.toLocaleString()} \u062A)</i>
+` : `
+`) + `\u23F3 <b>\u0645\u062F\u062A \u0627\u0639\u062A\u0628\u0627\u0631 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636:</b> ${defaultDays} \u0631\u0648\u0632 | \u{1F4E6} <b>\u062D\u062F\u0627\u0642\u0644 \u062D\u062C\u0645:</b> ${minGb} \u06AF\u06CC\u06AF
+
+\u{1F447} \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9\u06CC \u0627\u0632 \u0628\u0633\u062A\u0647\u200C\u0647\u0627\u06CC \u0633\u0631\u06CC\u0639 \u0632\u06CC\u0631 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F \u06CC\u0627 \u06AF\u0632\u06CC\u0646\u0647 <b>\u0648\u0631\u0648\u062F \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647</b> \u0631\u0627 \u0644\u0645\u0633 \u0646\u0645\u0627\u06CC\u06CC\u062F:`;
+  const quickGbs = [10, 20, 30, 50, 80, 100].filter((gb) => gb >= minGb);
+  const inlineKeyboard = [];
+  for (let i = 0; i < quickGbs.length; i += 2) {
+    const row = [];
+    row.push({
+      text: `\u{1F4E6} ${quickGbs[i]} \u06AF\u06CC\u06AF (${(quickGbs[i] * finalRatePerGb).toLocaleString()} \u062A)`,
+      callback_data: `seller_cvol_buy_${targetPanelKey}_${quickGbs[i]}`
+    });
+    if (i + 1 < quickGbs.length) {
+      row.push({
+        text: `\u{1F4E6} ${quickGbs[i + 1]} \u06AF\u06CC\u06AF (${(quickGbs[i + 1] * finalRatePerGb).toLocaleString()} \u062A)`,
+        callback_data: `seller_cvol_buy_${targetPanelKey}_${quickGbs[i + 1]}`
+      });
+    }
+    inlineKeyboard.push(row);
+  }
+  inlineKeyboard.push([
+    { text: "\u270F\uFE0F \u0648\u0631\u0648\u062F \u062D\u062C\u0645 \u062F\u0633\u062A\u06CC (\u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u062F\u0644\u062E\u0648\u0627\u0647)", callback_data: `seller_cvol_manual_${targetPanelKey}` }
+  ]);
+  if (enabledPanels.length > 1) {
+    inlineKeyboard.push([
+      { text: "\u{1F519} \u062A\u063A\u06CC\u06CC\u0631 \u067E\u0646\u0644", callback_data: "seller_open_cvol" }
+    ]);
+  }
+  bot.sendMessage(chatId, msg, {
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: inlineKeyboard
+    }
+  });
 }
 function getProductButtonText(user, p) {
   try {
@@ -91065,9 +91556,9 @@ async function cancelSellerPurchase(sellerChatId, purchaseId) {
     if (originalVolGb > 0 && originalPrice > 0) {
       ratePerGb = Math.round(originalPrice / originalVolGb);
     } else {
-      const baseRate = user.customVolumePricePerGb || state.customVolumePricePerGb || 3e3;
       const discount = getSellerDiscountForProduct(user);
-      ratePerGb = discount > 0 ? Math.max(1, Math.round(baseRate * (1 - discount / 100))) : baseRate;
+      const fallbackPricing = resolveCustomVolumePanelPricing(state, user, discount, purchase.panelType);
+      ratePerGb = Math.max(1, fallbackPricing.finalRatePerGb);
     }
   }
   const rawUsedGb = usedBytes / ONE_GB_BYTES;
@@ -94002,17 +94493,20 @@ ${inboundText}
         return;
       }
       if (userSg && userSg.action === "seller_custom_volume_gb" && text && !text.startsWith("/")) {
-        const volNum = parseInt(text.replace(/[^0-9]/g, ""));
+        const normalizedDigits = text.replace(/[۰-۹]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1728)).replace(/[٠-٩]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1632));
+        const volNum = parseInt(normalizedDigits.replace(/[^0-9]/g, ""));
         if (isNaN(volNum) || volNum <= 0) {
           bot.sendMessage(chatId, "\u274C \u062D\u062C\u0645 \u0648\u0627\u0631\u062F \u0634\u062F\u0647 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u0645\u0642\u062F\u0627\u0631 \u062D\u062C\u0645 \u0631\u0627 \u0628\u0647 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0628\u0647 \u0635\u0648\u0631\u062A \u0639\u062F\u062F\u06CC \u0627\u0631\u0633\u0627\u0644 \u0641\u0631\u0645\u0627\u06CC\u06CC\u062F (\u0645\u062B\u0644\u0627\u064B: 15 \u06CC\u0627 25):");
           return;
         }
+        const chosenPanel = userSg.panelType;
         userSession.delete(chatId);
         const loadingMsg = await bot.sendMessage(chatId, `\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u062B\u0628\u062A \u0633\u0641\u0627\u0631\u0634 \u0648 \u0627\u06CC\u062C\u0627\u062F \u06A9\u0627\u0646\u0641\u06CC\u06AF \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u0628\u0627 \u062D\u062C\u0645 ${volNum} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A...`);
         try {
           const newPurchase = await executeSellerCustomVolumePurchase({
             sellerChatId: chatId,
-            volumeGb: volNum
+            volumeGb: volNum,
+            panelType: chosenPanel
           });
           await sendCleanCustomerConfigMessage(chatId, newPurchase);
           bot.deleteMessage(chatId, loadingMsg.message_id).catch(() => {
@@ -95452,60 +95946,7 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
       if (cleanText === "\u26A1 \u0633\u0641\u0627\u0631\u0634 \u0628\u0627 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647" || text.includes("\u0633\u0641\u0627\u0631\u0634 \u0628\u0627 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647") || cleanText === "\u0633\u0641\u0627\u0631\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647") {
         const user = db.getUser(chatId);
         if (!user || !user.isSeller) return;
-        const stateObj = db.getState();
-        if (stateObj.customVolumeEnabled === false) {
-          bot.sendMessage(chatId, "\u274C \u0642\u0627\u0628\u0644\u06CC\u062A \u0633\u0641\u0627\u0631\u0634 \u0628\u0627 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u062A\u0648\u0633\u0637 \u0645\u062F\u06CC\u0631\u06CC\u062A \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F\u0647 \u0627\u0633\u062A.");
-          return;
-        }
-        if (!isSellerUnlimitedLimit(user)) {
-          const currentDebt = user.debt || 0;
-          const limit = user.debtLimit !== void 0 && user.debtLimit > 0 ? user.debtLimit : 1e6;
-          if (currentDebt >= limit) {
-            bot.sendMessage(chatId, `\u274C \u062E\u0637\u0627: \u0633\u0642\u0641 \u0628\u062F\u0647\u06CC \u0645\u062C\u0627\u0632 \u0634\u0645\u0627 \u0628\u0647 \u067E\u0627\u06CC\u0627\u0646 \u0631\u0633\u06CC\u062F\u0647 \u0627\u0633\u062A!
-
-\u0628\u062F\u0647\u06CC \u0634\u0645\u0627: ${currentDebt.toLocaleString()} \u062A\u0648\u0645\u0627\u0646
-\u0633\u0642\u0641 \u0645\u062C\u0627\u0632: ${limit.toLocaleString()} \u062A\u0648\u0645\u0627\u0646
-
-\u0644\u0637\u0641\u0627\u064B \u062C\u0647\u062A \u062A\u0633\u0648\u06CC\u0647 \u06CC\u0627 \u0627\u0641\u0632\u0627\u06CC\u0634 \u0633\u0642\u0641 \u0628\u0627 \u0645\u062F\u06CC\u0631\u06CC\u062A \u062F\u0631 \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627\u0634\u06CC\u062F.`);
-            return;
-          }
-        }
-        const rawRatePerGb = user.customVolumePricePerGb || stateObj.customVolumePricePerGb || 3e3;
-        const sellerDiscount = getSellerDiscountForProduct(user);
-        const finalRatePerGb = sellerDiscount > 0 ? Math.max(0, Math.round(rawRatePerGb * (1 - sellerDiscount / 100))) : rawRatePerGb;
-        let msg2 = `\u26A1 <b>\u0633\u0641\u0627\u0631\u0634 \u0622\u0646\u06CC \u0633\u0631\u0648\u06CC\u0633 \u0628\u0631 \u0627\u0633\u0627\u0633 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 (\u0648\u06CC\u0698\u0647 \u0647\u0645\u06A9\u0627\u0631\u0627\u0646)</b>
-
-\u{1F4B0} <b>\u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0628\u0631\u0627\u06CC \u0634\u0645\u0627:</b> <code>${finalRatePerGb.toLocaleString()}</code> \u062A\u0648\u0645\u0627\u0646` + (sellerDiscount > 0 ? ` <i>(\u0628\u0627 ${sellerDiscount}\u066A \u062A\u062E\u0641\u06CC\u0641 \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u0627\u0632 \u0646\u0631\u062E \u067E\u0627\u06CC\u0647 ${rawRatePerGb.toLocaleString()} \u062A)</i>
-` : `
-`) + `\u{1F3E2} <b>\u067E\u0646\u0644 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636:</b> ${stateObj.mroceanPanel?.url ? "\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (Mr Ocean \u{1F30A} - \u067E\u06CC\u0634\u0646\u0647\u0627\u062F\u06CC)" : "\u0633\u0646\u0627\u06CC\u06CC (X-UI \u{1F535})"}
-\u23F3 <b>\u0645\u062F\u062A \u0627\u0639\u062A\u0628\u0627\u0631 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636:</b> ${stateObj.customVolumeDefaultDays || 30} \u0631\u0648\u0632
-
-\u{1F447} \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9\u06CC \u0627\u0632 \u0628\u0633\u062A\u0647\u200C\u0647\u0627\u06CC \u0633\u0631\u06CC\u0639 \u0632\u06CC\u0631 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F \u06CC\u0627 \u06AF\u0632\u06CC\u0646\u0647 <b>\u0648\u0631\u0648\u062F \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647</b> \u0631\u0627 \u0644\u0645\u0633 \u0646\u0645\u0627\u06CC\u06CC\u062F:`;
-        const quickGbs = [10, 20, 30, 50, 80, 100];
-        const inlineKeyboard = [];
-        for (let i = 0; i < quickGbs.length; i += 2) {
-          const row = [];
-          row.push({
-            text: `\u{1F4E6} ${quickGbs[i]} \u06AF\u06CC\u06AF (${(quickGbs[i] * finalRatePerGb).toLocaleString()} \u062A)`,
-            callback_data: `seller_cvol_${quickGbs[i]}`
-          });
-          if (i + 1 < quickGbs.length) {
-            row.push({
-              text: `\u{1F4E6} ${quickGbs[i + 1]} \u06AF\u06CC\u06AF (${(quickGbs[i + 1] * finalRatePerGb).toLocaleString()} \u062A)`,
-              callback_data: `seller_cvol_${quickGbs[i + 1]}`
-            });
-          }
-          inlineKeyboard.push(row);
-        }
-        inlineKeyboard.push([
-          { text: "\u270F\uFE0F \u0648\u0631\u0648\u062F \u062D\u062C\u0645 \u062F\u0633\u062A\u06CC (\u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u062F\u0644\u062E\u0648\u0627\u0647)", callback_data: "seller_cvol_manual" }
-        ]);
-        bot.sendMessage(chatId, msg2, {
-          parse_mode: "HTML",
-          reply_markup: {
-            inline_keyboard: inlineKeyboard
-          }
-        });
+        sendSellerCustomVolumeMenu(chatId, user);
         return;
       }
       if (cleanText === "\u{1F4CB} \u0644\u06CC\u0633\u062A \u0641\u0631\u0648\u0634\u200C\u0647\u0627\u06CC \u0645\u0646" || text.includes("\u0644\u06CC\u0633\u062A \u0641\u0631\u0648\u0634")) {
@@ -96797,43 +97238,7 @@ ${refLink}
           return;
         }
         answerQuery();
-        const stateObj = db.getState();
-        const rawRatePerGb = userObj.customVolumePricePerGb || stateObj.customVolumePricePerGb || 3e3;
-        const sellerDiscount = getSellerDiscountForProduct(userObj);
-        const finalRatePerGb = sellerDiscount > 0 ? Math.max(0, Math.round(rawRatePerGb * (1 - sellerDiscount / 100))) : rawRatePerGb;
-        let msg = `\u26A1 <b>\u0633\u0641\u0627\u0631\u0634 \u0622\u0646\u06CC \u0633\u0631\u0648\u06CC\u0633 \u0628\u0631 \u0627\u0633\u0627\u0633 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 (\u0648\u06CC\u0698\u0647 \u0647\u0645\u06A9\u0627\u0631\u0627\u0646)</b>
-
-\u{1F4B0} <b>\u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u0628\u0631\u0627\u06CC \u0634\u0645\u0627:</b> <code>${finalRatePerGb.toLocaleString()}</code> \u062A\u0648\u0645\u0627\u0646` + (sellerDiscount > 0 ? ` <i>(\u0628\u0627 ${sellerDiscount}\u066A \u062A\u062E\u0641\u06CC\u0641 \u0627\u0632 \u0646\u0631\u062E \u067E\u0627\u06CC\u0647 ${rawRatePerGb.toLocaleString()} \u062A)</i>
-` : `
-`) + `\u{1F3E2} <b>\u067E\u0646\u0644 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636:</b> ${stateObj.mroceanPanel?.url ? "\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (Mr Ocean \u{1F30A} - \u067E\u06CC\u0634\u0646\u0647\u0627\u062F\u06CC)" : "\u0633\u0646\u0627\u06CC\u06CC (X-UI \u{1F535})"}
-\u23F3 <b>\u0645\u062F\u062A \u0627\u0639\u062A\u0628\u0627\u0631 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636:</b> ${stateObj.customVolumeDefaultDays || 30} \u0631\u0648\u0632
-
-\u{1F447} \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9\u06CC \u0627\u0632 \u0628\u0633\u062A\u0647\u200C\u0647\u0627\u06CC \u0633\u0631\u06CC\u0639 \u0632\u06CC\u0631 \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F \u06CC\u0627 \u06AF\u0632\u06CC\u0646\u0647 <b>\u0648\u0631\u0648\u062F \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647</b> \u0631\u0627 \u0644\u0645\u0633 \u0646\u0645\u0627\u06CC\u06CC\u062F:`;
-        const quickGbs = [10, 20, 30, 50, 80, 100];
-        const inlineKeyboard = [];
-        for (let i = 0; i < quickGbs.length; i += 2) {
-          const row = [];
-          row.push({
-            text: `\u{1F4E6} ${quickGbs[i]} \u06AF\u06CC\u06AF (${(quickGbs[i] * finalRatePerGb).toLocaleString()} \u062A)`,
-            callback_data: `seller_cvol_${quickGbs[i]}`
-          });
-          if (i + 1 < quickGbs.length) {
-            row.push({
-              text: `\u{1F4E6} ${quickGbs[i + 1]} \u06AF\u06CC\u06AF (${(quickGbs[i + 1] * finalRatePerGb).toLocaleString()} \u062A)`,
-              callback_data: `seller_cvol_${quickGbs[i + 1]}`
-            });
-          }
-          inlineKeyboard.push(row);
-        }
-        inlineKeyboard.push([
-          { text: "\u270F\uFE0F \u0648\u0631\u0648\u062F \u062D\u062C\u0645 \u062F\u0633\u062A\u06CC (\u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A \u062F\u0644\u062E\u0648\u0627\u0647)", callback_data: "seller_cvol_manual" }
-        ]);
-        bot.sendMessage(chatId, msg, {
-          parse_mode: "HTML",
-          reply_markup: {
-            inline_keyboard: inlineKeyboard
-          }
-        });
+        sendSellerCustomVolumeMenu(chatId, userObj);
         return;
       }
       if (data && data.startsWith("reseller_approve_")) {
@@ -96876,21 +97281,47 @@ ${refLink}
           answerQuery({ text: "\u062F\u0633\u062A\u0631\u0633\u06CC \u0647\u0645\u06A9\u0627\u0631 \u0646\u062F\u0627\u0631\u06CC\u062F", show_alert: true });
           return;
         }
-        if (data === "seller_cvol_manual") {
-          userSession.set(chatId, { action: "seller_custom_volume_gb" });
+        if (data.startsWith("seller_cvol_panel_")) {
+          const panelKey = data.replace("seller_cvol_panel_", "");
           answerQuery();
-          bot.sendMessage(chatId, `\u270F\uFE0F <b>\u0648\u0631\u0648\u062F \u062D\u062C\u0645 \u062F\u0633\u062A\u06CC (\u0648\u06CC\u0698\u0647 \u0647\u0645\u06A9\u0627\u0631)</b>:
-
-\u0644\u0637\u0641\u0627\u064B \u0645\u06CC\u0632\u0627\u0646 \u062D\u062C\u0645 \u0645\u062F \u0646\u0638\u0631 \u062E\u0648\u062F \u0631\u0627 \u0628\u0647 <b>\u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</b> \u0627\u0631\u0633\u0627\u0644 \u0641\u0631\u0645\u0627\u06CC\u06CC\u062F:
-(\u0645\u062B\u0644\u0627\u064B: <code>15</code> \u06CC\u0627 <code>25</code> \u06CC\u0627 <code>70</code>)`, {
-            parse_mode: "HTML",
-            reply_markup: {
-              inline_keyboard: [[{ text: "\u274C \u0627\u0646\u0635\u0631\u0627\u0641", callback_data: "cancel_purchase" }]]
-            }
-          });
+          sendSellerCustomVolumeMenu(chatId, userObj, panelKey);
           return;
         }
-        const volNum = parseInt(data.replace("seller_cvol_", ""));
+        if (data === "seller_cvol_manual" || data.startsWith("seller_cvol_manual_")) {
+          const panelKey = data.startsWith("seller_cvol_manual_") ? data.replace("seller_cvol_manual_", "") : void 0;
+          const pricing = resolveCustomVolumePanelPricing(db.getState(), userObj, getSellerDiscountForProduct(userObj), panelKey);
+          userSession.set(chatId, { action: "seller_custom_volume_gb", panelType: panelKey });
+          answerQuery();
+          bot.sendMessage(
+            chatId,
+            `\u270F\uFE0F <b>\u0648\u0631\u0648\u062F \u062D\u062C\u0645 \u062F\u0633\u062A\u06CC (\u0648\u06CC\u0698\u0647 \u0647\u0645\u06A9\u0627\u0631)</b>:
+
+\u{1F3E2} <b>\u067E\u0646\u0644 \u0627\u0646\u062A\u062E\u0627\u0628\u06CC:</b> ${escapeHtml2(pricing.panelLabel)}
+\u{1F4B0} <b>\u0646\u0631\u062E \u0647\u0631 \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A:</b> <code>${pricing.finalRatePerGb.toLocaleString()}</code> \u062A\u0648\u0645\u0627\u0646
+
+\u0644\u0637\u0641\u0627\u064B \u0645\u06CC\u0632\u0627\u0646 \u062D\u062C\u0645 \u0645\u062F \u0646\u0638\u0631 \u062E\u0648\u062F \u0631\u0627 \u0628\u0647 <b>\u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</b> \u0627\u0631\u0633\u0627\u0644 \u0641\u0631\u0645\u0627\u06CC\u06CC\u062F:
+(\u0645\u062B\u0644\u0627\u064B: <code>15</code> \u06CC\u0627 <code>25</code> \u06CC\u0627 <code>70</code>)`,
+            {
+              parse_mode: "HTML",
+              reply_markup: {
+                inline_keyboard: [[{ text: "\u274C \u0627\u0646\u0635\u0631\u0627\u0641", callback_data: "cancel_purchase" }]]
+              }
+            }
+          );
+          return;
+        }
+        let targetPanelForBuy = void 0;
+        let volNum = NaN;
+        if (data.startsWith("seller_cvol_buy_")) {
+          const rest = data.replace("seller_cvol_buy_", "");
+          const lastIdx = rest.lastIndexOf("_");
+          if (lastIdx > 0) {
+            targetPanelForBuy = rest.slice(0, lastIdx);
+            volNum = parseInt(rest.slice(lastIdx + 1));
+          }
+        } else {
+          volNum = parseInt(data.replace("seller_cvol_", ""));
+        }
         if (isNaN(volNum) || volNum <= 0) {
           answerQuery({ text: "\u062D\u062C\u0645 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A", show_alert: true });
           return;
@@ -96900,7 +97331,8 @@ ${refLink}
         try {
           const newPurchase = await executeSellerCustomVolumePurchase({
             sellerChatId: chatId,
-            volumeGb: volNum
+            volumeGb: volNum,
+            panelType: targetPanelForBuy
           });
           await sendCleanCustomerConfigMessage(chatId, newPurchase);
           bot.deleteMessage(chatId, loadingMsg.message_id).catch(() => {
@@ -97862,9 +98294,9 @@ ${refLink}
           if (originalVolGb > 0 && originalPrice > 0) {
             ratePerGb = Math.round(originalPrice / originalVolGb);
           } else {
-            const baseRate = currentUser.customVolumePricePerGb || db.getState().customVolumePricePerGb || 3e3;
             const discount = getSellerDiscountForProduct(currentUser);
-            ratePerGb = discount > 0 ? Math.max(1, Math.round(baseRate * (1 - discount / 100))) : baseRate;
+            const fallbackPricing = resolveCustomVolumePanelPricing(db.getState(), currentUser, discount, purchase.panelType);
+            ratePerGb = Math.max(1, fallbackPricing.finalRatePerGb);
           }
         }
         const billedCost = isUnderOneGb ? 0 : Math.min(originalPrice > 0 ? originalPrice : Infinity, Math.round(usedGb * ratePerGb));
@@ -99026,6 +99458,7 @@ var init_bot = __esm({
     init_pdfGenerator();
     init_dist();
     init_freeTestHelper();
+    init_customVolumeHelper();
     bot = null;
     isPolling = false;
     botGeneration = 0;
@@ -99076,6 +99509,7 @@ init_multiPanel();
 init_crypto();
 init_resellerBotManager();
 init_freeTestHelper();
+init_customVolumeHelper();
 var currentDir = typeof __dirname !== "undefined" ? __dirname : process.cwd();
 process.on("uncaughtException", (err) => {
   console.error("[Process UncaughtException - Prevented Crash]:", err?.message || err);
@@ -99156,7 +99590,8 @@ async function startServer() {
       panel4: state.panel4 ? {
         ...state.panel4,
         password: state.panel4.password ? "********" : ""
-      } : void 0
+      } : void 0,
+      customVolumePanelSettings: getNormalizedCustomVolumePanelSettings(state)
     };
     res.json(safeState);
   });
@@ -99189,7 +99624,8 @@ async function startServer() {
       customVolumeMinGb,
       customVolumeDefaultDays,
       customVolumePanelType,
-      customVolumeEnabled
+      customVolumeEnabled,
+      customVolumePanelSettings
     } = req.body;
     const updates = {};
     if (botToken !== void 0) updates.botToken = botToken;
@@ -99211,6 +99647,10 @@ async function startServer() {
     if (customVolumeDefaultDays !== void 0) updates.customVolumeDefaultDays = Number(customVolumeDefaultDays);
     if (customVolumePanelType !== void 0) updates.customVolumePanelType = customVolumePanelType;
     if (customVolumeEnabled !== void 0) updates.customVolumeEnabled = Boolean(customVolumeEnabled);
+    if (customVolumePanelSettings !== void 0 && typeof customVolumePanelSettings === "object" && customVolumePanelSettings !== null) {
+      const fallbackRate = updates.customVolumePricePerGb !== void 0 ? updates.customVolumePricePerGb : db.getState().customVolumePricePerGb || 3e3;
+      updates.customVolumePanelSettings = sanitizeCustomVolumePanelSettingsInput(customVolumePanelSettings, fallbackRate);
+    }
     if (freeTestRebeccaInbounds !== void 0) updates.freeTestRebeccaInbounds = freeTestRebeccaInbounds;
     if (freeTestRebeccaTags !== void 0) updates.freeTestRebeccaTags = freeTestRebeccaTags;
     if (freeTestInboundId !== void 0) {
@@ -100354,20 +100794,22 @@ async function startServer() {
             }))
           };
         })(),
-        customVolume: {
-          enabled: state.customVolumeEnabled !== false,
-          pricePerGb: user.customVolumePricePerGb || state.customVolumePricePerGb || 3e3,
-          sellerDiscount: user.sellerDiscount || 0,
-          finalPricePerGb: Math.max(0, Math.round((user.customVolumePricePerGb || state.customVolumePricePerGb || 3e3) * (1 - (user.sellerDiscount || 0) / 100))),
-          minGb: state.customVolumeMinGb || 1,
-          defaultDays: state.customVolumeDefaultDays || 30,
-          defaultPanel: state.customVolumePanelType || "mrocean",
-          availablePanels: [
-            ...state.mroceanPanel?.url ? [{ id: "mrocean", name: "\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (Mr Ocean) \u{1F30A} - \u067E\u06CC\u0634\u0646\u0647\u0627\u062F\u06CC" }] : [{ id: "mrocean", name: "\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (Mr Ocean) \u{1F30A}" }],
-            ...state.panel?.url ? [{ id: "sanaei", name: "\u0633\u0646\u0627\u06CC\u06CC (X-UI) \u{1F535}" }] : [],
-            ...state.rebeccaPanel?.url ? [{ id: "rebecca", name: "\u0631\u0628\u06A9\u0627 (Rebecca) \u{1F7E3}" }] : []
-          ]
-        },
+        customVolume: (() => {
+          const sellerDiscount = getSellerDiscountForProduct(user);
+          const availablePanels = getEnabledCustomVolumePanels(state, user, sellerDiscount);
+          const defaultPanel = availablePanels.some((p) => p.id === state.customVolumePanelType) ? String(state.customVolumePanelType) : availablePanels[0]?.id || getCustomVolumeDefaultPanelKey(state);
+          const defaultPricing = resolveCustomVolumePanelPricing(state, user, sellerDiscount, defaultPanel);
+          return {
+            enabled: state.customVolumeEnabled !== false && availablePanels.length > 0,
+            pricePerGb: defaultPricing.rawRatePerGb,
+            sellerDiscount,
+            finalPricePerGb: defaultPricing.finalRatePerGb,
+            minGb: state.customVolumeMinGb || 1,
+            defaultDays: state.customVolumeDefaultDays || 30,
+            defaultPanel,
+            availablePanels
+          };
+        })(),
         categories: activeCategories,
         products
       });
@@ -100573,7 +101015,7 @@ async function startServer() {
         categoryId: categoryId ? String(categoryId) : void 0
       });
       let qrCodeDataUrl = "";
-      const mainSub = purchase.mroceanSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || "";
+      const mainSub = purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || "";
       if (mainSub) {
         try {
           qrCodeDataUrl = await import_qrcode3.default.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -100965,8 +101407,26 @@ async function startServer() {
           profit: Math.max(0, retailPrice - wholesalePrice)
         };
       });
-      const wholesaleVolGbPrice = Math.max(0, Math.round((user.customVolumePricePerGb || state.customVolumePricePerGb || 3e3) * (1 - (user.sellerDiscount || 0) / 100)));
-      const retailVolGbPrice = user.sellerBot?.customVolumeRetailPricePerGb !== void 0 ? user.sellerBot.customVolumeRetailPricePerGb : Math.round(wholesaleVolGbPrice * 1.3);
+      const sellerCvolDiscount = getSellerDiscountForProduct(user);
+      const enabledCvolPanels = getEnabledCustomVolumePanels(state, user, sellerCvolDiscount);
+      const defaultCvolKey = getCustomVolumeDefaultPanelKey(state);
+      const defaultCvolPricing = resolveCustomVolumePanelPricing(state, user, sellerCvolDiscount, defaultCvolKey);
+      const wholesaleVolGbPrice = defaultCvolPricing.finalRatePerGb;
+      const retailVolGbPrice = user.sellerBot?.customVolumeRetailPricePerGb !== void 0 && user.sellerBot.customVolumeRetailPricePerGb > 0 ? user.sellerBot.customVolumeRetailPricePerGb : Math.round(wholesaleVolGbPrice * 1.3);
+      const perPanelCustomVolume = enabledCvolPanels.map((p) => {
+        const savedRetail = user.sellerBot?.customVolumePanelRetailPrices?.[p.id];
+        const retailRate = savedRetail !== void 0 && Number(savedRetail) > 0 ? Math.round(Number(savedRetail)) : user.sellerBot?.customVolumeRetailPricePerGb && user.sellerBot.customVolumeRetailPricePerGb >= p.finalPricePerGb ? Math.round(Number(user.sellerBot.customVolumeRetailPricePerGb)) : Math.max(p.basePricePerGb, Math.round(p.finalPricePerGb * 1.25));
+        return {
+          id: p.id,
+          name: p.name,
+          shortName: p.shortName,
+          emoji: p.emoji,
+          basePricePerGb: p.basePricePerGb,
+          wholesalePricePerGb: p.finalPricePerGb,
+          retailPricePerGb: retailRate,
+          profitPerGb: Math.max(0, retailRate - p.finalPricePerGb)
+        };
+      });
       const rawSavedBotName = (user.sellerBot?.botName || "").trim();
       const isSellerIdentityName = !rawSavedBotName || rawSavedBotName === user.username || rawSavedBotName === `@${user.username}` || rawSavedBotName === user.name || rawSavedBotName === user.portalUsername || rawSavedBotName === String(chatId) || rawSavedBotName === `Seller_${chatId}` || rawSavedBotName === `\u0641\u0631\u0648\u0634\u06AF\u0627\u0647 ${chatId}`;
       const cleanBotName = isSellerIdentityName ? user.sellerBot?.botFirstName || "" : rawSavedBotName;
@@ -101042,6 +101502,7 @@ async function startServer() {
         sellerBot: user.sellerBot ? {
           ...user.sellerBot,
           botName: cleanBotName,
+          customVolumePanelRetailPrices: user.sellerBot.customVolumePanelRetailPrices || {},
           freeTestMaxPerBuyer: user.sellerBot.freeTestMaxPerBuyer !== void 0 ? user.sellerBot.freeTestMaxPerBuyer : 1,
           freeTestTotalLimit: user.sellerBot.freeTestTotalLimit !== void 0 ? user.sellerBot.freeTestTotalLimit : 0,
           freeTestAllowedOptionIds: Array.isArray(user.sellerBot.freeTestAllowedOptionIds) ? user.sellerBot.freeTestAllowedOptionIds : [],
@@ -101060,6 +101521,7 @@ async function startServer() {
           cardNumber: "",
           cardHolder: "",
           autoDeliverAfterPayment: false,
+          customVolumePanelRetailPrices: {},
           freeTestEnabled: true,
           freeTestMaxPerBuyer: 1,
           freeTestTotalLimit: 0,
@@ -101075,7 +101537,8 @@ async function startServer() {
         customVolume: {
           wholesalePricePerGb: wholesaleVolGbPrice,
           retailPricePerGb: retailVolGbPrice,
-          profitPerGb: Math.max(0, retailVolGbPrice - wholesaleVolGbPrice)
+          profitPerGb: Math.max(0, retailVolGbPrice - wholesaleVolGbPrice),
+          panels: perPanelCustomVolume
         }
       });
     } catch (e) {
@@ -101105,6 +101568,7 @@ async function startServer() {
         autoDeliverAfterPayment,
         customRetailPrices,
         customVolumeRetailPricePerGb,
+        customVolumePanelRetailPrices,
         freeTestEnabled,
         freeTestVolumeGb,
         freeTestDurationDays,
@@ -101115,6 +101579,21 @@ async function startServer() {
         coupons
       } = req.body;
       const currentBot = user.sellerBot || {};
+      const sanitizedPanelRetailPrices = {
+        ...currentBot.customVolumePanelRetailPrices || {}
+      };
+      if (customVolumePanelRetailPrices && typeof customVolumePanelRetailPrices === "object") {
+        for (const k of CUSTOM_VOLUME_PANEL_KEYS) {
+          if (customVolumePanelRetailPrices[k] !== void 0) {
+            const num = Number(customVolumePanelRetailPrices[k]);
+            if (Number.isFinite(num) && num > 0) {
+              sanitizedPanelRetailPrices[k] = Math.round(num);
+            } else {
+              delete sanitizedPanelRetailPrices[k];
+            }
+          }
+        }
+      }
       const incomingBotName = botName !== void 0 ? String(botName).trim() : currentBot.botName || "";
       const isIncomingSellerIdentity = incomingBotName === user.username || incomingBotName === `@${user.username}` || incomingBotName === user.portalUsername || incomingBotName === String(chatId) || incomingBotName === `Seller_${chatId}` || incomingBotName === `\u0641\u0631\u0648\u0634\u06AF\u0627\u0647 ${chatId}`;
       user.sellerBot = {
@@ -101134,6 +101613,7 @@ async function startServer() {
         autoDeliverAfterPayment: autoDeliverAfterPayment !== void 0 ? !!autoDeliverAfterPayment : !!currentBot.autoDeliverAfterPayment,
         customRetailPrices: customRetailPrices || currentBot.customRetailPrices || {},
         customVolumeRetailPricePerGb: customVolumeRetailPricePerGb !== void 0 ? Number(customVolumeRetailPricePerGb) : currentBot.customVolumeRetailPricePerGb,
+        customVolumePanelRetailPrices: sanitizedPanelRetailPrices,
         freeTestEnabled: freeTestEnabled !== void 0 ? !!freeTestEnabled : currentBot.freeTestEnabled !== false,
         freeTestVolumeGb: freeTestVolumeGb ? Number(freeTestVolumeGb) : currentBot.freeTestVolumeGb,
         freeTestDurationDays: freeTestDurationDays ? Number(freeTestDurationDays) : currentBot.freeTestDurationDays,
@@ -101542,9 +102022,12 @@ async function startServer() {
     const currentDebt = seller.debt || 0;
     const debtLimit = seller.debtLimit || 0;
     const remainingCredit = isUnlimited ? 999999999 : Math.max(0, debtLimit - currentDebt);
-    const customVolBasePrice = seller.customVolumePricePerGb || state.customVolumePricePerGb || 3e3;
-    const customVolDiscount = seller.sellerDiscount || 0;
-    const customVolFinalPrice = Math.max(0, Math.round(customVolBasePrice * (1 - customVolDiscount / 100)));
+    const customVolDiscount = getSellerDiscountForProduct(seller);
+    const customVolPanels = getEnabledCustomVolumePanels(state, seller, customVolDiscount);
+    const customVolDefaultPanel = customVolPanels.some((p) => p.id === state.customVolumePanelType) ? String(state.customVolumePanelType) : customVolPanels[0]?.id || getCustomVolumeDefaultPanelKey(state);
+    const customVolDefaultPricing = resolveCustomVolumePanelPricing(state, seller, customVolDiscount, customVolDefaultPanel);
+    const customVolBasePrice = customVolDefaultPricing.rawRatePerGb;
+    const customVolFinalPrice = customVolDefaultPricing.finalRatePerGb;
     return {
       seller: {
         chatId: seller.chatId,
@@ -101567,13 +102050,20 @@ async function startServer() {
       })),
       products,
       customVolume: {
-        enabled: state.customVolumeEnabled !== false,
+        enabled: state.customVolumeEnabled !== false && customVolPanels.length > 0,
         pricePerGb: customVolFinalPrice,
         basePricePerGb: customVolBasePrice,
         discountPercent: customVolDiscount,
         minGb: state.customVolumeMinGb || 1,
         defaultDays: state.customVolumeDefaultDays || 30,
-        defaultPanel: state.customVolumePanelType || "mrocean"
+        defaultPanel: customVolDefaultPanel,
+        panels: customVolPanels.map((p) => ({
+          id: p.id,
+          name: p.name,
+          pricePerGb: p.finalPricePerGb,
+          basePricePerGb: p.basePricePerGb,
+          discountPercent: p.sellerDiscount
+        }))
       }
     };
   };
