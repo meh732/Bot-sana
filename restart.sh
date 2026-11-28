@@ -100,9 +100,9 @@ then
         --name "sanaei-bot" -f --cwd "$TARGET_DIR" \
         --node-args="--max-old-space-size=512" \
         --max-memory-restart 460M \
-        --exp-backoff-restart-delay=2000 \
-        --min-uptime=10s \
-        --max-restarts=50
+        --restart-delay 2000 \
+        --max-restarts 50 || \
+    PORT=$TARGET_PORT NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$TARGET_DIR"
     pm2 save 2>/dev/null || true
 
     HEALTH_OK=0

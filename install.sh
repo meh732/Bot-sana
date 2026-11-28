@@ -312,9 +312,9 @@ do_fresh_install() {
       --name "sanaei-bot" -f --cwd "$APP_DIR" \
       --node-args="--max-old-space-size=512" \
       --max-memory-restart 460M \
-      --exp-backoff-restart-delay=2000 \
-      --min-uptime=10s \
-      --max-restarts=50
+      --restart-delay 2000 \
+      --max-restarts 50 || \
+    PORT=$PANEL_PORT NODE_ENV=production pm2 start "$APP_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$APP_DIR"
     pm2 save 2>/dev/null || true
     pm2 startup 2>/dev/null || true
   else
@@ -494,9 +494,9 @@ do_update() {
       --name "sanaei-bot" -f --cwd "$TARGET_DIR" \
       --node-args="--max-old-space-size=512" \
       --max-memory-restart 460M \
-      --exp-backoff-restart-delay=2000 \
-      --min-uptime=10s \
-      --max-restarts=50
+      --restart-delay 2000 \
+      --max-restarts 50 || \
+    PORT=$PORT_VAL NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$TARGET_DIR"
     pm2 save 2>/dev/null || true
     HEALTH_OK=0
     for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -563,9 +563,9 @@ do_restart() {
       --name "sanaei-bot" -f --cwd "$TARGET_DIR" \
       --node-args="--max-old-space-size=512" \
       --max-memory-restart 460M \
-      --exp-backoff-restart-delay=2000 \
-      --min-uptime=10s \
-      --max-restarts=50
+      --restart-delay 2000 \
+      --max-restarts 50 || \
+    PORT=$PORT_VAL NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$TARGET_DIR"
     pm2 save 2>/dev/null || true
     HEALTH_OK=0
     for i in 1 2 3 4 5 6 7 8 9 10; do
