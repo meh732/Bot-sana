@@ -39,7 +39,9 @@ import {
   Power,
   Save,
   Users,
-  Wallet
+  Wallet,
+  Send,
+  Megaphone
 } from 'lucide-react';
 
 interface SellerPortalProps {
@@ -156,6 +158,16 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
   const [buyerChargeFeedback, setBuyerChargeFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [buyersListSearch, setBuyersListSearch] = useState('');
   const [ordersListSearch, setOrdersListSearch] = useState('');
+  const [buyerDmText, setBuyerDmText] = useState('');
+  const [buyerDmLoading, setBuyerDmLoading] = useState(false);
+  const [buyerDmFeedback, setBuyerDmFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [broadcastText, setBroadcastText] = useState('');
+  const [broadcastLoading, setBroadcastLoading] = useState(false);
+  const [broadcastFeedback, setBroadcastFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [bulkChargeAmount, setBulkChargeAmount] = useState('');
+  const [bulkChargeNote, setBulkChargeNote] = useState('');
+  const [bulkChargeLoading, setBulkChargeLoading] = useState(false);
+  const [bulkChargeFeedback, setBulkChargeFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const normalizeDigits = (val: string) =>
     String(val || '')
@@ -165,18 +177,19 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
   const handleLookupBuyer = async (overrideId?: string | number) => {
     const targetSellerId = sellerData?.chatId ? String(sellerData.chatId) : chatId;
     const rawId = overrideId !== undefined ? String(overrideId) : buyerLookupId;
-    const cleanId = normalizeDigits(rawId).replace(/[^0-9]/g, '');
+    const cleanQuery = normalizeDigits(rawId).trim();
     if (!targetSellerId) return;
-    if (!cleanId) {
-      setBuyerLookupError('لطفاً آیدی عددی تلگرام مشتری را وارد نمایید.');
+    if (!cleanQuery) {
+      setBuyerLookupError('لطفاً آیدی عددی یا @یوزرنیم تلگرام مشتری را وارد نمایید.');
       return;
     }
-    setBuyerLookupId(cleanId);
+    setBuyerLookupId(cleanQuery);
     setBuyerLookupLoading(true);
     setBuyerLookupError('');
     setBuyerChargeFeedback(null);
+    setBuyerDmFeedback(null);
     try {
-      const res = await fetch(`/api/seller-portal/bot-buyer-lookup/${targetSellerId}/${cleanId}`);
+      const res = await fetch(`/api/seller-portal/bot-buyer-lookup/${targetSellerId}/${encodeURIComponent(cleanQuery)}`);
       const data = await res.json().catch(() => null);
       if (data && data.success) {
         setBuyerLookupResult(data);
@@ -222,6 +235,108 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
       setBuyerChargeFeedback({ type: 'error', text: err?.message || 'خطا در ارتباط با سرور.' });
     } finally {
       setBuyerChargeLoading(false);
+    }
+  };
+
+  const handleSendDirectMessageToBuyer = async (targetBuyerId: number) => {
+    const targetSellerId = sellerData?.chatId ? String(sellerData.chatId) : chatId;
+    if (!targetSellerId || !targetBuyerId) return;
+    const msgText = buyerDmText.trim();
+    if (!msgText) {
+      setBuyerDmFeedback({ type: 'error', text: 'لطفاً متن پیام خود را بنویسید.' });
+      return;
+    }
+    setBuyerDmLoading(true);
+    setBuyerDmFeedback(null);
+    try {
+      const res = await fetch(`/api/seller-portal/bot-buyer-message/${targetSellerId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          buyerChatId: targetBuyerId,
+          message: msgText
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (data && data.success) {
+        setBuyerDmFeedback({ type: 'success', text: data.message || 'پیام با موفقیت ارسال شد.' });
+        setBuyerDmText('');
+      } else {
+        setBuyerDmFeedback({ type: 'error', text: data?.message || 'خطا در ارسال پیام.' });
+      }
+    } catch (err: any) {
+      setBuyerDmFeedback({ type: 'error', text: err?.message || 'خطا در ارتباط با سرور.' });
+    } finally {
+      setBuyerDmLoading(false);
+    }
+  };
+
+  const handleBroadcastToAllBuyers = async () => {
+    const targetSellerId = sellerData?.chatId ? String(sellerData.chatId) : chatId;
+    if (!targetSellerId) return;
+    const msgText = broadcastText.trim();
+    if (!msgText) {
+      setBroadcastFeedback({ type: 'error', text: 'لطفاً متن پیام همگانی را وارد کنید.' });
+      return;
+    }
+    setBroadcastLoading(true);
+    setBroadcastFeedback(null);
+    try {
+      const res = await fetch(`/api/seller-portal/bot-broadcast/${targetSellerId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: msgText })
+      });
+      const data = await res.json().catch(() => null);
+      if (data && data.success) {
+        setBroadcastFeedback({ type: 'success', text: data.message || 'پیام همگانی با موفقیت ارسال شد.' });
+        setBroadcastText('');
+      } else {
+        setBroadcastFeedback({ type: 'error', text: data?.message || 'خطا در ارسال پیام همگانی.' });
+      }
+    } catch (err: any) {
+      setBroadcastFeedback({ type: 'error', text: err?.message || 'خطا در ارتباط با سرور.' });
+    } finally {
+      setBroadcastLoading(false);
+    }
+  };
+
+  const handleBulkChargeAllBuyers = async (mode: 'add' | 'sub') => {
+    const targetSellerId = sellerData?.chatId ? String(sellerData.chatId) : chatId;
+    if (!targetSellerId) return;
+    const cleanAmt = Number(normalizeDigits(bulkChargeAmount).replace(/[^0-9]/g, ''));
+    if (!cleanAmt || isNaN(cleanAmt) || cleanAmt <= 0) {
+      setBulkChargeFeedback({ type: 'error', text: 'لطفاً مبلغ معتبر به تومان وارد نمایید.' });
+      return;
+    }
+    setBulkChargeLoading(true);
+    setBulkChargeFeedback(null);
+    try {
+      const res = await fetch(`/api/seller-portal/bot-buyers-charge-all/${targetSellerId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: cleanAmt,
+          mode,
+          note: bulkChargeNote.trim()
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (data && data.success) {
+        setBulkChargeFeedback({ type: 'success', text: data.message || 'عملیات همگانی با موفقیت انجام شد.' });
+        setBulkChargeAmount('');
+        setBulkChargeNote('');
+        await fetchBotConfig(targetSellerId);
+        if (buyerLookupResult?.buyer?.chatId) {
+          await handleLookupBuyer(buyerLookupResult.buyer.chatId);
+        }
+      } else {
+        setBulkChargeFeedback({ type: 'error', text: data?.message || 'خطا در شارژ همگانی کاربران.' });
+      }
+    } catch (err: any) {
+      setBulkChargeFeedback({ type: 'error', text: err?.message || 'خطا در ارتباط با سرور.' });
+    } finally {
+      setBulkChargeLoading(false);
     }
   };
 
@@ -3474,15 +3589,133 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                 </button>
               </div>
 
-              {/* Search by Numeric ID */}
+              {/* Broadcast & Bulk Charge for All Bot Users */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Broadcast Message Card */}
+                <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-indigo-300">
+                      <Megaphone className="w-4 h-4" />
+                      <span>📢 ارسال پیام همگانی به همه کاربران ربات</span>
+                    </div>
+                    <span className="text-[11px] font-mono text-slate-400">
+                      {(botConfig.buyers || []).length} کاربر
+                    </span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={broadcastText}
+                    onChange={(e) => setBroadcastText(e.target.value)}
+                    placeholder="متن اطلاعیه یا پیام همگانی برای تمام مشتریان ربات..."
+                    className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 text-xs focus:outline-none focus:border-indigo-500 resize-y"
+                  />
+                  <button
+                    type="button"
+                    disabled={broadcastLoading || !(botConfig.buyers || []).length}
+                    onClick={handleBroadcastToAllBuyers}
+                    className="w-full py-2.5 bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>{broadcastLoading ? 'در حال ارسال همگانی...' : 'ارسال پیام همگانی به کل کاربران'}</span>
+                  </button>
+                  {broadcastFeedback && (
+                    <div
+                      className={`text-xs px-3 py-2 rounded-xl border ${
+                        broadcastFeedback.type === 'success'
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                      }`}
+                    >
+                      {broadcastFeedback.type === 'success' ? '✅ ' : '❌ '}
+                      {broadcastFeedback.text}
+                    </div>
+                  )}
+                </div>
+
+                {/* Bulk Wallet Charge Card */}
+                <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
+                      <Gift className="w-4 h-4" />
+                      <span>🎁 شارژ یا کسر همگانی موجودی کل کاربران</span>
+                    </div>
+                    <span className="text-[11px] font-mono text-slate-400">
+                      {(botConfig.buyers || []).length} کاربر
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[20000, 50000, 100000, 200000].map(preset => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setBulkChargeAmount(String(preset))}
+                        className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-mono border border-slate-700 transition"
+                      >
+                        +{preset.toLocaleString()} ت
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={bulkChargeAmount}
+                      onChange={(e) => setBulkChargeAmount(e.target.value)}
+                      placeholder="مبلغ برای هر کاربر (تومان)"
+                      className="px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 text-xs font-mono focus:outline-none focus:border-emerald-500"
+                    />
+                    <input
+                      type="text"
+                      value={bulkChargeNote}
+                      onChange={(e) => setBulkChargeNote(e.target.value)}
+                      placeholder="توضیح پیام به کاربران (اختیاری)"
+                      className="px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 text-xs focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      disabled={bulkChargeLoading || !(botConfig.buyers || []).length}
+                      onClick={() => handleBulkChargeAllBuyers('add')}
+                      className="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>{bulkChargeLoading ? 'در حال اعمال...' : 'شارژ همگانی کل کاربران'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkChargeLoading || !(botConfig.buyers || []).length}
+                      onClick={() => handleBulkChargeAllBuyers('sub')}
+                      className="px-4 py-2.5 bg-rose-500/20 hover:bg-rose-500/30 disabled:opacity-50 text-rose-300 border border-rose-500/30 font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5"
+                    >
+                      <Minus className="w-4 h-4" />
+                      <span>کسر همگانی</span>
+                    </button>
+                  </div>
+                  {bulkChargeFeedback && (
+                    <div
+                      className={`text-xs px-3 py-2 rounded-xl border ${
+                        bulkChargeFeedback.type === 'success'
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                      }`}
+                    >
+                      {bulkChargeFeedback.type === 'success' ? '✅ ' : '❌ '}
+                      {bulkChargeFeedback.text}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Search by Numeric ID or @Username */}
               <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 space-y-3">
                 <label className="text-xs font-bold text-slate-200 block">
-                  🔍 استعلام پرونده، سوابق تمام خریدهای قبلی و شارژ مستقیم با آیدی عددی تلگرام مشتری:
+                  🔍 استعلام پرونده، ارسال پیام مستقیم و شارژ تکی با آیدی عددی یا @یوزرنیم تلگرام مشتری:
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2.5">
                   <input
                     type="text"
-                    inputMode="numeric"
                     dir="ltr"
                     value={buyerLookupId}
                     onChange={(e) => setBuyerLookupId(e.target.value)}
@@ -3492,7 +3725,7 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                         handleLookupBuyer();
                       }
                     }}
-                    placeholder="آیدی عددی مشتری (مثلاً 123456789)"
+                    placeholder="آیدی عددی (مثلاً 123456789) یا @username"
                     className="flex-1 px-4 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 text-xs font-mono focus:outline-none focus:border-emerald-500"
                   />
                   <button
@@ -3502,7 +3735,7 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                     className="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 whitespace-nowrap"
                   >
                     <Search className="w-4 h-4" />
-                    <span>{buyerLookupLoading ? 'در حال جستجو...' : 'مشاهده کل خریدها و شارژ'}</span>
+                    <span>{buyerLookupLoading ? 'در حال جستجو...' : 'مشاهده پرونده / شارژ / پیام'}</span>
                   </button>
                 </div>
                 {buyerLookupError && (
@@ -3618,6 +3851,50 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                       >
                         {buyerChargeFeedback.type === 'success' ? '✅ ' : '❌ '}
                         {buyerChargeFeedback.text}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Direct Message to this Specific Buyer */}
+                  <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-bold text-cyan-300">
+                      <Send className="w-4 h-4" />
+                      <span>✉️ ارسال پیام مستقیم به این مشتری در ربات:</span>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      <input
+                        type="text"
+                        value={buyerDmText}
+                        onChange={(e) => setBuyerDmText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSendDirectMessageToBuyer(buyerLookupResult.buyer.chatId);
+                          }
+                        }}
+                        placeholder="متن پیام مستقیم به این کاربر..."
+                        className="flex-1 px-4 py-2.5 bg-slate-950 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 text-xs focus:outline-none focus:border-cyan-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={buyerDmLoading}
+                        onClick={() => handleSendDirectMessageToBuyer(buyerLookupResult.buyer.chatId)}
+                        className="px-5 py-2.5 bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Send className="w-4 h-4" />
+                        <span>{buyerDmLoading ? 'در حال ارسال...' : 'ارسال پیام به کاربر'}</span>
+                      </button>
+                    </div>
+                    {buyerDmFeedback && (
+                      <div
+                        className={`text-xs px-3 py-2 rounded-xl border ${
+                          buyerDmFeedback.type === 'success'
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                            : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                        }`}
+                      >
+                        {buyerDmFeedback.type === 'success' ? '✅ ' : '❌ '}
+                        {buyerDmFeedback.text}
                       </div>
                     )}
                   </div>

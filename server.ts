@@ -2817,12 +2817,33 @@ async function startServer() {
       if (!user || !user.isSeller) {
         return res.status(404).json({ success: false, message: 'حساب همکار معتبر نیست.' });
       }
-      const rawBuyerId = String(req.params.buyerChatId || '')
+      const rawQuery = String(req.params.buyerChatId || '')
         .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-        .replace(/[^0-9]/g, '');
-      const buyerChatId = Number(rawBuyerId);
-      if (!rawBuyerId || isNaN(buyerChatId) || buyerChatId <= 0) {
-        return res.status(400).json({ success: false, message: 'آیدی عددی مشتری نامعتبر است.' });
+        .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .trim();
+
+      let buyerChatId = 0;
+      if (/^\d+$/.test(rawQuery)) {
+        buyerChatId = Number(rawQuery);
+      } else if (rawQuery) {
+        const handle = rawQuery.replace(/^@/, '').trim().toLowerCase();
+        const foundBuyer = (user.sellerBot?.buyers || []).find(
+          (b: any) => String(b.username || '').replace(/^@/, '').trim().toLowerCase() === handle
+        );
+        if (foundBuyer?.chatId) {
+          buyerChatId = Number(foundBuyer.chatId);
+        } else {
+          const foundOrder = (user.sellerBot?.orders || []).find(
+            (o: any) => String(o.buyerUsername || '').replace(/^@/, '').trim().toLowerCase() === handle
+          );
+          if (foundOrder?.buyerChatId) {
+            buyerChatId = Number(foundOrder.buyerChatId);
+          }
+        }
+      }
+
+      if (!buyerChatId || isNaN(buyerChatId) || buyerChatId <= 0) {
+        return res.status(400).json({ success: false, message: 'مشتری با این آیدی عددی یا یوزرنیم یافت نشد.' });
       }
 
       const botOrders = (user.sellerBot?.orders || [])
@@ -2905,6 +2926,109 @@ async function startServer() {
       });
     } catch (e: any) {
       res.status(500).json({ success: false, message: 'خطا در شارژ موجودی مشتری: ' + (e.message || String(e)) });
+    }
+  });
+
+  api.post("/seller-portal/bot-buyers-charge-all/:chatId", async (req, res) => {
+    try {
+      const user = resolveSeller(req.params.chatId);
+      if (!user || !user.isSeller) {
+        return res.status(404).json({ success: false, message: 'حساب همکار معتبر نیست.' });
+      }
+      const rawAmount = String(req.body?.amount ?? '')
+        .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .replace(/[^0-9]/g, '');
+      const amount = Number(rawAmount);
+      const mode: 'add' | 'sub' = req.body?.mode === 'sub' ? 'sub' : 'add';
+      const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+
+      const result = await resellerBotManager.chargeAllBuyersWallet(user.chatId, amount, mode, note);
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+
+      const freshUser = db.getUser(user.chatId);
+      return res.json({
+        success: true,
+        message: result.message,
+        count: result.count,
+        notifiedCount: result.notifiedCount,
+        failedNotifyCount: result.failedNotifyCount,
+        buyers: freshUser?.sellerBot?.buyers || []
+      });
+    } catch (e: any) {
+      res.status(500).json({ success: false, message: 'خطا در شارژ همگانی کاربران: ' + (e.message || String(e)) });
+    }
+  });
+
+  api.post("/seller-portal/bot-buyer-message/:chatId", async (req, res) => {
+    try {
+      const user = resolveSeller(req.params.chatId);
+      if (!user || !user.isSeller) {
+        return res.status(404).json({ success: false, message: 'حساب همکار معتبر نیست.' });
+      }
+      const rawBuyerId = String(req.body?.buyerChatId ?? '')
+        .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .trim();
+
+      let buyerChatId = 0;
+      if (/^\d+$/.test(rawBuyerId)) {
+        buyerChatId = Number(rawBuyerId);
+      } else if (rawBuyerId) {
+        const handle = rawBuyerId.replace(/^@/, '').trim().toLowerCase();
+        const foundBuyer = (user.sellerBot?.buyers || []).find(
+          (b: any) => String(b.username || '').replace(/^@/, '').trim().toLowerCase() === handle
+        );
+        if (foundBuyer?.chatId) {
+          buyerChatId = Number(foundBuyer.chatId);
+        } else {
+          const foundOrder = (user.sellerBot?.orders || []).find(
+            (o: any) => String(o.buyerUsername || '').replace(/^@/, '').trim().toLowerCase() === handle
+          );
+          if (foundOrder?.buyerChatId) {
+            buyerChatId = Number(foundOrder.buyerChatId);
+          }
+        }
+      }
+
+      const messageText = String(req.body?.message ?? '').trim();
+      if (!buyerChatId || isNaN(buyerChatId) || buyerChatId <= 0) {
+        return res.status(400).json({ success: false, message: 'آیدی عددی یا یوزرنیم مشتری نامعتبر است یا در ربات یافت نشد.' });
+      }
+      if (!messageText) {
+        return res.status(400).json({ success: false, message: 'متن پیام نمی‌تواند خالی باشد.' });
+      }
+
+      const result = await resellerBotManager.sendDirectMessageToBuyer(user.chatId, buyerChatId, messageText);
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+      return res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ success: false, message: 'خطا در ارسال پیام به مشتری: ' + (e.message || String(e)) });
+    }
+  });
+
+  api.post("/seller-portal/bot-broadcast/:chatId", async (req, res) => {
+    try {
+      const user = resolveSeller(req.params.chatId);
+      if (!user || !user.isSeller) {
+        return res.status(404).json({ success: false, message: 'حساب همکار معتبر نیست.' });
+      }
+      const messageText = String(req.body?.message ?? '').trim();
+      if (!messageText) {
+        return res.status(400).json({ success: false, message: 'متن پیام همگانی نمی‌تواند خالی باشد.' });
+      }
+
+      const result = await resellerBotManager.sendBroadcastToBuyers(user.chatId, messageText);
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+      return res.json(result);
+    } catch (e: any) {
+      res.status(500).json({ success: false, message: 'خطا در ارسال پیام همگانی: ' + (e.message || String(e)) });
     }
   });
 

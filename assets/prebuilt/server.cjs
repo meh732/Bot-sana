@@ -87211,6 +87211,25 @@ ${lines.join("\n")}
             return tb - ta;
           });
         };
+        const resolveTargetBuyer = (seller, rawInput) => {
+          const cleaned = normalizeDigitsToEnglish2(String(rawInput || "")).trim();
+          if (!cleaned) return null;
+          const merged = getMergedBuyersList(seller);
+          const digitsOnly = cleaned.replace(/\s+/g, "");
+          if (/^\d+$/.test(digitsOnly)) {
+            const targetId = Number(digitsOnly);
+            if (!targetId || isNaN(targetId) || targetId <= 0) return null;
+            const found = merged.find((b) => Number(b.chatId) === targetId) || null;
+            return { chatId: targetId, buyer: found };
+          }
+          const handle = cleaned.replace(/^@/, "").trim().toLowerCase();
+          if (!handle) return null;
+          const byUsername = merged.find((b) => String(b.username || "").replace(/^@/, "").trim().toLowerCase() === handle);
+          if (byUsername) {
+            return { chatId: Number(byUsername.chatId), buyer: byUsername };
+          }
+          return null;
+        };
         const sendAdminBuyersMenu = async (adminChatId, seller, page = 0, editMsgId) => {
           const merged = getMergedBuyersList(seller);
           const pageSize = 12;
@@ -87222,15 +87241,19 @@ ${lines.join("\n")}
 `;
           if (merged.length === 0) {
             textOut += `\u2139\uFE0F \u0647\u0646\u0648\u0632 \u0647\u06CC\u0686 \u06A9\u0627\u0631\u0628\u0631\u06CC \u062F\u0631 \u0627\u06CC\u0646 \u0631\u0628\u0627\u062A \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.
-\u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0627\u0632 \u062F\u06A9\u0645\u0647\u200C\u0647\u0627\u06CC \u0632\u06CC\u0631 \u0628\u0627 \u0648\u0627\u0631\u062F \u06A9\u0631\u062F\u0646 <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC</b> \u06A9\u0627\u0631\u0628\u0631\u060C \u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u06CC\u0641 \u067E\u0648\u0644\u0634 \u0631\u0627 \u0634\u0627\u0631\u0698 \u06A9\u0646\u06CC\u062F \u06CC\u0627 \u0633\u0648\u0627\u0628\u0642 \u0631\u0627 \u0628\u0631\u0631\u0633\u06CC \u0646\u0645\u0627\u06CC\u06CC\u062F:`;
+\u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0627\u0632 \u062F\u06A9\u0645\u0647\u200C\u0647\u0627\u06CC \u0632\u06CC\u0631 \u0628\u0627 \u0648\u0627\u0631\u062F \u06A9\u0631\u062F\u0646 <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC</b> \u06A9\u0627\u0631\u0628\u0631\u060C \u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u06CC\u0641 \u067E\u0648\u0644\u0634 \u0631\u0627 \u0634\u0627\u0631\u0698 \u06A9\u0646\u06CC\u062F\u060C \u067E\u06CC\u0627\u0645 \u0628\u0641\u0631\u0633\u062A\u06CC\u062F \u06CC\u0627 \u0633\u0648\u0627\u0628\u0642 \u0631\u0627 \u0628\u0631\u0631\u0633\u06CC \u0646\u0645\u0627\u06CC\u06CC\u062F:`;
           } else {
             textOut += `\u0635\u0641\u062D\u0647 <b>${safePage + 1}</b> \u0627\u0632 <b>${totalPages}</b>
-\u0628\u0631\u0627\u06CC \u0645\u0634\u0627\u0647\u062F\u0647 <b>\u062A\u0645\u0627\u0645\u06CC \u062E\u0631\u06CC\u062F\u0647\u0627\u06CC \u0642\u0628\u0644\u06CC</b> \u06CC\u0627 <b>\u0634\u0627\u0631\u0698 \u0645\u0648\u062C\u0648\u062F\u06CC \u067E\u0648\u0644</b>\u060C \u0645\u0634\u062A\u0631\u06CC \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F \u06CC\u0627 \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u0627\u0648 \u0631\u0627 \u062C\u0633\u062A\u062C\u0648 \u0646\u0645\u0627\u06CC\u06CC\u062F:`;
+\u0628\u0631\u0627\u06CC \u0645\u0634\u0627\u0647\u062F\u0647 <b>\u062A\u0645\u0627\u0645\u06CC \u062E\u0631\u06CC\u062F\u0647\u0627\u06CC \u0642\u0628\u0644\u06CC</b>\u060C <b>\u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0645\u0633\u062A\u0642\u06CC\u0645</b> \u06CC\u0627 <b>\u0634\u0627\u0631\u0698 \u0645\u0648\u062C\u0648\u062F\u06CC \u067E\u0648\u0644</b>\u060C \u0645\u0634\u062A\u0631\u06CC \u0631\u0627 \u0627\u0646\u062A\u062E\u0627\u0628 \u06A9\u0646\u06CC\u062F \u06CC\u0627 \u0622\u06CC\u062F\u06CC/\u06CC\u0648\u0632\u0631\u0646\u06CC\u0645 \u0627\u0648 \u0631\u0627 \u062C\u0633\u062A\u062C\u0648 \u0646\u0645\u0627\u06CC\u06CC\u062F:`;
           }
           const inline_keyboard = [
             [
-              { text: "\u{1F50D} \u062C\u0633\u062A\u062C\u0648 \u0648 \u0633\u0648\u0627\u0628\u0642 \u0628\u0627 \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC", callback_data: "admin_search_buyer_by_id", style: "success" },
-              { text: "\u{1F4B3} \u0634\u0627\u0631\u0698 \u0645\u0633\u062A\u0642\u06CC\u0645 \u0628\u0627 \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC", callback_data: "admin_quick_charge_by_id", style: "primary" }
+              { text: "\u{1F50D} \u062C\u0633\u062A\u062C\u0648 \u0648 \u0633\u0648\u0627\u0628\u0642 \u0628\u0627 \u0622\u06CC\u062F\u06CC/\u06CC\u0648\u0632\u0631\u0646\u06CC\u0645", callback_data: "admin_search_buyer_by_id", style: "success" },
+              { text: "\u{1F4B3} \u0634\u0627\u0631\u0698 \u0645\u0633\u062A\u0642\u06CC\u0645 \u06A9\u0627\u0631\u0628\u0631 \u062E\u0627\u0635", callback_data: "admin_quick_charge_by_id", style: "primary" }
+            ],
+            [
+              { text: "\u2709\uFE0F \u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0628\u0647 \u06A9\u0627\u0631\u0628\u0631 \u062E\u0627\u0635", callback_data: "admin_dm_buyer_start", style: "primary" },
+              { text: "\u{1F381} \u0634\u0627\u0631\u0698 \u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646", callback_data: "admin_charge_all_buyers_start", style: "success" }
             ]
           ];
           slice.forEach((b) => {
@@ -87352,6 +87375,9 @@ ${num}. <b>${escapeHtml(h.title)}</b> [${h.statusLabel}]
             [
               { text: "\u2795 \u0634\u0627\u0631\u0698 \u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u06CC\u0641 \u067E\u0648\u0644", callback_data: `admin_charge_add_${targetId}`, style: "success" },
               { text: "\u2796 \u06A9\u0633\u0631 \u0627\u0632 \u06A9\u06CC\u0641 \u067E\u0648\u0644", callback_data: `admin_charge_sub_${targetId}`, style: "danger" }
+            ],
+            [
+              { text: "\u2709\uFE0F \u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0628\u0647 \u0627\u06CC\u0646 \u06A9\u0627\u0631\u0628\u0631", callback_data: `admin_dm_buyer_${targetId}`, style: "primary" }
             ]
           ];
           slice.forEach((h) => {
@@ -87508,10 +87534,14 @@ ${num}. <b>${escapeHtml(h.title)}</b> [${h.statusLabel}]
             { text: "\u{1F4CB} \u06A9\u0644 \u062E\u0631\u06CC\u062F\u0647\u0627 \u0648 \u06A9\u0627\u0646\u0641\u06CC\u06AF\u200C\u0647\u0627", callback_data: "admin_all_configs", style: "primary" }
           ]);
           inline_keyboard.push([
-            { text: "\u{1F50D} \u0633\u0648\u0627\u0628\u0642 \u062E\u0631\u06CC\u062F \u0648 \u0634\u0627\u0631\u0698 \u0645\u0634\u062A\u0631\u06CC \u0628\u0627 \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC", callback_data: "admin_search_buyer_by_id", style: "success" }
+            { text: "\u{1F50D} \u0633\u0648\u0627\u0628\u0642 \u0648 \u0634\u0627\u0631\u0698 \u06A9\u0627\u0631\u0628\u0631 \u062E\u0627\u0635", callback_data: "admin_search_buyer_by_id", style: "success" },
+            { text: "\u{1F381} \u0634\u0627\u0631\u0698 \u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646", callback_data: "admin_charge_all_buyers_start", style: "success" }
           ]);
           inline_keyboard.push([
-            { text: "\u{1F4E2} \u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0647\u0645\u06AF\u0627\u0646\u06CC \u0628\u0647 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0631\u0628\u0627\u062A", callback_data: "admin_broadcast_start", style: "primary" },
+            { text: "\u{1F4E2} \u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0647\u0645\u06AF\u0627\u0646\u06CC \u0628\u0647 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646", callback_data: "admin_broadcast_start", style: "primary" },
+            { text: "\u2709\uFE0F \u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0628\u0647 \u06A9\u0627\u0631\u0628\u0631 \u062E\u0627\u0635", callback_data: "admin_dm_buyer_start", style: "primary" }
+          ]);
+          inline_keyboard.push([
             { text: "\u{1F510} \u0639\u0636\u0648\u06CC\u062A \u0627\u062C\u0628\u0627\u0631\u06CC \u06A9\u0627\u0646\u0627\u0644 (\u0627\u062F\u062F \u0627\u062C\u0628\u0627\u0631\u06CC)", callback_data: "admin_force_join_menu", style: "primary" }
           ]);
           inline_keyboard.push([
@@ -88332,15 +88362,18 @@ ${refLink}`
                 return;
               }
               if (session.action === "admin_broadcast_msg") {
+                const hasPhoto = !!(msg.photo && msg.photo.length > 0);
+                const hasVideo = !!msg.video;
+                const hasDocument = !!msg.document;
+                const hasVoice = !!msg.voice;
+                const hasAudio = !!msg.audio;
+                if (!text && !hasPhoto && !hasVideo && !hasDocument && !hasVoice && !hasAudio) {
+                  await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u0645\u062A\u0646 \u067E\u06CC\u0627\u0645\u060C \u0639\u06A9\u0633\u060C \u0648\u06CC\u062F\u06CC\u0648\u060C \u0641\u0627\u06CC\u0644 \u06CC\u0627 \u0648\u06CC\u0633 \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u062E\u0648\u062F \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:");
+                  return;
+                }
                 this.userSessionStates.delete(sessionKey);
-                const buyerIds = /* @__PURE__ */ new Set();
-                for (const b of botCfg.buyers || []) {
-                  if (b.chatId) buyerIds.add(Number(b.chatId));
-                }
-                for (const o of botCfg.orders || []) {
-                  if (o.buyerChatId) buyerIds.add(Number(o.buyerChatId));
-                }
-                const targets = Array.from(buyerIds);
+                const mergedBuyers = getMergedBuyersList(seller);
+                const targets = mergedBuyers.map((b) => Number(b.chatId)).filter((id) => id > 0);
                 if (targets.length === 0) {
                   await bot2.sendMessage(buyerChatId, "\u2139\uFE0F \u0647\u0646\u0648\u0632 \u0647\u06CC\u0686 \u06A9\u0627\u0631\u0628\u0631\u06CC \u062F\u0631 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.", {
                     reply_markup: getMainKeyboard(seller, true)
@@ -88354,16 +88387,36 @@ ${refLink}`
                 );
                 let successCount = 0;
                 let failCount = 0;
-                const hasPhoto = !!(msg.photo && msg.photo.length > 0);
                 const largestPhoto = hasPhoto ? msg.photo[msg.photo.length - 1] : null;
-                const broadcastHeader = `\u{1F4E2} <b>\u0627\u0637\u0644\u0627\u0639\u06CC\u0647 ${escapeHtml(this.getEffectiveBotName(seller))}:</b>
+                const botDisplayName = escapeHtml(this.getEffectiveBotName(seller));
+                const broadcastHeader = `\u{1F4E2} <b>\u0627\u0637\u0644\u0627\u0639\u06CC\u0647 ${botDisplayName}:</b>
 
 `;
+                const captionText = msg.caption ? `${broadcastHeader}${escapeHtml(msg.caption)}` : `\u{1F4E2} <b>\u0627\u0637\u0644\u0627\u0639\u06CC\u0647 ${botDisplayName}</b>`;
                 for (const targetId of targets) {
                   try {
                     if (hasPhoto && largestPhoto) {
-                      const captionText = msg.caption ? `${broadcastHeader}${escapeHtml(msg.caption)}` : `\u{1F4E2} <b>${escapeHtml(this.getEffectiveBotName(seller))}</b>`;
                       await bot2.sendPhoto(targetId, largestPhoto.file_id, {
+                        caption: captionText.slice(0, 1024),
+                        parse_mode: "HTML"
+                      });
+                    } else if (hasVideo && msg.video) {
+                      await bot2.sendVideo(targetId, msg.video.file_id, {
+                        caption: captionText.slice(0, 1024),
+                        parse_mode: "HTML"
+                      });
+                    } else if (hasDocument && msg.document) {
+                      await bot2.sendDocument(targetId, msg.document.file_id, {
+                        caption: captionText.slice(0, 1024),
+                        parse_mode: "HTML"
+                      });
+                    } else if (hasVoice && msg.voice) {
+                      await bot2.sendVoice(targetId, msg.voice.file_id, {
+                        caption: captionText.slice(0, 1024),
+                        parse_mode: "HTML"
+                      });
+                    } else if (hasAudio && msg.audio) {
+                      await bot2.sendAudio(targetId, msg.audio.file_id, {
                         caption: captionText.slice(0, 1024),
                         parse_mode: "HTML"
                       });
@@ -88389,33 +88442,129 @@ ${refLink}`
                 await sendAdminPanelMenu(buyerChatId, seller);
                 return;
               }
+              if (session.action === "admin_dm_buyer_target") {
+                const resolved = resolveTargetBuyer(seller, text);
+                if (!resolved) {
+                  await bot2.sendMessage(
+                    buyerChatId,
+                    "\u274C \u06A9\u0627\u0631\u0628\u0631 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F \u06CC\u0627 \u0641\u0631\u0645\u062A \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A!\n\u0644\u0637\u0641\u0627\u064B <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u0645\u0639\u062A\u0628\u0631 \u062A\u0644\u06AF\u0631\u0627\u0645</b> (\u0645\u062B\u0644\u0627\u064B <code>123456789</code>) \u06CC\u0627 <b>@\u06CC\u0648\u0632\u0631\u0646\u06CC\u0645</b> \u06CC\u06A9\u06CC \u0627\u0632 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0631\u0628\u0627\u062A \u062E\u0648\u062F \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:",
+                    { parse_mode: "HTML" }
+                  );
+                  return;
+                }
+                const buyerInfo = resolved.buyer;
+                this.userSessionStates.set(sessionKey, {
+                  action: "admin_dm_buyer_msg",
+                  data: {
+                    targetBuyerChatId: resolved.chatId,
+                    targetName: buyerInfo?.name || "\u06A9\u0627\u0631\u0628\u0631",
+                    targetUsername: buyerInfo?.username || ""
+                  }
+                });
+                await bot2.sendMessage(
+                  buyerChatId,
+                  `\u2709\uFE0F <b>\u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0645\u0633\u062A\u0642\u06CC\u0645 \u0628\u0647 \u06A9\u0627\u0631\u0628\u0631:</b>
+
+\u{1F194} \u0634\u0646\u0627\u0633\u0647: <code>${resolved.chatId}</code>
+` + (buyerInfo ? `\u{1F464} \u0646\u0627\u0645: <b>${escapeHtml(buyerInfo.name || "\u06A9\u0627\u0631\u0628\u0631")}</b> ${buyerInfo.username ? `(@${escapeHtml(buyerInfo.username)})` : ""}
+` : "") + `
+\u0644\u0637\u0641\u0627\u064B <b>\u0645\u062A\u0646 \u067E\u06CC\u0627\u0645</b> (\u06CC\u0627 \u0639\u06A9\u0633/\u0648\u06CC\u062F\u06CC\u0648/\u0641\u0627\u06CC\u0644/\u0648\u06CC\u0633) \u062E\u0648\u062F \u0631\u0627 \u0647\u0645\u06CC\u0646\u062C\u0627 \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F \u062A\u0627 \u0645\u0633\u062A\u0642\u06CC\u0645\u0627\u064B \u0628\u0647 \u0627\u06CC\u0646 \u06A9\u0627\u0631\u0628\u0631 \u062A\u062D\u0648\u06CC\u0644 \u062F\u0627\u062F\u0647 \u0634\u0648\u062F:`,
+                  { parse_mode: "HTML" }
+                );
+                return;
+              }
+              if (session.action === "admin_dm_buyer_msg" && session.data?.targetBuyerChatId) {
+                const targetId = Number(session.data.targetBuyerChatId);
+                const hasPhoto = !!(msg.photo && msg.photo.length > 0);
+                const hasVideo = !!msg.video;
+                const hasDocument = !!msg.document;
+                const hasVoice = !!msg.voice;
+                const hasAudio = !!msg.audio;
+                if (!text && !hasPhoto && !hasVideo && !hasDocument && !hasVoice && !hasAudio) {
+                  await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u0645\u062A\u0646 \u067E\u06CC\u0627\u0645\u060C \u0639\u06A9\u0633\u060C \u0648\u06CC\u062F\u06CC\u0648\u060C \u0641\u0627\u06CC\u0644 \u06CC\u0627 \u0648\u06CC\u0633 \u062E\u0648\u062F \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u06A9\u0646\u06CC\u062F:");
+                  return;
+                }
+                this.userSessionStates.delete(sessionKey);
+                const largestPhoto = hasPhoto ? msg.photo[msg.photo.length - 1] : null;
+                const botDisplayName = escapeHtml(this.getEffectiveBotName(seller));
+                const dmHeader = `\u{1F4E9} <b>\u067E\u06CC\u0627\u0645 \u0627\u0632 \u0637\u0631\u0641 \u0645\u062F\u06CC\u0631\u06CC\u062A ${botDisplayName}:</b>
+
+`;
+                const captionText = msg.caption ? `${dmHeader}${escapeHtml(msg.caption)}` : `\u{1F4E9} <b>\u067E\u06CC\u0627\u0645 \u0627\u0632 \u0637\u0631\u0641 \u0645\u062F\u06CC\u0631\u06CC\u062A ${botDisplayName}</b>`;
+                try {
+                  if (hasPhoto && largestPhoto) {
+                    await bot2.sendPhoto(targetId, largestPhoto.file_id, {
+                      caption: captionText.slice(0, 1024),
+                      parse_mode: "HTML"
+                    });
+                  } else if (hasVideo && msg.video) {
+                    await bot2.sendVideo(targetId, msg.video.file_id, {
+                      caption: captionText.slice(0, 1024),
+                      parse_mode: "HTML"
+                    });
+                  } else if (hasDocument && msg.document) {
+                    await bot2.sendDocument(targetId, msg.document.file_id, {
+                      caption: captionText.slice(0, 1024),
+                      parse_mode: "HTML"
+                    });
+                  } else if (hasVoice && msg.voice) {
+                    await bot2.sendVoice(targetId, msg.voice.file_id, {
+                      caption: captionText.slice(0, 1024),
+                      parse_mode: "HTML"
+                    });
+                  } else if (hasAudio && msg.audio) {
+                    await bot2.sendAudio(targetId, msg.audio.file_id, {
+                      caption: captionText.slice(0, 1024),
+                      parse_mode: "HTML"
+                    });
+                  } else {
+                    await bot2.sendMessage(targetId, `${dmHeader}${escapeHtml(text)}`, {
+                      parse_mode: "HTML"
+                    });
+                  }
+                  await bot2.sendMessage(
+                    buyerChatId,
+                    `\u2705 \u067E\u06CC\u0627\u0645 \u0634\u0645\u0627 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0631\u0627\u06CC \u06A9\u0627\u0631\u0628\u0631 <code>${targetId}</code> \u0627\u0631\u0633\u0627\u0644 \u0634\u062F.`,
+                    { parse_mode: "HTML", reply_markup: getMainKeyboard(seller, true) }
+                  );
+                } catch (e) {
+                  const errMsg = e?.response?.body?.description || e?.message || "\u06A9\u0627\u0631\u0628\u0631 \u0631\u0628\u0627\u062A \u0631\u0627 \u0627\u0633\u062A\u0627\u0631\u062A \u0646\u0632\u062F\u0647 \u06CC\u0627 \u0631\u0628\u0627\u062A \u0631\u0627 \u0645\u0633\u062F\u0648\u062F \u06A9\u0631\u062F\u0647 \u0627\u0633\u062A.";
+                  await bot2.sendMessage(
+                    buyerChatId,
+                    `\u274C \u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0628\u0647 \u06A9\u0627\u0631\u0628\u0631 <code>${targetId}</code> \u0646\u0627\u0645\u0648\u0641\u0642 \u0628\u0648\u062F.
+\u{1F4DD} \u0639\u0644\u062A: <i>${escapeHtml(errMsg)}</i>`,
+                    { parse_mode: "HTML", reply_markup: getMainKeyboard(seller, true) }
+                  );
+                }
+                await sendAdminPanelMenu(buyerChatId, seller);
+                return;
+              }
               if (session.action === "admin_search_buyer_by_id") {
-                const cleanDigits = normalizeDigitsToEnglish2(text).replace(/[^0-9]/g, "");
-                const targetId = Number(cleanDigits);
-                if (!cleanDigits || isNaN(targetId) || targetId <= 0) {
-                  await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9 <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u0645\u0639\u062A\u0628\u0631 \u062A\u0644\u06AF\u0631\u0627\u0645</b> (\u0641\u0642\u0637 \u0639\u062F\u062F\u060C \u0645\u062B\u0644\u0627\u064B <code>123456789</code>) \u0648\u0627\u0631\u062F \u0646\u0645\u0627\u06CC\u06CC\u062F:", {
+                const resolved = resolveTargetBuyer(seller, text);
+                if (!resolved) {
+                  await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9 <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u0645\u0639\u062A\u0628\u0631 \u062A\u0644\u06AF\u0631\u0627\u0645</b> (\u0645\u062B\u0644\u0627\u064B <code>123456789</code>) \u06CC\u0627 <b>@\u06CC\u0648\u0632\u0631\u0646\u06CC\u0645</b> \u06CC\u06A9\u06CC \u0627\u0632 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0631\u0628\u0627\u062A \u0648\u0627\u0631\u062F \u0646\u0645\u0627\u06CC\u06CC\u062F:", {
                     parse_mode: "HTML"
                   });
                   return;
                 }
                 this.userSessionStates.delete(sessionKey);
-                await bot2.sendMessage(buyerChatId, `\u{1F50D} \u067E\u0631\u0648\u0646\u062F\u0647 \u0645\u0634\u062A\u0631\u06CC <code>${targetId}</code> \u0628\u0627\u0631\u06AF\u0630\u0627\u0631\u06CC \u0634\u062F:`, {
+                await bot2.sendMessage(buyerChatId, `\u{1F50D} \u067E\u0631\u0648\u0646\u062F\u0647 \u0645\u0634\u062A\u0631\u06CC <code>${resolved.chatId}</code> \u0628\u0627\u0631\u06AF\u0630\u0627\u0631\u06CC \u0634\u062F:`, {
                   parse_mode: "HTML",
                   reply_markup: getMainKeyboard(seller, true)
                 });
-                await sendBuyerDetailByChatId(buyerChatId, seller, targetId, 0);
+                await sendBuyerDetailByChatId(buyerChatId, seller, resolved.chatId, 0);
                 return;
               }
               if (session.action === "admin_quick_charge_buyer_id") {
-                const cleanDigits = normalizeDigitsToEnglish2(text).replace(/[^0-9]/g, "");
-                const targetId = Number(cleanDigits);
-                if (!cleanDigits || isNaN(targetId) || targetId <= 0) {
-                  await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9 <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u0645\u0639\u062A\u0628\u0631 \u062A\u0644\u06AF\u0631\u0627\u0645</b> (\u0641\u0642\u0637 \u0639\u062F\u062F\u060C \u0645\u062B\u0644\u0627\u064B <code>123456789</code>) \u0648\u0627\u0631\u062F \u0646\u0645\u0627\u06CC\u06CC\u062F:", {
+                const resolved = resolveTargetBuyer(seller, text);
+                if (!resolved) {
+                  await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u06CC\u06A9 <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u0645\u0639\u062A\u0628\u0631 \u062A\u0644\u06AF\u0631\u0627\u0645</b> (\u0645\u062B\u0644\u0627\u064B <code>123456789</code>) \u06CC\u0627 <b>@\u06CC\u0648\u0632\u0631\u0646\u06CC\u0645</b> \u06CC\u06A9\u06CC \u0627\u0632 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0631\u0628\u0627\u062A \u0648\u0627\u0631\u062F \u0646\u0645\u0627\u06CC\u06CC\u062F:", {
                     parse_mode: "HTML"
                   });
                   return;
                 }
-                const existingBuyer = (botCfg.buyers || []).find((b) => Number(b.chatId) === targetId);
+                const targetId = resolved.chatId;
+                const existingBuyer = resolved.buyer;
                 this.userSessionStates.set(sessionKey, {
                   action: "admin_charge_buyer_amount",
                   data: { targetBuyerChatId: targetId, mode: "add" }
@@ -88452,6 +88601,57 @@ ${refLink}`
                   { parse_mode: "HTML", reply_markup: getMainKeyboard(freshSeller, true) }
                 );
                 await sendBuyerDetailByChatId(buyerChatId, freshSeller, targetId, 0);
+                return;
+              }
+              if (session.action === "admin_charge_all_amount") {
+                const amount = parseAmountInput(normalizeDigitsToEnglish2(text));
+                if (amount === null || amount <= 0) {
+                  await bot2.sendMessage(buyerChatId, "\u274C \u0644\u0637\u0641\u0627\u064B \u0645\u0628\u0644\u063A \u0645\u0639\u062A\u0628\u0631 \u0628\u0632\u0631\u06AF\u062A\u0631 \u0627\u0632 \u0635\u0641\u0631 \u0628\u0647 <b>\u062A\u0648\u0645\u0627\u0646</b> \u0648\u0627\u0631\u062F \u0646\u0645\u0627\u06CC\u06CC\u062F (\u0645\u062B\u0644\u0627\u064B <code>50000</code>):", {
+                    parse_mode: "HTML"
+                  });
+                  return;
+                }
+                const totalBuyers = getMergedBuyersList(seller).length;
+                this.userSessionStates.delete(sessionKey);
+                if (totalBuyers === 0) {
+                  await bot2.sendMessage(buyerChatId, "\u2139\uFE0F \u0647\u0646\u0648\u0632 \u0647\u06CC\u0686 \u06A9\u0627\u0631\u0628\u0631\u06CC \u062F\u0631 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.", {
+                    reply_markup: getMainKeyboard(seller, true)
+                  });
+                  return;
+                }
+                const totalImpact = totalBuyers * amount;
+                await bot2.sendMessage(
+                  buyerChatId,
+                  `\u{1F381} <b>\u062A\u0627\u06CC\u06CC\u062F \u0634\u0627\u0631\u0698 \u06CC\u0627 \u06A9\u0633\u0631 \u0647\u0645\u06AF\u0627\u0646\u06CC \u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0631\u0628\u0627\u062A:</b>
+
+\u{1F465} \u062A\u0639\u062F\u0627\u062F \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0647\u062F\u0641: <b>${totalBuyers.toLocaleString()} \u0646\u0641\u0631</b>
+\u{1F4B5} \u0645\u0628\u0644\u063A \u0628\u0631\u0627\u06CC \u0647\u0631 \u06A9\u0627\u0631\u0628\u0631: <b>${amount.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
+\u{1F4CA} \u062C\u0645\u0639 \u06A9\u0644 \u062A\u063A\u06CC\u06CC\u0631 \u0627\u0639\u062A\u0628\u0627\u0631: <b>${totalImpact.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
+
+\u0644\u0637\u0641\u0627\u064B \u0639\u0645\u0644\u06CC\u0627\u062A \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u062E\u0648\u062F \u0631\u0627 \u062A\u0627\u06CC\u06CC\u062F \u06A9\u0646\u06CC\u062F (\u067E\u06CC\u0627\u0645 \u0627\u0637\u0644\u0627\u0639\u200C\u0631\u0633\u0627\u0646\u06CC \u0646\u06CC\u0632 \u0628\u0631\u0627\u06CC \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0627\u0631\u0633\u0627\u0644 \u062E\u0648\u0627\u0647\u062F \u0634\u062F):`,
+                  {
+                    parse_mode: "HTML",
+                    reply_markup: {
+                      inline_keyboard: [
+                        [
+                          {
+                            text: `\u2705 \u062A\u0627\u06CC\u06CC\u062F \u0648 \u0634\u0627\u0631\u0698 ${totalBuyers} \u06A9\u0627\u0631\u0628\u0631 (+${amount.toLocaleString()} \u062A)`,
+                            callback_data: `admin_charge_all_confirm_add_${amount}`,
+                            style: "success"
+                          }
+                        ],
+                        [
+                          {
+                            text: `\u2796 \u062A\u0627\u06CC\u06CC\u062F \u0648 \u06A9\u0633\u0631 \u0627\u0632 ${totalBuyers} \u06A9\u0627\u0631\u0628\u0631 (-${amount.toLocaleString()} \u062A)`,
+                            callback_data: `admin_charge_all_confirm_sub_${amount}`,
+                            style: "danger"
+                          }
+                        ],
+                        [{ text: "\u274C \u0627\u0646\u0635\u0631\u0627\u0641 \u0648 \u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u067E\u0646\u0644 \u0645\u062F\u06CC\u0631\u06CC\u062A", callback_data: "admin_main", style: "primary" }]
+                      ]
+                    }
+                  }
+                );
                 return;
               }
               if (session.action === "seller_pay_debt_amount") {
@@ -89736,13 +89936,13 @@ ${refLink}`
               if (!isFromAdmin) return;
               await bot2.answerCallbackQuery(query.id).catch(() => {
               });
-              const totalBuyers = (botCfg.buyers || []).length;
+              const totalBuyers = getMergedBuyersList(seller).length;
               this.userSessionStates.set(sessionKey, { action: "admin_broadcast_msg" });
               await bot2.sendMessage(
                 buyerChatId,
                 `\u{1F4E2} <b>\u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0647\u0645\u06AF\u0627\u0646\u06CC \u0628\u0647 \u062A\u0645\u0627\u0645\u06CC \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 (${totalBuyers} \u0646\u0641\u0631):</b>
 
-\u0644\u0637\u0641\u0627\u064B <b>\u0645\u062A\u0646 \u067E\u06CC\u0627\u0645</b> \u06CC\u0627 <b>\u0639\u06A9\u0633 (\u0628\u0647 \u0647\u0645\u0631\u0627\u0647 \u06A9\u067E\u0634\u0646)</b> \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u062E\u0648\u062F \u0631\u0627 \u0647\u0645\u06CC\u0646\u062C\u0627 \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F \u062A\u0627 \u0628\u0644\u0627\u0641\u0627\u0635\u0644\u0647 \u0628\u0631\u0627\u06CC \u062A\u0645\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u0627\u0631\u0633\u0627\u0644 \u0634\u0648\u062F:
+\u0644\u0637\u0641\u0627\u064B <b>\u0645\u062A\u0646 \u067E\u06CC\u0627\u0645</b> \u06CC\u0627 <b>\u0639\u06A9\u0633 / \u0648\u06CC\u062F\u06CC\u0648 / \u0641\u0627\u06CC\u0644 / \u0648\u06CC\u0633</b> \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u062E\u0648\u062F \u0631\u0627 \u0647\u0645\u06CC\u0646\u062C\u0627 \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F \u062A\u0627 \u0628\u0644\u0627\u0641\u0627\u0635\u0644\u0647 \u0628\u0631\u0627\u06CC \u062A\u0645\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u0627\u0631\u0633\u0627\u0644 \u0634\u0648\u062F:
 
 \u{1F4A1} <i>\u0628\u0631\u0627\u06CC \u0627\u0646\u0635\u0631\u0627\u0641\u060C \u0631\u0648\u06CC \u062F\u06A9\u0645\u0647 \xAB\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC\xBB \u0628\u0632\u0646\u06CC\u062F.</i>`,
                 {
@@ -89753,6 +89953,134 @@ ${refLink}`
                   }
                 }
               );
+              return;
+            }
+            if (data === "admin_dm_buyer_start") {
+              if (!isFromAdmin) return;
+              await bot2.answerCallbackQuery(query.id).catch(() => {
+              });
+              this.userSessionStates.set(sessionKey, { action: "admin_dm_buyer_target" });
+              await bot2.sendMessage(
+                buyerChatId,
+                `\u2709\uFE0F <b>\u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0628\u0647 \u06CC\u06A9 \u06A9\u0627\u0631\u0628\u0631 \u062E\u0627\u0635:</b>
+
+\u0644\u0637\u0641\u0627\u064B <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u062A\u0644\u06AF\u0631\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631</b> (\u0645\u062B\u0644\u0627\u064B <code>123456789</code>) \u06CC\u0627 <b>@\u06CC\u0648\u0632\u0631\u0646\u06CC\u0645</b> \u0627\u0648 \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:
+
+\u{1F4A1} <i>\u0647\u0645\u0686\u0646\u06CC\u0646 \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0627\u0632 \u0628\u062E\u0634 \xAB\u0645\u062F\u06CC\u0631\u06CC\u062A \u0645\u0634\u062A\u0631\u06CC\u0627\u0646\xBB \u0648\u0627\u0631\u062F \u067E\u0631\u0648\u0646\u062F\u0647 \u06A9\u0627\u0631\u0628\u0631 \u0634\u062F\u0647 \u0648 \u0645\u0633\u062A\u0642\u06CC\u0645 \u062F\u06A9\u0645\u0647 \u067E\u06CC\u0627\u0645 \u0631\u0627 \u0628\u0632\u0646\u06CC\u062F.</i>`,
+                {
+                  parse_mode: "HTML",
+                  reply_markup: {
+                    keyboard: [[{ text: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC", style: "danger" }]],
+                    resize_keyboard: true
+                  }
+                }
+              );
+              return;
+            }
+            if (data.startsWith("admin_dm_buyer_")) {
+              if (!isFromAdmin) return;
+              const targetId = Number(data.replace("admin_dm_buyer_", ""));
+              if (!targetId || isNaN(targetId) || targetId <= 0) {
+                await bot2.answerCallbackQuery(query.id, { text: "\u0622\u06CC\u062F\u06CC \u06A9\u0627\u0631\u0628\u0631 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A." });
+                return;
+              }
+              await bot2.answerCallbackQuery(query.id).catch(() => {
+              });
+              const existingBuyer = getMergedBuyersList(seller).find((b) => Number(b.chatId) === targetId);
+              this.userSessionStates.set(sessionKey, {
+                action: "admin_dm_buyer_msg",
+                data: {
+                  targetBuyerChatId: targetId,
+                  targetName: existingBuyer?.name || "\u06A9\u0627\u0631\u0628\u0631",
+                  targetUsername: existingBuyer?.username || ""
+                }
+              });
+              await bot2.sendMessage(
+                buyerChatId,
+                `\u2709\uFE0F <b>\u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0645\u0633\u062A\u0642\u06CC\u0645 \u0628\u0647 \u06A9\u0627\u0631\u0628\u0631 <code>${targetId}</code></b>
+` + (existingBuyer ? `\u{1F464} \u0646\u0627\u0645: <b>${escapeHtml(existingBuyer.name || "\u06A9\u0627\u0631\u0628\u0631")}</b> ${existingBuyer.username ? `(@${escapeHtml(existingBuyer.username)})` : ""}
+` : "") + `
+\u0644\u0637\u0641\u0627\u064B <b>\u0645\u062A\u0646 \u067E\u06CC\u0627\u0645</b> (\u06CC\u0627 \u0639\u06A9\u0633/\u0648\u06CC\u062F\u06CC\u0648/\u0641\u0627\u06CC\u0644/\u0648\u06CC\u0633) \u0645\u0648\u0631\u062F \u0646\u0638\u0631 \u062E\u0648\u062F \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u06A9\u0646\u06CC\u062F:`,
+                {
+                  parse_mode: "HTML",
+                  reply_markup: {
+                    keyboard: [[{ text: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC", style: "danger" }]],
+                    resize_keyboard: true
+                  }
+                }
+              );
+              return;
+            }
+            if (data === "admin_charge_all_buyers_start") {
+              if (!isFromAdmin) return;
+              const totalBuyers = getMergedBuyersList(seller).length;
+              if (totalBuyers === 0) {
+                await bot2.answerCallbackQuery(query.id, {
+                  text: "\u2139\uFE0F \u0647\u0646\u0648\u0632 \u0647\u06CC\u0686 \u06A9\u0627\u0631\u0628\u0631\u06CC \u062F\u0631 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.",
+                  show_alert: true
+                }).catch(() => {
+                });
+                return;
+              }
+              await bot2.answerCallbackQuery(query.id).catch(() => {
+              });
+              this.userSessionStates.set(sessionKey, { action: "admin_charge_all_amount" });
+              await bot2.sendMessage(
+                buyerChatId,
+                `\u{1F381} <b>\u0634\u0627\u0631\u0698 \u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u06CC\u0641 \u067E\u0648\u0644 \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0631\u0628\u0627\u062A (${totalBuyers} \u0646\u0641\u0631):</b>
+
+\u0644\u0637\u0641\u0627\u064B \u0645\u0628\u0644\u063A\u06CC \u06A9\u0647 \u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u06CC\u062F \u0628\u0647 \u06A9\u06CC\u0641 \u067E\u0648\u0644 <b>\u0647\u0645\u0647 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646</b> \u0627\u0636\u0627\u0641\u0647 (\u06CC\u0627 \u0627\u0632 \u0647\u0645\u0647 \u06A9\u0633\u0631) \u0634\u0648\u062F \u0631\u0627 \u0628\u0647 <b>\u062A\u0648\u0645\u0627\u0646</b> \u0648\u0627\u0631\u062F \u0646\u0645\u0627\u06CC\u06CC\u062F (\u0645\u062B\u0644\u0627\u064B <code>50000</code>):
+
+\u{1F4A1} <i>\u062F\u0631 \u0645\u0631\u062D\u0644\u0647 \u0628\u0639\u062F \u0642\u0628\u0644 \u0627\u0632 \u0627\u0639\u0645\u0627\u0644 \u0646\u0647\u0627\u06CC\u06CC\u060C \u062A\u0627\u06CC\u06CC\u062F\u06CC\u0647 \u0646\u0645\u0627\u06CC\u0634 \u062F\u0627\u062F\u0647 \u0645\u06CC\u200C\u0634\u0648\u062F.</i>`,
+                {
+                  parse_mode: "HTML",
+                  reply_markup: {
+                    keyboard: [[{ text: "\u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u0635\u0644\u06CC", style: "danger" }]],
+                    resize_keyboard: true
+                  }
+                }
+              );
+              return;
+            }
+            if (data.startsWith("admin_charge_all_confirm_add_") || data.startsWith("admin_charge_all_confirm_sub_")) {
+              if (!isFromAdmin) return;
+              const mode = data.startsWith("admin_charge_all_confirm_sub_") ? "sub" : "add";
+              const amount = Number(data.replace(/^admin_charge_all_confirm_(add|sub)_/, ""));
+              if (!amount || isNaN(amount) || amount <= 0) {
+                await bot2.answerCallbackQuery(query.id, { text: "\u0645\u0628\u0644\u063A \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A." });
+                return;
+              }
+              await bot2.answerCallbackQuery(query.id, { text: "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0627\u0639\u0645\u0627\u0644 \u0628\u0631 \u0631\u0648\u06CC \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646..." }).catch(() => {
+              });
+              await bot2.editMessageText(
+                `\u23F3 \u062F\u0631 \u062D\u0627\u0644 ${mode === "add" ? "\u0634\u0627\u0631\u0698" : "\u06A9\u0633\u0631"} \u0645\u0628\u0644\u063A <b>${amount.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> \u0628\u0631\u0627\u06CC \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0631\u0628\u0627\u062A \u0634\u0645\u0627... \u0644\u0637\u0641\u0627\u064B \u0635\u0628\u0631 \u06A9\u0646\u06CC\u062F.`,
+                {
+                  chat_id: buyerChatId,
+                  message_id: msgId,
+                  parse_mode: "HTML"
+                }
+              ).catch(() => {
+              });
+              const resBulk = await this.chargeAllBuyersWallet(sellerChatId, amount, mode);
+              const freshSeller = db.getUser(sellerChatId) || seller;
+              if (!resBulk.success) {
+                await bot2.sendMessage(buyerChatId, `\u274C ${resBulk.message}`, {
+                  reply_markup: getMainKeyboard(freshSeller, true)
+                });
+                return;
+              }
+              await bot2.sendMessage(
+                buyerChatId,
+                `\u2705 <b>${mode === "add" ? "\u0634\u0627\u0631\u0698 \u0647\u0645\u06AF\u0627\u0646\u06CC \u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646" : "\u06A9\u0633\u0631 \u0647\u0645\u06AF\u0627\u0646\u06CC \u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646"} \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0627\u0646\u062C\u0627\u0645 \u0634\u062F!</b>
+
+\u{1F465} \u062A\u0639\u062F\u0627\u062F \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0628\u0631\u0648\u0632\u0631\u0633\u0627\u0646\u06CC\u200C\u0634\u062F\u0647: <b>${resBulk.count} \u0646\u0641\u0631</b>
+\u{1F4B5} \u0645\u0628\u0644\u063A \u0647\u0631 \u06A9\u0627\u0631\u0628\u0631: <b>${amount.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
+\u{1F4CA} \u062C\u0645\u0639 \u06A9\u0644 \u062A\u063A\u06CC\u06CC\u0631 \u0627\u0639\u062A\u0628\u0627\u0631: <b>${(resBulk.totalAmountDelta || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>
+\u{1F7E2} \u0627\u0637\u0644\u0627\u0639\u200C\u0631\u0633\u0627\u0646\u06CC \u0645\u0648\u0641\u0642 \u0628\u0647 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646: <b>${resBulk.notifiedCount} \u0646\u0641\u0631</b>
+\u{1F534} \u0639\u062F\u0645 \u062F\u0631\u06CC\u0627\u0641\u062A \u067E\u06CC\u0627\u0645 (\u0628\u0644\u0627\u06A9/\u062D\u0630\u0641): <b>${resBulk.failedNotifyCount} \u0646\u0641\u0631</b>`,
+                { parse_mode: "HTML", reply_markup: getMainKeyboard(freshSeller, true) }
+              );
+              await sendAdminPanelMenu(buyerChatId, freshSeller);
               return;
             }
             if (data === "admin_force_join_menu") {
@@ -90305,9 +90633,9 @@ ${fulfillRes.message}`,
               this.userSessionStates.set(sessionKey, { action: "admin_search_buyer_by_id" });
               await bot2.sendMessage(
                 buyerChatId,
-                `\u{1F50D} <b>\u062C\u0633\u062A\u062C\u0648 \u0648 \u0645\u0634\u0627\u0647\u062F\u0647 \u06A9\u0644 \u062E\u0631\u06CC\u062F\u0647\u0627\u06CC \u0642\u0628\u0644\u06CC \u0648 \u0634\u0627\u0631\u0698 \u0645\u0634\u062A\u0631\u06CC \u0628\u0627 \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC:</b>
+                `\u{1F50D} <b>\u062C\u0633\u062A\u062C\u0648 \u0648 \u0645\u0634\u0627\u0647\u062F\u0647 \u06A9\u0644 \u062E\u0631\u06CC\u062F\u0647\u0627\u06CC \u0642\u0628\u0644\u06CC \u0648 \u0634\u0627\u0631\u0698 \u0645\u0634\u062A\u0631\u06CC \u0628\u0627 \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u06CC\u0627 \u06CC\u0648\u0632\u0631\u0646\u06CC\u0645:</b>
 
-\u0644\u0637\u0641\u0627\u064B <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u062A\u0644\u06AF\u0631\u0627\u0645 \u0645\u0634\u062A\u0631\u06CC</b> (\u0645\u062B\u0644\u0627\u064B <code>123456789</code>) \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
+\u0644\u0637\u0641\u0627\u064B <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u062A\u0644\u06AF\u0631\u0627\u0645 \u0645\u0634\u062A\u0631\u06CC</b> (\u0645\u062B\u0644\u0627\u064B <code>123456789</code>) \u06CC\u0627 <b>@\u06CC\u0648\u0632\u0631\u0646\u06CC\u0645</b> \u0627\u0648 \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
                 {
                   parse_mode: "HTML",
                   reply_markup: {
@@ -90325,9 +90653,9 @@ ${fulfillRes.message}`,
               this.userSessionStates.set(sessionKey, { action: "admin_quick_charge_buyer_id" });
               await bot2.sendMessage(
                 buyerChatId,
-                `\u{1F4B3} <b>\u0634\u0627\u0631\u0698 \u0645\u0633\u062A\u0642\u06CC\u0645 \u06A9\u06CC\u0641 \u067E\u0648\u0644 \u0645\u0634\u062A\u0631\u06CC \u0628\u0627 \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC:</b>
+                `\u{1F4B3} <b>\u0634\u0627\u0631\u0698 \u0645\u0633\u062A\u0642\u06CC\u0645 \u06A9\u06CC\u0641 \u067E\u0648\u0644 \u0645\u0634\u062A\u0631\u06CC \u062E\u0627\u0635:</b>
 
-\u0644\u0637\u0641\u0627\u064B <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u062A\u0644\u06AF\u0631\u0627\u0645 \u0645\u0634\u062A\u0631\u06CC</b> (\u0645\u062B\u0644\u0627\u064B <code>123456789</code>) \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
+\u0644\u0637\u0641\u0627\u064B <b>\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u062A\u0644\u06AF\u0631\u0627\u0645 \u0645\u0634\u062A\u0631\u06CC</b> (\u0645\u062B\u0644\u0627\u064B <code>123456789</code>) \u06CC\u0627 <b>@\u06CC\u0648\u0632\u0631\u0646\u06CC\u0645</b> \u0627\u0648 \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u0646\u0645\u0627\u06CC\u06CC\u062F:`,
                 {
                   parse_mode: "HTML",
                   reply_markup: {
@@ -90989,6 +91317,208 @@ ${fulfillRes.message}`,
           success: true,
           message: mode === "add" ? `\u06A9\u06CC\u0641 \u067E\u0648\u0644 \u0645\u0634\u062A\u0631\u06CC ${cleanBuyerId} \u0628\u0647 \u0645\u0628\u0644\u063A ${cleanAmount.toLocaleString()} \u062A\u0648\u0645\u0627\u0646 \u0634\u0627\u0631\u0698 \u0634\u062F. \u0645\u0648\u062C\u0648\u062F\u06CC \u0641\u0639\u0644\u06CC: ${(buyer.balance || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646.` : `\u0645\u0628\u0644\u063A ${cleanAmount.toLocaleString()} \u062A\u0648\u0645\u0627\u0646 \u0627\u0632 \u06A9\u06CC\u0641 \u067E\u0648\u0644 \u0645\u0634\u062A\u0631\u06CC ${cleanBuyerId} \u06A9\u0633\u0631 \u0634\u062F. \u0645\u0648\u062C\u0648\u062F\u06CC \u0641\u0639\u0644\u06CC: ${(buyer.balance || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646.`,
           buyer
+        };
+      }
+      /**
+       * Charge or deduct wallet balance for ALL registered/ordered buyers of a reseller's Bot 2
+       */
+      async chargeAllBuyersWallet(sellerChatId, amount, mode = "add", note) {
+        const seller = db.getUser(sellerChatId);
+        if (!seller || !seller.isSeller) {
+          return {
+            success: false,
+            message: "\u062D\u0633\u0627\u0628 \u0647\u0645\u06A9\u0627\u0631 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.",
+            count: 0,
+            notifiedCount: 0,
+            failedNotifyCount: 0,
+            totalAmountDelta: 0
+          };
+        }
+        const cleanAmount = Math.round(Number(amount));
+        if (!cleanAmount || isNaN(cleanAmount) || cleanAmount <= 0) {
+          return {
+            success: false,
+            message: "\u0645\u0628\u0644\u063A \u0628\u0627\u06CC\u062F \u0639\u062F\u062F\u06CC \u0628\u0632\u0631\u06AF\u062A\u0631 \u0627\u0632 \u0635\u0641\u0631 (\u0628\u0647 \u062A\u0648\u0645\u0627\u0646) \u0628\u0627\u0634\u062F.",
+            count: 0,
+            notifiedCount: 0,
+            failedNotifyCount: 0,
+            totalAmountDelta: 0
+          };
+        }
+        if (!seller.sellerBot) {
+          seller.sellerBot = { enabled: false, botToken: "", botName: "" };
+        }
+        if (!Array.isArray(seller.sellerBot.buyers)) {
+          seller.sellerBot.buyers = [];
+        }
+        const buyerMap = /* @__PURE__ */ new Map();
+        for (const b of seller.sellerBot.buyers) {
+          const cid = Number(b.chatId);
+          if (cid > 0 && !isNaN(cid)) {
+            buyerMap.set(cid, b);
+          }
+        }
+        for (const o of seller.sellerBot.orders || []) {
+          const cid = Number(o.buyerChatId);
+          if (cid > 0 && !isNaN(cid) && !buyerMap.has(cid)) {
+            const createdBuyer = {
+              chatId: cid,
+              username: o.buyerUsername || "",
+              name: o.buyerName || "\u06A9\u0627\u0631\u0628\u0631",
+              joinedAt: o.createdAt || (/* @__PURE__ */ new Date()).toISOString(),
+              balance: 0,
+              referralCount: 0,
+              referralEarnings: 0
+            };
+            seller.sellerBot.buyers.push(createdBuyer);
+            buyerMap.set(cid, createdBuyer);
+          }
+        }
+        const buyersList = Array.from(buyerMap.values());
+        if (buyersList.length === 0) {
+          return {
+            success: false,
+            message: "\u0647\u0646\u0648\u0632 \u0647\u06CC\u0686 \u06A9\u0627\u0631\u0628\u0631\u06CC \u062F\u0631 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.",
+            count: 0,
+            notifiedCount: 0,
+            failedNotifyCount: 0,
+            totalAmountDelta: 0
+          };
+        }
+        for (const buyer of buyersList) {
+          if (mode === "add") {
+            buyer.balance = (Number(buyer.balance) || 0) + cleanAmount;
+          } else {
+            buyer.balance = Math.max(0, (Number(buyer.balance) || 0) - cleanAmount);
+          }
+        }
+        db.saveUser(seller);
+        db.saveImmediate();
+        const record = this.activeBots.get(sellerChatId);
+        const notifyBot = record?.bot || (seller.sellerBot.botToken ? this.getNonPollingBot(seller.sellerBot.botToken) : null);
+        const effectiveBotName = escapeHtml(this.getEffectiveBotName(seller));
+        const cleanNote = String(note || "").trim();
+        let notifiedCount = 0;
+        let failedNotifyCount = 0;
+        if (notifyBot) {
+          for (const buyer of buyersList) {
+            const notifyMsg = mode === "add" ? `\u{1F381} <b>\u0647\u062F\u06CC\u0647 \u0648 \u0634\u0627\u0631\u0698 \u0647\u0645\u06AF\u0627\u0646\u06CC \u06A9\u06CC\u0641 \u067E\u0648\u0644!</b>
+
+\u{1F4B0} \u062D\u0633\u0627\u0628 \u06A9\u0627\u0631\u0628\u0631\u06CC \u0634\u0645\u0627 \u062F\u0631 <b>${effectiveBotName}</b> \u0628\u0647 \u0645\u0628\u0644\u063A <b>${cleanAmount.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> \u0634\u0627\u0631\u0698 \u0634\u062F.
+\u{1F4B3} \u0645\u0648\u062C\u0648\u062F\u06CC \u0641\u0639\u0644\u06CC \u0634\u0645\u0627: <b>${(buyer.balance || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>` + (cleanNote ? `
+
+\u{1F4DD} \u067E\u06CC\u0627\u0645 \u0645\u062F\u06CC\u0631\u06CC\u062A: ${escapeHtml(cleanNote)}` : "") : `\u2139\uFE0F \u0645\u0628\u0644\u063A <b>${cleanAmount.toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b> \u0627\u0632 \u0645\u0648\u062C\u0648\u062F\u06CC \u06A9\u06CC\u0641 \u067E\u0648\u0644 \u0634\u0645\u0627 \u062F\u0631 <b>${effectiveBotName}</b> \u06A9\u0633\u0631 \u06AF\u0631\u062F\u06CC\u062F.
+\u{1F4B3} \u0645\u0648\u062C\u0648\u062F\u06CC \u0641\u0639\u0644\u06CC \u0634\u0645\u0627: <b>${(buyer.balance || 0).toLocaleString()} \u062A\u0648\u0645\u0627\u0646</b>` + (cleanNote ? `
+
+\u{1F4DD} \u067E\u06CC\u0627\u0645 \u0645\u062F\u06CC\u0631\u06CC\u062A: ${escapeHtml(cleanNote)}` : "");
+            try {
+              await notifyBot.sendMessage(Number(buyer.chatId), notifyMsg, { parse_mode: "HTML" });
+              notifiedCount++;
+            } catch (e) {
+              failedNotifyCount++;
+            }
+            await new Promise((r) => setTimeout(r, 35));
+          }
+        } else {
+          failedNotifyCount = buyersList.length;
+        }
+        const totalAmountDelta = buyersList.length * cleanAmount;
+        return {
+          success: true,
+          count: buyersList.length,
+          notifiedCount,
+          failedNotifyCount,
+          totalAmountDelta,
+          message: mode === "add" ? `\u06A9\u06CC\u0641 \u067E\u0648\u0644 \u062A\u0645\u0627\u0645\u06CC ${buyersList.length} \u06A9\u0627\u0631\u0628\u0631 \u0631\u0628\u0627\u062A \u0628\u0647 \u0645\u0628\u0644\u063A ${cleanAmount.toLocaleString()} \u062A\u0648\u0645\u0627\u0646 \u0634\u0627\u0631\u0698 \u0634\u062F (\u0627\u0637\u0644\u0627\u0639\u200C\u0631\u0633\u0627\u0646\u06CC \u0645\u0648\u0641\u0642: ${notifiedCount} \u0646\u0641\u0631).` : `\u0645\u0628\u0644\u063A ${cleanAmount.toLocaleString()} \u062A\u0648\u0645\u0627\u0646 \u0627\u0632 \u06A9\u06CC\u0641 \u067E\u0648\u0644 \u062A\u0645\u0627\u0645\u06CC ${buyersList.length} \u06A9\u0627\u0631\u0628\u0631 \u0631\u0628\u0627\u062A \u06A9\u0633\u0631 \u0634\u062F (\u0627\u0637\u0644\u0627\u0639\u200C\u0631\u0633\u0627\u0646\u06CC \u0645\u0648\u0641\u0642: ${notifiedCount} \u0646\u0641\u0631).`
+        };
+      }
+      /**
+       * Send a direct text message to a specific Bot 2 customer
+       */
+      async sendDirectMessageToBuyer(sellerChatId, buyerChatId, messageText) {
+        const seller = db.getUser(sellerChatId);
+        if (!seller || !seller.isSeller || !seller.sellerBot) {
+          return { success: false, message: "\u062D\u0633\u0627\u0628 \u0647\u0645\u06A9\u0627\u0631 \u06CC\u0627 \u0631\u0628\u0627\u062A \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." };
+        }
+        const cleanBuyerId = Number(buyerChatId);
+        if (!cleanBuyerId || isNaN(cleanBuyerId) || cleanBuyerId <= 0) {
+          return { success: false, message: "\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u0645\u0634\u062A\u0631\u06CC \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A." };
+        }
+        const cleanText = String(messageText || "").trim();
+        if (!cleanText) {
+          return { success: false, message: "\u0645\u062A\u0646 \u067E\u06CC\u0627\u0645 \u0646\u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u062F \u062E\u0627\u0644\u06CC \u0628\u0627\u0634\u062F." };
+        }
+        const record = this.activeBots.get(sellerChatId);
+        const bot2 = record?.bot || (seller.sellerBot.botToken ? this.getNonPollingBot(seller.sellerBot.botToken) : null);
+        if (!bot2) {
+          return { success: false, message: "\u062A\u0648\u06A9\u0646 \u0631\u0628\u0627\u062A \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647 \u06CC\u0627 \u0631\u0628\u0627\u062A \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A." };
+        }
+        const botDisplayName = escapeHtml(this.getEffectiveBotName(seller));
+        try {
+          await bot2.sendMessage(
+            cleanBuyerId,
+            `\u{1F4E9} <b>\u067E\u06CC\u0627\u0645 \u0627\u0632 \u0637\u0631\u0641 \u0645\u062F\u06CC\u0631\u06CC\u062A ${botDisplayName}:</b>
+
+${escapeHtml(cleanText)}`,
+            { parse_mode: "HTML" }
+          );
+          return { success: true, message: `\u067E\u06CC\u0627\u0645 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0631\u0627\u06CC \u06A9\u0627\u0631\u0628\u0631 ${cleanBuyerId} \u0627\u0631\u0633\u0627\u0644 \u0634\u062F.` };
+        } catch (e) {
+          const reason = e?.response?.body?.description || e?.message || "\u06A9\u0627\u0631\u0628\u0631 \u0631\u0628\u0627\u062A \u0631\u0627 \u0627\u0633\u062A\u0627\u0631\u062A \u0646\u0632\u062F\u0647 \u06CC\u0627 \u0631\u0628\u0627\u062A \u0631\u0627 \u0628\u0644\u0627\u06A9 \u06A9\u0631\u062F\u0647 \u0627\u0633\u062A.";
+          return { success: false, message: `\u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0646\u0627\u0645\u0648\u0641\u0642 \u0628\u0648\u062F: ${reason}` };
+        }
+      }
+      /**
+       * Broadcast a text announcement to all Bot 2 buyers & order users
+       */
+      async sendBroadcastToBuyers(sellerChatId, messageText) {
+        const seller = db.getUser(sellerChatId);
+        if (!seller || !seller.isSeller || !seller.sellerBot) {
+          return { success: false, message: "\u062D\u0633\u0627\u0628 \u0647\u0645\u06A9\u0627\u0631 \u06CC\u0627 \u0631\u0628\u0627\u062A \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A.", total: 0, successCount: 0, failCount: 0 };
+        }
+        const cleanText = String(messageText || "").trim();
+        if (!cleanText) {
+          return { success: false, message: "\u0645\u062A\u0646 \u067E\u06CC\u0627\u0645 \u0647\u0645\u06AF\u0627\u0646\u06CC \u0646\u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u062F \u062E\u0627\u0644\u06CC \u0628\u0627\u0634\u062F.", total: 0, successCount: 0, failCount: 0 };
+        }
+        const record = this.activeBots.get(sellerChatId);
+        const bot2 = record?.bot || (seller.sellerBot.botToken ? this.getNonPollingBot(seller.sellerBot.botToken) : null);
+        if (!bot2) {
+          return { success: false, message: "\u062A\u0648\u06A9\u0646 \u0631\u0628\u0627\u062A \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647 \u06CC\u0627 \u0631\u0628\u0627\u062A \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0646\u06CC\u0633\u062A.", total: 0, successCount: 0, failCount: 0 };
+        }
+        const targetIds = /* @__PURE__ */ new Set();
+        for (const b of seller.sellerBot.buyers || []) {
+          const cid = Number(b.chatId);
+          if (cid > 0 && !isNaN(cid)) targetIds.add(cid);
+        }
+        for (const o of seller.sellerBot.orders || []) {
+          const cid = Number(o.buyerChatId);
+          if (cid > 0 && !isNaN(cid)) targetIds.add(cid);
+        }
+        const targets = Array.from(targetIds);
+        if (targets.length === 0) {
+          return { success: false, message: "\u0647\u0646\u0648\u0632 \u0647\u06CC\u0686 \u06A9\u0627\u0631\u0628\u0631\u06CC \u062F\u0631 \u0631\u0628\u0627\u062A \u0634\u0645\u0627 \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.", total: 0, successCount: 0, failCount: 0 };
+        }
+        const botDisplayName = escapeHtml(this.getEffectiveBotName(seller));
+        const formatted = `\u{1F4E2} <b>\u0627\u0637\u0644\u0627\u0639\u06CC\u0647 ${botDisplayName}:</b>
+
+${escapeHtml(cleanText)}`;
+        let successCount = 0;
+        let failCount = 0;
+        for (const targetId of targets) {
+          try {
+            await bot2.sendMessage(targetId, formatted, { parse_mode: "HTML" });
+            successCount++;
+          } catch (e) {
+            failCount++;
+          }
+          await new Promise((r) => setTimeout(r, 35));
+        }
+        return {
+          success: true,
+          total: targets.length,
+          successCount,
+          failCount,
+          message: `\u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0647\u0645\u06AF\u0627\u0646\u06CC \u0628\u0647 \u067E\u0627\u06CC\u0627\u0646 \u0631\u0633\u06CC\u062F: ${successCount} \u0645\u0648\u0641\u0642 \u0648 ${failCount} \u0646\u0627\u0645\u0648\u0641\u0642 (\u0627\u0632 \u0645\u062C\u0645\u0648\u0639 ${targets.length} \u06A9\u0627\u0631\u0628\u0631).`
         };
       }
     };
@@ -102097,10 +102627,28 @@ async function startServer() {
       if (!user || !user.isSeller) {
         return res.status(404).json({ success: false, message: "\u062D\u0633\u0627\u0628 \u0647\u0645\u06A9\u0627\u0631 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." });
       }
-      const rawBuyerId = String(req.params.buyerChatId || "").replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).replace(/[^0-9]/g, "");
-      const buyerChatId = Number(rawBuyerId);
-      if (!rawBuyerId || isNaN(buyerChatId) || buyerChatId <= 0) {
-        return res.status(400).json({ success: false, message: "\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u0645\u0634\u062A\u0631\u06CC \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A." });
+      const rawQuery = String(req.params.buyerChatId || "").replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).trim();
+      let buyerChatId = 0;
+      if (/^\d+$/.test(rawQuery)) {
+        buyerChatId = Number(rawQuery);
+      } else if (rawQuery) {
+        const handle = rawQuery.replace(/^@/, "").trim().toLowerCase();
+        const foundBuyer = (user.sellerBot?.buyers || []).find(
+          (b) => String(b.username || "").replace(/^@/, "").trim().toLowerCase() === handle
+        );
+        if (foundBuyer?.chatId) {
+          buyerChatId = Number(foundBuyer.chatId);
+        } else {
+          const foundOrder = (user.sellerBot?.orders || []).find(
+            (o) => String(o.buyerUsername || "").replace(/^@/, "").trim().toLowerCase() === handle
+          );
+          if (foundOrder?.buyerChatId) {
+            buyerChatId = Number(foundOrder.buyerChatId);
+          }
+        }
+      }
+      if (!buyerChatId || isNaN(buyerChatId) || buyerChatId <= 0) {
+        return res.status(400).json({ success: false, message: "\u0645\u0634\u062A\u0631\u06CC \u0628\u0627 \u0627\u06CC\u0646 \u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u06CC\u0627 \u06CC\u0648\u0632\u0631\u0646\u06CC\u0645 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F." });
       }
       const botOrders = (user.sellerBot?.orders || []).filter((o) => Number(o.buyerChatId) === buyerChatId).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
       const existingBuyer = (user.sellerBot?.buyers || []).find((b) => Number(b.chatId) === buyerChatId);
@@ -102164,6 +102712,94 @@ async function startServer() {
       });
     } catch (e) {
       res.status(500).json({ success: false, message: "\u062E\u0637\u0627 \u062F\u0631 \u0634\u0627\u0631\u0698 \u0645\u0648\u062C\u0648\u062F\u06CC \u0645\u0634\u062A\u0631\u06CC: " + (e.message || String(e)) });
+    }
+  });
+  api.post("/seller-portal/bot-buyers-charge-all/:chatId", async (req, res) => {
+    try {
+      const user = resolveSeller(req.params.chatId);
+      if (!user || !user.isSeller) {
+        return res.status(404).json({ success: false, message: "\u062D\u0633\u0627\u0628 \u0647\u0645\u06A9\u0627\u0631 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." });
+      }
+      const rawAmount = String(req.body?.amount ?? "").replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).replace(/[^0-9]/g, "");
+      const amount = Number(rawAmount);
+      const mode = req.body?.mode === "sub" ? "sub" : "add";
+      const note = typeof req.body?.note === "string" ? req.body.note.trim() : "";
+      const result = await resellerBotManager.chargeAllBuyersWallet(user.chatId, amount, mode, note);
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+      const freshUser = db.getUser(user.chatId);
+      return res.json({
+        success: true,
+        message: result.message,
+        count: result.count,
+        notifiedCount: result.notifiedCount,
+        failedNotifyCount: result.failedNotifyCount,
+        buyers: freshUser?.sellerBot?.buyers || []
+      });
+    } catch (e) {
+      res.status(500).json({ success: false, message: "\u062E\u0637\u0627 \u062F\u0631 \u0634\u0627\u0631\u0698 \u0647\u0645\u06AF\u0627\u0646\u06CC \u06A9\u0627\u0631\u0628\u0631\u0627\u0646: " + (e.message || String(e)) });
+    }
+  });
+  api.post("/seller-portal/bot-buyer-message/:chatId", async (req, res) => {
+    try {
+      const user = resolveSeller(req.params.chatId);
+      if (!user || !user.isSeller) {
+        return res.status(404).json({ success: false, message: "\u062D\u0633\u0627\u0628 \u0647\u0645\u06A9\u0627\u0631 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." });
+      }
+      const rawBuyerId = String(req.body?.buyerChatId ?? "").replace(/[۰-۹]/g, (d) => String("\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d))).replace(/[٠-٩]/g, (d) => String("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d))).trim();
+      let buyerChatId = 0;
+      if (/^\d+$/.test(rawBuyerId)) {
+        buyerChatId = Number(rawBuyerId);
+      } else if (rawBuyerId) {
+        const handle = rawBuyerId.replace(/^@/, "").trim().toLowerCase();
+        const foundBuyer = (user.sellerBot?.buyers || []).find(
+          (b) => String(b.username || "").replace(/^@/, "").trim().toLowerCase() === handle
+        );
+        if (foundBuyer?.chatId) {
+          buyerChatId = Number(foundBuyer.chatId);
+        } else {
+          const foundOrder = (user.sellerBot?.orders || []).find(
+            (o) => String(o.buyerUsername || "").replace(/^@/, "").trim().toLowerCase() === handle
+          );
+          if (foundOrder?.buyerChatId) {
+            buyerChatId = Number(foundOrder.buyerChatId);
+          }
+        }
+      }
+      const messageText = String(req.body?.message ?? "").trim();
+      if (!buyerChatId || isNaN(buyerChatId) || buyerChatId <= 0) {
+        return res.status(400).json({ success: false, message: "\u0622\u06CC\u062F\u06CC \u0639\u062F\u062F\u06CC \u06CC\u0627 \u06CC\u0648\u0632\u0631\u0646\u06CC\u0645 \u0645\u0634\u062A\u0631\u06CC \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A \u06CC\u0627 \u062F\u0631 \u0631\u0628\u0627\u062A \u06CC\u0627\u0641\u062A \u0646\u0634\u062F." });
+      }
+      if (!messageText) {
+        return res.status(400).json({ success: false, message: "\u0645\u062A\u0646 \u067E\u06CC\u0627\u0645 \u0646\u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u062F \u062E\u0627\u0644\u06CC \u0628\u0627\u0634\u062F." });
+      }
+      const result = await resellerBotManager.sendDirectMessageToBuyer(user.chatId, buyerChatId, messageText);
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+      return res.json(result);
+    } catch (e) {
+      res.status(500).json({ success: false, message: "\u062E\u0637\u0627 \u062F\u0631 \u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0628\u0647 \u0645\u0634\u062A\u0631\u06CC: " + (e.message || String(e)) });
+    }
+  });
+  api.post("/seller-portal/bot-broadcast/:chatId", async (req, res) => {
+    try {
+      const user = resolveSeller(req.params.chatId);
+      if (!user || !user.isSeller) {
+        return res.status(404).json({ success: false, message: "\u062D\u0633\u0627\u0628 \u0647\u0645\u06A9\u0627\u0631 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A." });
+      }
+      const messageText = String(req.body?.message ?? "").trim();
+      if (!messageText) {
+        return res.status(400).json({ success: false, message: "\u0645\u062A\u0646 \u067E\u06CC\u0627\u0645 \u0647\u0645\u06AF\u0627\u0646\u06CC \u0646\u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u062F \u062E\u0627\u0644\u06CC \u0628\u0627\u0634\u062F." });
+      }
+      const result = await resellerBotManager.sendBroadcastToBuyers(user.chatId, messageText);
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+      return res.json(result);
+    } catch (e) {
+      res.status(500).json({ success: false, message: "\u062E\u0637\u0627 \u062F\u0631 \u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0647\u0645\u06AF\u0627\u0646\u06CC: " + (e.message || String(e)) });
     }
   });
   const extractResellerApiKey = (req) => {

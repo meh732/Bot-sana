@@ -1555,6 +1555,26 @@ class ResellerBotManager {
       });
     };
 
+    const resolveTargetBuyer = (seller: User, rawInput: string): { chatId: number; buyer: any | null } | null => {
+      const cleaned = normalizeDigitsToEnglish(String(rawInput || '')).trim();
+      if (!cleaned) return null;
+      const merged = getMergedBuyersList(seller);
+      const digitsOnly = cleaned.replace(/\s+/g, '');
+      if (/^\d+$/.test(digitsOnly)) {
+        const targetId = Number(digitsOnly);
+        if (!targetId || isNaN(targetId) || targetId <= 0) return null;
+        const found = merged.find(b => Number(b.chatId) === targetId) || null;
+        return { chatId: targetId, buyer: found };
+      }
+      const handle = cleaned.replace(/^@/, '').trim().toLowerCase();
+      if (!handle) return null;
+      const byUsername = merged.find(b => String(b.username || '').replace(/^@/, '').trim().toLowerCase() === handle);
+      if (byUsername) {
+        return { chatId: Number(byUsername.chatId), buyer: byUsername };
+      }
+      return null;
+    };
+
     const sendAdminBuyersMenu = async (adminChatId: number, seller: User, page = 0, editMsgId?: number) => {
       const merged = getMergedBuyersList(seller);
       const pageSize = 12;
@@ -1564,15 +1584,19 @@ class ResellerBotManager {
 
       let textOut = `👥 <b>مدیریت مشتریان و استعلام سوابق (${merged.length} نفر):</b>\n\n`;
       if (merged.length === 0) {
-        textOut += `ℹ️ هنوز هیچ کاربری در این ربات ثبت نشده است.\nمی‌توانید از دکمه‌های زیر با وارد کردن <b>آیدی عددی</b> کاربر، موجودی کیف پولش را شارژ کنید یا سوابق را بررسی نمایید:`;
+        textOut += `ℹ️ هنوز هیچ کاربری در این ربات ثبت نشده است.\nمی‌توانید از دکمه‌های زیر با وارد کردن <b>آیدی عددی</b> کاربر، موجودی کیف پولش را شارژ کنید، پیام بفرستید یا سوابق را بررسی نمایید:`;
       } else {
-        textOut += `صفحه <b>${safePage + 1}</b> از <b>${totalPages}</b>\nبرای مشاهده <b>تمامی خریدهای قبلی</b> یا <b>شارژ موجودی پول</b>، مشتری را انتخاب کنید یا آیدی عددی او را جستجو نمایید:`;
+        textOut += `صفحه <b>${safePage + 1}</b> از <b>${totalPages}</b>\nبرای مشاهده <b>تمامی خریدهای قبلی</b>، <b>ارسال پیام مستقیم</b> یا <b>شارژ موجودی پول</b>، مشتری را انتخاب کنید یا آیدی/یوزرنیم او را جستجو نمایید:`;
       }
 
       const inline_keyboard: any[][] = [
         [
-          { text: '🔍 جستجو و سوابق با آیدی عددی', callback_data: 'admin_search_buyer_by_id', style: 'success' },
-          { text: '💳 شارژ مستقیم با آیدی عددی', callback_data: 'admin_quick_charge_by_id', style: 'primary' }
+          { text: '🔍 جستجو و سوابق با آیدی/یوزرنیم', callback_data: 'admin_search_buyer_by_id', style: 'success' },
+          { text: '💳 شارژ مستقیم کاربر خاص', callback_data: 'admin_quick_charge_by_id', style: 'primary' }
+        ],
+        [
+          { text: '✉️ ارسال پیام به کاربر خاص', callback_data: 'admin_dm_buyer_start', style: 'primary' },
+          { text: '🎁 شارژ موجودی کل کاربران', callback_data: 'admin_charge_all_buyers_start', style: 'success' }
         ]
       ];
 
@@ -1719,6 +1743,9 @@ class ResellerBotManager {
         [
           { text: '➕ شارژ موجودی کیف پول', callback_data: `admin_charge_add_${targetId}`, style: 'success' },
           { text: '➖ کسر از کیف پول', callback_data: `admin_charge_sub_${targetId}`, style: 'danger' }
+        ],
+        [
+          { text: '✉️ ارسال پیام به این کاربر', callback_data: `admin_dm_buyer_${targetId}`, style: 'primary' }
         ]
       ];
 
@@ -1890,18 +1917,23 @@ class ResellerBotManager {
         ]);
       }
 
-      // Section 1: Bot 2 Storefront, Customers, Broadcast & Force Join Management
+      // Section 1: Bot 2 Storefront, Customers, Messaging, Bulk Charge & Force Join Management
       inline_keyboard.push([
         { text: '👥 مدیریت مشتریان و شارژ دستی', callback_data: 'admin_buyers_menu', style: 'primary' },
         { text: '📋 کل خریدها و کانفیگ‌ها', callback_data: 'admin_all_configs', style: 'primary' }
       ]);
 
       inline_keyboard.push([
-        { text: '🔍 سوابق خرید و شارژ مشتری با آیدی عددی', callback_data: 'admin_search_buyer_by_id', style: 'success' }
+        { text: '🔍 سوابق و شارژ کاربر خاص', callback_data: 'admin_search_buyer_by_id', style: 'success' },
+        { text: '🎁 شارژ موجودی کل کاربران', callback_data: 'admin_charge_all_buyers_start', style: 'success' }
       ]);
 
       inline_keyboard.push([
-        { text: '📢 ارسال پیام همگانی به کاربران ربات', callback_data: 'admin_broadcast_start', style: 'primary' },
+        { text: '📢 ارسال پیام همگانی به کاربران', callback_data: 'admin_broadcast_start', style: 'primary' },
+        { text: '✉️ ارسال پیام به کاربر خاص', callback_data: 'admin_dm_buyer_start', style: 'primary' }
+      ]);
+
+      inline_keyboard.push([
         { text: '🔐 عضویت اجباری کانال (ادد اجباری)', callback_data: 'admin_force_join_menu', style: 'primary' }
       ]);
 
@@ -2878,15 +2910,18 @@ class ResellerBotManager {
           }
 
           if (session.action === 'admin_broadcast_msg') {
+            const hasPhoto = !!(msg.photo && msg.photo.length > 0);
+            const hasVideo = !!msg.video;
+            const hasDocument = !!msg.document;
+            const hasVoice = !!msg.voice;
+            const hasAudio = !!msg.audio;
+            if (!text && !hasPhoto && !hasVideo && !hasDocument && !hasVoice && !hasAudio) {
+              await bot.sendMessage(buyerChatId, '❌ لطفاً متن پیام، عکس، ویدیو، فایل یا ویس مورد نظر خود را ارسال نمایید:');
+              return;
+            }
             this.userSessionStates.delete(sessionKey);
-            const buyerIds = new Set<number>();
-            for (const b of botCfg.buyers || []) {
-              if (b.chatId) buyerIds.add(Number(b.chatId));
-            }
-            for (const o of botCfg.orders || []) {
-              if (o.buyerChatId) buyerIds.add(Number(o.buyerChatId));
-            }
-            const targets = Array.from(buyerIds);
+            const mergedBuyers = getMergedBuyersList(seller);
+            const targets = mergedBuyers.map(b => Number(b.chatId)).filter(id => id > 0);
             if (targets.length === 0) {
               await bot.sendMessage(buyerChatId, 'ℹ️ هنوز هیچ کاربری در ربات شما ثبت نشده است.', {
                 reply_markup: getMainKeyboard(seller, true)
@@ -2902,15 +2937,35 @@ class ResellerBotManager {
 
             let successCount = 0;
             let failCount = 0;
-            const hasPhoto = !!(msg.photo && msg.photo.length > 0);
             const largestPhoto = hasPhoto ? msg.photo![msg.photo!.length - 1] : null;
-            const broadcastHeader = `📢 <b>اطلاعیه ${escapeHtml(this.getEffectiveBotName(seller))}:</b>\n\n`;
+            const botDisplayName = escapeHtml(this.getEffectiveBotName(seller));
+            const broadcastHeader = `📢 <b>اطلاعیه ${botDisplayName}:</b>\n\n`;
+            const captionText = msg.caption ? `${broadcastHeader}${escapeHtml(msg.caption)}` : `📢 <b>اطلاعیه ${botDisplayName}</b>`;
 
             for (const targetId of targets) {
               try {
                 if (hasPhoto && largestPhoto) {
-                  const captionText = msg.caption ? `${broadcastHeader}${escapeHtml(msg.caption)}` : `📢 <b>${escapeHtml(this.getEffectiveBotName(seller))}</b>`;
                   await bot.sendPhoto(targetId, largestPhoto.file_id, {
+                    caption: captionText.slice(0, 1024),
+                    parse_mode: 'HTML'
+                  });
+                } else if (hasVideo && msg.video) {
+                  await bot.sendVideo(targetId, msg.video.file_id, {
+                    caption: captionText.slice(0, 1024),
+                    parse_mode: 'HTML'
+                  });
+                } else if (hasDocument && msg.document) {
+                  await bot.sendDocument(targetId, msg.document.file_id, {
+                    caption: captionText.slice(0, 1024),
+                    parse_mode: 'HTML'
+                  });
+                } else if (hasVoice && msg.voice) {
+                  await bot.sendVoice(targetId, msg.voice.file_id, {
+                    caption: captionText.slice(0, 1024),
+                    parse_mode: 'HTML'
+                  });
+                } else if (hasAudio && msg.audio) {
+                  await bot.sendAudio(targetId, msg.audio.file_id, {
                     caption: captionText.slice(0, 1024),
                     parse_mode: 'HTML'
                   });
@@ -2937,34 +2992,128 @@ class ResellerBotManager {
             return;
           }
 
+          if (session.action === 'admin_dm_buyer_target') {
+            const resolved = resolveTargetBuyer(seller, text);
+            if (!resolved) {
+              await bot.sendMessage(
+                buyerChatId,
+                '❌ کاربر یافت نشد یا فرمت نامعتبر است!\nلطفاً <b>آیدی عددی معتبر تلگرام</b> (مثلاً <code>123456789</code>) یا <b>@یوزرنیم</b> یکی از کاربران ربات خود را ارسال نمایید:',
+                { parse_mode: 'HTML' }
+              );
+              return;
+            }
+            const buyerInfo = resolved.buyer;
+            this.userSessionStates.set(sessionKey, {
+              action: 'admin_dm_buyer_msg',
+              data: {
+                targetBuyerChatId: resolved.chatId,
+                targetName: buyerInfo?.name || 'کاربر',
+                targetUsername: buyerInfo?.username || ''
+              }
+            });
+            await bot.sendMessage(
+              buyerChatId,
+              `✉️ <b>ارسال پیام مستقیم به کاربر:</b>\n\n` +
+                `🆔 شناسه: <code>${resolved.chatId}</code>\n` +
+                (buyerInfo ? `👤 نام: <b>${escapeHtml(buyerInfo.name || 'کاربر')}</b> ${buyerInfo.username ? `(@${escapeHtml(buyerInfo.username)})` : ''}\n` : '') +
+                `\nلطفاً <b>متن پیام</b> (یا عکس/ویدیو/فایل/ویس) خود را همینجا ارسال نمایید تا مستقیماً به این کاربر تحویل داده شود:`,
+              { parse_mode: 'HTML' }
+            );
+            return;
+          }
+
+          if (session.action === 'admin_dm_buyer_msg' && session.data?.targetBuyerChatId) {
+            const targetId = Number(session.data.targetBuyerChatId);
+            const hasPhoto = !!(msg.photo && msg.photo.length > 0);
+            const hasVideo = !!msg.video;
+            const hasDocument = !!msg.document;
+            const hasVoice = !!msg.voice;
+            const hasAudio = !!msg.audio;
+            if (!text && !hasPhoto && !hasVideo && !hasDocument && !hasVoice && !hasAudio) {
+              await bot.sendMessage(buyerChatId, '❌ لطفاً متن پیام، عکس، ویدیو، فایل یا ویس خود را ارسال کنید:');
+              return;
+            }
+            this.userSessionStates.delete(sessionKey);
+            const largestPhoto = hasPhoto ? msg.photo![msg.photo!.length - 1] : null;
+            const botDisplayName = escapeHtml(this.getEffectiveBotName(seller));
+            const dmHeader = `📩 <b>پیام از طرف مدیریت ${botDisplayName}:</b>\n\n`;
+            const captionText = msg.caption ? `${dmHeader}${escapeHtml(msg.caption)}` : `📩 <b>پیام از طرف مدیریت ${botDisplayName}</b>`;
+
+            try {
+              if (hasPhoto && largestPhoto) {
+                await bot.sendPhoto(targetId, largestPhoto.file_id, {
+                  caption: captionText.slice(0, 1024),
+                  parse_mode: 'HTML'
+                });
+              } else if (hasVideo && msg.video) {
+                await bot.sendVideo(targetId, msg.video.file_id, {
+                  caption: captionText.slice(0, 1024),
+                  parse_mode: 'HTML'
+                });
+              } else if (hasDocument && msg.document) {
+                await bot.sendDocument(targetId, msg.document.file_id, {
+                  caption: captionText.slice(0, 1024),
+                  parse_mode: 'HTML'
+                });
+              } else if (hasVoice && msg.voice) {
+                await bot.sendVoice(targetId, msg.voice.file_id, {
+                  caption: captionText.slice(0, 1024),
+                  parse_mode: 'HTML'
+                });
+              } else if (hasAudio && msg.audio) {
+                await bot.sendAudio(targetId, msg.audio.file_id, {
+                  caption: captionText.slice(0, 1024),
+                  parse_mode: 'HTML'
+                });
+              } else {
+                await bot.sendMessage(targetId, `${dmHeader}${escapeHtml(text)}`, {
+                  parse_mode: 'HTML'
+                });
+              }
+              await bot.sendMessage(
+                buyerChatId,
+                `✅ پیام شما با موفقیت برای کاربر <code>${targetId}</code> ارسال شد.`,
+                { parse_mode: 'HTML', reply_markup: getMainKeyboard(seller, true) }
+              );
+            } catch (e: any) {
+              const errMsg = e?.response?.body?.description || e?.message || 'کاربر ربات را استارت نزده یا ربات را مسدود کرده است.';
+              await bot.sendMessage(
+                buyerChatId,
+                `❌ ارسال پیام به کاربر <code>${targetId}</code> ناموفق بود.\n📝 علت: <i>${escapeHtml(errMsg)}</i>`,
+                { parse_mode: 'HTML', reply_markup: getMainKeyboard(seller, true) }
+              );
+            }
+            await sendAdminPanelMenu(buyerChatId, seller);
+            return;
+          }
+
           if (session.action === 'admin_search_buyer_by_id') {
-            const cleanDigits = normalizeDigitsToEnglish(text).replace(/[^0-9]/g, '');
-            const targetId = Number(cleanDigits);
-            if (!cleanDigits || isNaN(targetId) || targetId <= 0) {
-              await bot.sendMessage(buyerChatId, '❌ لطفاً یک <b>آیدی عددی معتبر تلگرام</b> (فقط عدد، مثلاً <code>123456789</code>) وارد نمایید:', {
+            const resolved = resolveTargetBuyer(seller, text);
+            if (!resolved) {
+              await bot.sendMessage(buyerChatId, '❌ لطفاً یک <b>آیدی عددی معتبر تلگرام</b> (مثلاً <code>123456789</code>) یا <b>@یوزرنیم</b> یکی از کاربران ربات وارد نمایید:', {
                 parse_mode: 'HTML'
               });
               return;
             }
             this.userSessionStates.delete(sessionKey);
-            await bot.sendMessage(buyerChatId, `🔍 پرونده مشتری <code>${targetId}</code> بارگذاری شد:`, {
+            await bot.sendMessage(buyerChatId, `🔍 پرونده مشتری <code>${resolved.chatId}</code> بارگذاری شد:`, {
               parse_mode: 'HTML',
               reply_markup: getMainKeyboard(seller, true)
             });
-            await sendBuyerDetailByChatId(buyerChatId, seller, targetId, 0);
+            await sendBuyerDetailByChatId(buyerChatId, seller, resolved.chatId, 0);
             return;
           }
 
           if (session.action === 'admin_quick_charge_buyer_id') {
-            const cleanDigits = normalizeDigitsToEnglish(text).replace(/[^0-9]/g, '');
-            const targetId = Number(cleanDigits);
-            if (!cleanDigits || isNaN(targetId) || targetId <= 0) {
-              await bot.sendMessage(buyerChatId, '❌ لطفاً یک <b>آیدی عددی معتبر تلگرام</b> (فقط عدد، مثلاً <code>123456789</code>) وارد نمایید:', {
+            const resolved = resolveTargetBuyer(seller, text);
+            if (!resolved) {
+              await bot.sendMessage(buyerChatId, '❌ لطفاً یک <b>آیدی عددی معتبر تلگرام</b> (مثلاً <code>123456789</code>) یا <b>@یوزرنیم</b> یکی از کاربران ربات وارد نمایید:', {
                 parse_mode: 'HTML'
               });
               return;
             }
-            const existingBuyer = (botCfg.buyers || []).find(b => Number(b.chatId) === targetId);
+            const targetId = resolved.chatId;
+            const existingBuyer = resolved.buyer;
             this.userSessionStates.set(sessionKey, {
               action: 'admin_charge_buyer_amount',
               data: { targetBuyerChatId: targetId, mode: 'add' }
@@ -3002,6 +3151,56 @@ class ResellerBotManager {
               { parse_mode: 'HTML', reply_markup: getMainKeyboard(freshSeller, true) }
             );
             await sendBuyerDetailByChatId(buyerChatId, freshSeller, targetId, 0);
+            return;
+          }
+
+          if (session.action === 'admin_charge_all_amount') {
+            const amount = parseAmountInput(normalizeDigitsToEnglish(text));
+            if (amount === null || amount <= 0) {
+              await bot.sendMessage(buyerChatId, '❌ لطفاً مبلغ معتبر بزرگتر از صفر به <b>تومان</b> وارد نمایید (مثلاً <code>50000</code>):', {
+                parse_mode: 'HTML'
+              });
+              return;
+            }
+            const totalBuyers = getMergedBuyersList(seller).length;
+            this.userSessionStates.delete(sessionKey);
+            if (totalBuyers === 0) {
+              await bot.sendMessage(buyerChatId, 'ℹ️ هنوز هیچ کاربری در ربات شما ثبت نشده است.', {
+                reply_markup: getMainKeyboard(seller, true)
+              });
+              return;
+            }
+            const totalImpact = totalBuyers * amount;
+            await bot.sendMessage(
+              buyerChatId,
+              `🎁 <b>تایید شارژ یا کسر همگانی موجودی کل کاربران ربات:</b>\n\n` +
+                `👥 تعداد کل کاربران هدف: <b>${totalBuyers.toLocaleString()} نفر</b>\n` +
+                `💵 مبلغ برای هر کاربر: <b>${amount.toLocaleString()} تومان</b>\n` +
+                `📊 جمع کل تغییر اعتبار: <b>${totalImpact.toLocaleString()} تومان</b>\n\n` +
+                `لطفاً عملیات مورد نظر خود را تایید کنید (پیام اطلاع‌رسانی نیز برای کاربران ارسال خواهد شد):`,
+              {
+                parse_mode: 'HTML',
+                reply_markup: {
+                  inline_keyboard: [
+                    [
+                      {
+                        text: `✅ تایید و شارژ ${totalBuyers} کاربر (+${amount.toLocaleString()} ت)`,
+                        callback_data: `admin_charge_all_confirm_add_${amount}`,
+                        style: 'success'
+                      }
+                    ],
+                    [
+                      {
+                        text: `➖ تایید و کسر از ${totalBuyers} کاربر (-${amount.toLocaleString()} ت)`,
+                        callback_data: `admin_charge_all_confirm_sub_${amount}`,
+                        style: 'danger'
+                      }
+                    ],
+                    [{ text: '❌ انصراف و بازگشت به پنل مدیریت', callback_data: 'admin_main', style: 'primary' }]
+                  ]
+                }
+              }
+            );
             return;
           }
 
@@ -4429,12 +4628,12 @@ class ResellerBotManager {
         if (data === 'admin_broadcast_start') {
           if (!isFromAdmin) return;
           await bot.answerCallbackQuery(query.id).catch(() => {});
-          const totalBuyers = (botCfg.buyers || []).length;
+          const totalBuyers = getMergedBuyersList(seller).length;
           this.userSessionStates.set(sessionKey, { action: 'admin_broadcast_msg' });
           await bot.sendMessage(
             buyerChatId,
             `📢 <b>ارسال پیام همگانی به تمامی کاربران ربات شما (${totalBuyers} نفر):</b>\n\n` +
-              `لطفاً <b>متن پیام</b> یا <b>عکس (به همراه کپشن)</b> مورد نظر خود را همینجا ارسال نمایید تا بلافاصله برای تمام کاربران ربات شما ارسال شود:\n\n` +
+              `لطفاً <b>متن پیام</b> یا <b>عکس / ویدیو / فایل / ویس</b> مورد نظر خود را همینجا ارسال نمایید تا بلافاصله برای تمام کاربران ربات شما ارسال شود:\n\n` +
               `💡 <i>برای انصراف، روی دکمه «بازگشت به منوی اصلی» بزنید.</i>`,
             {
               parse_mode: 'HTML',
@@ -4444,6 +4643,130 @@ class ResellerBotManager {
               }
             }
           );
+          return;
+        }
+
+        if (data === 'admin_dm_buyer_start') {
+          if (!isFromAdmin) return;
+          await bot.answerCallbackQuery(query.id).catch(() => {});
+          this.userSessionStates.set(sessionKey, { action: 'admin_dm_buyer_target' });
+          await bot.sendMessage(
+            buyerChatId,
+            `✉️ <b>ارسال پیام به یک کاربر خاص:</b>\n\n` +
+              `لطفاً <b>آیدی عددی تلگرام کاربر</b> (مثلاً <code>123456789</code>) یا <b>@یوزرنیم</b> او را ارسال نمایید:\n\n` +
+              `💡 <i>همچنین می‌توانید از بخش «مدیریت مشتریان» وارد پرونده کاربر شده و مستقیم دکمه پیام را بزنید.</i>`,
+            {
+              parse_mode: 'HTML',
+              reply_markup: {
+                keyboard: [[{ text: 'بازگشت به منوی اصلی', style: 'danger' } as any]],
+                resize_keyboard: true
+              }
+            }
+          );
+          return;
+        }
+
+        if (data.startsWith('admin_dm_buyer_')) {
+          if (!isFromAdmin) return;
+          const targetId = Number(data.replace('admin_dm_buyer_', ''));
+          if (!targetId || isNaN(targetId) || targetId <= 0) {
+            await bot.answerCallbackQuery(query.id, { text: 'آیدی کاربر نامعتبر است.' });
+            return;
+          }
+          await bot.answerCallbackQuery(query.id).catch(() => {});
+          const existingBuyer = getMergedBuyersList(seller).find(b => Number(b.chatId) === targetId);
+          this.userSessionStates.set(sessionKey, {
+            action: 'admin_dm_buyer_msg',
+            data: {
+              targetBuyerChatId: targetId,
+              targetName: existingBuyer?.name || 'کاربر',
+              targetUsername: existingBuyer?.username || ''
+            }
+          });
+          await bot.sendMessage(
+            buyerChatId,
+            `✉️ <b>ارسال پیام مستقیم به کاربر <code>${targetId}</code></b>\n` +
+              (existingBuyer ? `👤 نام: <b>${escapeHtml(existingBuyer.name || 'کاربر')}</b> ${existingBuyer.username ? `(@${escapeHtml(existingBuyer.username)})` : ''}\n` : '') +
+              `\nلطفاً <b>متن پیام</b> (یا عکس/ویدیو/فایل/ویس) مورد نظر خود را ارسال کنید:`,
+            {
+              parse_mode: 'HTML',
+              reply_markup: {
+                keyboard: [[{ text: 'بازگشت به منوی اصلی', style: 'danger' } as any]],
+                resize_keyboard: true
+              }
+            }
+          );
+          return;
+        }
+
+        if (data === 'admin_charge_all_buyers_start') {
+          if (!isFromAdmin) return;
+          const totalBuyers = getMergedBuyersList(seller).length;
+          if (totalBuyers === 0) {
+            await bot.answerCallbackQuery(query.id, {
+              text: 'ℹ️ هنوز هیچ کاربری در ربات شما ثبت نشده است.',
+              show_alert: true
+            }).catch(() => {});
+            return;
+          }
+          await bot.answerCallbackQuery(query.id).catch(() => {});
+          this.userSessionStates.set(sessionKey, { action: 'admin_charge_all_amount' });
+          await bot.sendMessage(
+            buyerChatId,
+            `🎁 <b>شارژ موجودی کیف پول کل کاربران ربات (${totalBuyers} نفر):</b>\n\n` +
+              `لطفاً مبلغی که می‌خواهید به کیف پول <b>همه کاربران</b> اضافه (یا از همه کسر) شود را به <b>تومان</b> وارد نمایید (مثلاً <code>50000</code>):\n\n` +
+              `💡 <i>در مرحله بعد قبل از اعمال نهایی، تاییدیه نمایش داده می‌شود.</i>`,
+            {
+              parse_mode: 'HTML',
+              reply_markup: {
+                keyboard: [[{ text: 'بازگشت به منوی اصلی', style: 'danger' } as any]],
+                resize_keyboard: true
+              }
+            }
+          );
+          return;
+        }
+
+        if (data.startsWith('admin_charge_all_confirm_add_') || data.startsWith('admin_charge_all_confirm_sub_')) {
+          if (!isFromAdmin) return;
+          const mode: 'add' | 'sub' = data.startsWith('admin_charge_all_confirm_sub_') ? 'sub' : 'add';
+          const amount = Number(data.replace(/^admin_charge_all_confirm_(add|sub)_/, ''));
+          if (!amount || isNaN(amount) || amount <= 0) {
+            await bot.answerCallbackQuery(query.id, { text: 'مبلغ نامعتبر است.' });
+            return;
+          }
+          await bot.answerCallbackQuery(query.id, { text: '⏳ در حال اعمال بر روی کل کاربران...' }).catch(() => {});
+          await bot
+            .editMessageText(
+              `⏳ در حال ${mode === 'add' ? 'شارژ' : 'کسر'} مبلغ <b>${amount.toLocaleString()} تومان</b> برای کل کاربران ربات شما... لطفاً صبر کنید.`,
+              {
+                chat_id: buyerChatId,
+                message_id: msgId,
+                parse_mode: 'HTML'
+              }
+            )
+            .catch(() => {});
+
+          const resBulk = await this.chargeAllBuyersWallet(sellerChatId, amount, mode);
+          const freshSeller = db.getUser(sellerChatId) || seller;
+          if (!resBulk.success) {
+            await bot.sendMessage(buyerChatId, `❌ ${resBulk.message}`, {
+              reply_markup: getMainKeyboard(freshSeller, true)
+            });
+            return;
+          }
+
+          await bot.sendMessage(
+            buyerChatId,
+            `✅ <b>${mode === 'add' ? 'شارژ همگانی موجودی کل کاربران' : 'کسر همگانی موجودی کل کاربران'} با موفقیت انجام شد!</b>\n\n` +
+              `👥 تعداد کاربران بروزرسانی‌شده: <b>${resBulk.count} نفر</b>\n` +
+              `💵 مبلغ هر کاربر: <b>${amount.toLocaleString()} تومان</b>\n` +
+              `📊 جمع کل تغییر اعتبار: <b>${(resBulk.totalAmountDelta || 0).toLocaleString()} تومان</b>\n` +
+              `🟢 اطلاع‌رسانی موفق به کاربران: <b>${resBulk.notifiedCount} نفر</b>\n` +
+              `🔴 عدم دریافت پیام (بلاک/حذف): <b>${resBulk.failedNotifyCount} نفر</b>`,
+            { parse_mode: 'HTML', reply_markup: getMainKeyboard(freshSeller, true) }
+          );
+          await sendAdminPanelMenu(buyerChatId, freshSeller);
           return;
         }
 
@@ -5011,8 +5334,8 @@ class ResellerBotManager {
           this.userSessionStates.set(sessionKey, { action: 'admin_search_buyer_by_id' });
           await bot.sendMessage(
             buyerChatId,
-            `🔍 <b>جستجو و مشاهده کل خریدهای قبلی و شارژ مشتری با آیدی عددی:</b>\n\n` +
-              `لطفاً <b>آیدی عددی تلگرام مشتری</b> (مثلاً <code>123456789</code>) را ارسال نمایید:`,
+            `🔍 <b>جستجو و مشاهده کل خریدهای قبلی و شارژ مشتری با آیدی عددی یا یوزرنیم:</b>\n\n` +
+              `لطفاً <b>آیدی عددی تلگرام مشتری</b> (مثلاً <code>123456789</code>) یا <b>@یوزرنیم</b> او را ارسال نمایید:`,
             {
               parse_mode: 'HTML',
               reply_markup: {
@@ -5030,8 +5353,8 @@ class ResellerBotManager {
           this.userSessionStates.set(sessionKey, { action: 'admin_quick_charge_buyer_id' });
           await bot.sendMessage(
             buyerChatId,
-            `💳 <b>شارژ مستقیم کیف پول مشتری با آیدی عددی:</b>\n\n` +
-              `لطفاً <b>آیدی عددی تلگرام مشتری</b> (مثلاً <code>123456789</code>) را ارسال نمایید:`,
+            `💳 <b>شارژ مستقیم کیف پول مشتری خاص:</b>\n\n` +
+              `لطفاً <b>آیدی عددی تلگرام مشتری</b> (مثلاً <code>123456789</code>) یا <b>@یوزرنیم</b> او را ارسال نمایید:`,
             {
               parse_mode: 'HTML',
               reply_markup: {
@@ -5786,6 +6109,248 @@ class ResellerBotManager {
           ? `کیف پول مشتری ${cleanBuyerId} به مبلغ ${cleanAmount.toLocaleString()} تومان شارژ شد. موجودی فعلی: ${(buyer.balance || 0).toLocaleString()} تومان.`
           : `مبلغ ${cleanAmount.toLocaleString()} تومان از کیف پول مشتری ${cleanBuyerId} کسر شد. موجودی فعلی: ${(buyer.balance || 0).toLocaleString()} تومان.`,
       buyer
+    };
+  }
+
+  /**
+   * Charge or deduct wallet balance for ALL registered/ordered buyers of a reseller's Bot 2
+   */
+  public async chargeAllBuyersWallet(
+    sellerChatId: number,
+    amount: number,
+    mode: 'add' | 'sub' = 'add',
+    note?: string
+  ): Promise<{
+    success: boolean;
+    message: string;
+    count: number;
+    notifiedCount: number;
+    failedNotifyCount: number;
+    totalAmountDelta: number;
+  }> {
+    const seller = db.getUser(sellerChatId);
+    if (!seller || !seller.isSeller) {
+      return {
+        success: false,
+        message: 'حساب همکار معتبر نیست.',
+        count: 0,
+        notifiedCount: 0,
+        failedNotifyCount: 0,
+        totalAmountDelta: 0
+      };
+    }
+
+    const cleanAmount = Math.round(Number(amount));
+    if (!cleanAmount || isNaN(cleanAmount) || cleanAmount <= 0) {
+      return {
+        success: false,
+        message: 'مبلغ باید عددی بزرگتر از صفر (به تومان) باشد.',
+        count: 0,
+        notifiedCount: 0,
+        failedNotifyCount: 0,
+        totalAmountDelta: 0
+      };
+    }
+
+    if (!seller.sellerBot) {
+      seller.sellerBot = { enabled: false, botToken: '', botName: '' } as SellerBotConfig;
+    }
+    if (!Array.isArray(seller.sellerBot.buyers)) {
+      seller.sellerBot.buyers = [];
+    }
+
+    const buyerMap = new Map<number, any>();
+    for (const b of seller.sellerBot.buyers) {
+      const cid = Number(b.chatId);
+      if (cid > 0 && !isNaN(cid)) {
+        buyerMap.set(cid, b);
+      }
+    }
+    for (const o of seller.sellerBot.orders || []) {
+      const cid = Number(o.buyerChatId);
+      if (cid > 0 && !isNaN(cid) && !buyerMap.has(cid)) {
+        const createdBuyer = {
+          chatId: cid,
+          username: o.buyerUsername || '',
+          name: o.buyerName || 'کاربر',
+          joinedAt: o.createdAt || new Date().toISOString(),
+          balance: 0,
+          referralCount: 0,
+          referralEarnings: 0
+        };
+        seller.sellerBot.buyers.push(createdBuyer);
+        buyerMap.set(cid, createdBuyer);
+      }
+    }
+
+    const buyersList = Array.from(buyerMap.values());
+    if (buyersList.length === 0) {
+      return {
+        success: false,
+        message: 'هنوز هیچ کاربری در ربات شما ثبت نشده است.',
+        count: 0,
+        notifiedCount: 0,
+        failedNotifyCount: 0,
+        totalAmountDelta: 0
+      };
+    }
+
+    for (const buyer of buyersList) {
+      if (mode === 'add') {
+        buyer.balance = (Number(buyer.balance) || 0) + cleanAmount;
+      } else {
+        buyer.balance = Math.max(0, (Number(buyer.balance) || 0) - cleanAmount);
+      }
+    }
+
+    db.saveUser(seller);
+    db.saveImmediate();
+
+    const record = this.activeBots.get(sellerChatId);
+    const notifyBot = record?.bot || (seller.sellerBot.botToken ? this.getNonPollingBot(seller.sellerBot.botToken) : null);
+    const effectiveBotName = escapeHtml(this.getEffectiveBotName(seller));
+    const cleanNote = String(note || '').trim();
+
+    let notifiedCount = 0;
+    let failedNotifyCount = 0;
+
+    if (notifyBot) {
+      for (const buyer of buyersList) {
+        const notifyMsg =
+          mode === 'add'
+            ? `🎁 <b>هدیه و شارژ همگانی کیف پول!</b>\n\n` +
+              `💰 حساب کاربری شما در <b>${effectiveBotName}</b> به مبلغ <b>${cleanAmount.toLocaleString()} تومان</b> شارژ شد.\n` +
+              `💳 موجودی فعلی شما: <b>${(buyer.balance || 0).toLocaleString()} تومان</b>` +
+              (cleanNote ? `\n\n📝 پیام مدیریت: ${escapeHtml(cleanNote)}` : '')
+            : `ℹ️ مبلغ <b>${cleanAmount.toLocaleString()} تومان</b> از موجودی کیف پول شما در <b>${effectiveBotName}</b> کسر گردید.\n` +
+              `💳 موجودی فعلی شما: <b>${(buyer.balance || 0).toLocaleString()} تومان</b>` +
+              (cleanNote ? `\n\n📝 پیام مدیریت: ${escapeHtml(cleanNote)}` : '');
+
+        try {
+          await notifyBot.sendMessage(Number(buyer.chatId), notifyMsg, { parse_mode: 'HTML' });
+          notifiedCount++;
+        } catch (e) {
+          failedNotifyCount++;
+        }
+        await new Promise(r => setTimeout(r, 35));
+      }
+    } else {
+      failedNotifyCount = buyersList.length;
+    }
+
+    const totalAmountDelta = buyersList.length * cleanAmount;
+    return {
+      success: true,
+      count: buyersList.length,
+      notifiedCount,
+      failedNotifyCount,
+      totalAmountDelta,
+      message:
+        mode === 'add'
+          ? `کیف پول تمامی ${buyersList.length} کاربر ربات به مبلغ ${cleanAmount.toLocaleString()} تومان شارژ شد (اطلاع‌رسانی موفق: ${notifiedCount} نفر).`
+          : `مبلغ ${cleanAmount.toLocaleString()} تومان از کیف پول تمامی ${buyersList.length} کاربر ربات کسر شد (اطلاع‌رسانی موفق: ${notifiedCount} نفر).`
+    };
+  }
+
+  /**
+   * Send a direct text message to a specific Bot 2 customer
+   */
+  public async sendDirectMessageToBuyer(
+    sellerChatId: number,
+    buyerChatId: number,
+    messageText: string
+  ): Promise<{ success: boolean; message: string }> {
+    const seller = db.getUser(sellerChatId);
+    if (!seller || !seller.isSeller || !seller.sellerBot) {
+      return { success: false, message: 'حساب همکار یا ربات اختصاصی معتبر نیست.' };
+    }
+    const cleanBuyerId = Number(buyerChatId);
+    if (!cleanBuyerId || isNaN(cleanBuyerId) || cleanBuyerId <= 0) {
+      return { success: false, message: 'آیدی عددی مشتری نامعتبر است.' };
+    }
+    const cleanText = String(messageText || '').trim();
+    if (!cleanText) {
+      return { success: false, message: 'متن پیام نمی‌تواند خالی باشد.' };
+    }
+
+    const record = this.activeBots.get(sellerChatId);
+    const bot = record?.bot || (seller.sellerBot.botToken ? this.getNonPollingBot(seller.sellerBot.botToken) : null);
+    if (!bot) {
+      return { success: false, message: 'توکن ربات تنظیم نشده یا ربات در دسترس نیست.' };
+    }
+
+    const botDisplayName = escapeHtml(this.getEffectiveBotName(seller));
+    try {
+      await bot.sendMessage(
+        cleanBuyerId,
+        `📩 <b>پیام از طرف مدیریت ${botDisplayName}:</b>\n\n${escapeHtml(cleanText)}`,
+        { parse_mode: 'HTML' }
+      );
+      return { success: true, message: `پیام با موفقیت برای کاربر ${cleanBuyerId} ارسال شد.` };
+    } catch (e: any) {
+      const reason = e?.response?.body?.description || e?.message || 'کاربر ربات را استارت نزده یا ربات را بلاک کرده است.';
+      return { success: false, message: `ارسال پیام ناموفق بود: ${reason}` };
+    }
+  }
+
+  /**
+   * Broadcast a text announcement to all Bot 2 buyers & order users
+   */
+  public async sendBroadcastToBuyers(
+    sellerChatId: number,
+    messageText: string
+  ): Promise<{ success: boolean; message: string; total: number; successCount: number; failCount: number }> {
+    const seller = db.getUser(sellerChatId);
+    if (!seller || !seller.isSeller || !seller.sellerBot) {
+      return { success: false, message: 'حساب همکار یا ربات اختصاصی معتبر نیست.', total: 0, successCount: 0, failCount: 0 };
+    }
+    const cleanText = String(messageText || '').trim();
+    if (!cleanText) {
+      return { success: false, message: 'متن پیام همگانی نمی‌تواند خالی باشد.', total: 0, successCount: 0, failCount: 0 };
+    }
+
+    const record = this.activeBots.get(sellerChatId);
+    const bot = record?.bot || (seller.sellerBot.botToken ? this.getNonPollingBot(seller.sellerBot.botToken) : null);
+    if (!bot) {
+      return { success: false, message: 'توکن ربات تنظیم نشده یا ربات در دسترس نیست.', total: 0, successCount: 0, failCount: 0 };
+    }
+
+    const targetIds = new Set<number>();
+    for (const b of seller.sellerBot.buyers || []) {
+      const cid = Number(b.chatId);
+      if (cid > 0 && !isNaN(cid)) targetIds.add(cid);
+    }
+    for (const o of seller.sellerBot.orders || []) {
+      const cid = Number(o.buyerChatId);
+      if (cid > 0 && !isNaN(cid)) targetIds.add(cid);
+    }
+
+    const targets = Array.from(targetIds);
+    if (targets.length === 0) {
+      return { success: false, message: 'هنوز هیچ کاربری در ربات شما ثبت نشده است.', total: 0, successCount: 0, failCount: 0 };
+    }
+
+    const botDisplayName = escapeHtml(this.getEffectiveBotName(seller));
+    const formatted = `📢 <b>اطلاعیه ${botDisplayName}:</b>\n\n${escapeHtml(cleanText)}`;
+
+    let successCount = 0;
+    let failCount = 0;
+    for (const targetId of targets) {
+      try {
+        await bot.sendMessage(targetId, formatted, { parse_mode: 'HTML' });
+        successCount++;
+      } catch (e) {
+        failCount++;
+      }
+      await new Promise(r => setTimeout(r, 35));
+    }
+
+    return {
+      success: true,
+      total: targets.length,
+      successCount,
+      failCount,
+      message: `ارسال پیام همگانی به پایان رسید: ${successCount} موفق و ${failCount} ناموفق (از مجموع ${targets.length} کاربر).`
     };
   }
 }
