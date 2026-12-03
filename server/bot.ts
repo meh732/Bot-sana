@@ -5522,7 +5522,7 @@ async function _runInitBotInternal() {
       if (!optionId && options.length > 1) {
         const inline_keyboard = options.map(opt => ([
           {
-            text: `🎁 ${opt.name} (${opt.volumeGb}GB • ${opt.durationDays} روز) — ${opt.panelLabel}`,
+            text: `🎁 ${opt.name} (${opt.volumeGb}GB • ${opt.durationDays} روز)`,
             callback_data: `free_test_opt_${opt.id}`
           }
         ]));
