@@ -242,7 +242,7 @@ if command -v pm2 &> /dev/null; then
     pm2 save 2>/dev/null || true
 
     HEALTH_OK=0
-    for i in 1 2 3 4 5 6 7 8 9 10; do
+    for i in $(seq 1 15); do
         sleep 1
         if curl -fsS --max-time 2 "http://127.0.0.1:${PORT_VAL}/api/health" >/dev/null 2>&1; then
             HEALTH_OK=1
@@ -253,16 +253,19 @@ if command -v pm2 &> /dev/null; then
     echo -e "${GREEN}✅ Service 'sanaei-bot' status:${NC}"
     pm2 status sanaei-bot
 
+    PUBLIC_IP=$(curl -s4 --max-time 3 ifconfig.me || curl -s4 --max-time 3 icanhazip.com || echo 'YOUR_SERVER_IP')
     if [ "$HEALTH_OK" -eq 1 ]; then
         echo -e "${GREEN}✅ Health Check PASSED: Panel & API are LIVE on port ${PORT_VAL}!${NC}"
+        echo -e "\n${CYAN}====================================================${NC}"
+        echo -e "${GREEN}🎉 Update & Restart successfully completed!${NC}"
+        echo -e "🌐 Web Dashboard URL: ${CYAN}http://${PUBLIC_IP}:${PORT_VAL}${NC}"
     else
-        echo -e "${RED}⚠️ Health Check FAILED on port ${PORT_VAL}! Showing last 30 error/output log lines:${NC}"
-        pm2 logs sanaei-bot --lines 30 --nostream 2>/dev/null || true
+        echo -e "${RED}❌ Health Check FAILED on port ${PORT_VAL}! Showing listening sockets and last 35 log lines:${NC}"
+        ss -tulpn 2>/dev/null | grep ":${PORT_VAL} " || true
+        pm2 logs sanaei-bot --lines 35 --nostream 2>/dev/null || true
+        echo -e "\n${RED}====================================================${NC}"
+        echo -e "${RED}⚠️ Service did not pass health check on http://${PUBLIC_IP}:${PORT_VAL}/api/health${NC}"
     fi
-    
-    echo -e "\n${CYAN}====================================================${NC}"
-    echo -e "${GREEN}🎉 Update & Restart successfully completed!${NC}"
-    echo -e "🌐 Web Dashboard URL: ${CYAN}http://$(curl -s4 ifconfig.me || curl -s4 icanhazip.com || echo 'YOUR_SERVER_IP'):${PORT_VAL}${NC}"
     echo -e "${YELLOW}📋 Last 20 lines of service log:${NC}"
     echo -e "${CYAN}----------------------------------------------------${NC}"
     pm2 logs sanaei-bot --lines 20 --nostream 2>/dev/null || true
@@ -271,7 +274,13 @@ else
     echo -e "${YELLOW}⚠️ PM2 not found. Starting in background via nohup...${NC}"
     fuser -k -9 ${PORT_VAL}/tcp 2>/dev/null || true
     pkill -9 -f "dist/server\.cjs" 2>/dev/null || true
-    PORT=$PORT_VAL NODE_ENV=production nohup node --max-old-space-size=512 "$CURR_DIR/dist/server.cjs" > bot_output.log 2>&1 &
-    echo -e "${GREEN}✅ Bot started in background (logs in bot_output.log).${NC}"
+    PORT=$PORT_VAL NODE_ENV=production nohup node --max-old-space-size=448 "$CURR_DIR/dist/server.cjs" > bot_output.log 2>&1 &
+    sleep 2
+    if curl -fsS --max-time 2 "http://127.0.0.1:${PORT_VAL}/api/health" >/dev/null 2>&1; then
+        echo -e "${GREEN}✅ Bot started in background on port ${PORT_VAL} (logs in bot_output.log).${NC}"
+    else
+        echo -e "${RED}❌ Process started in background but /api/health failed. Last lines of bot_output.log:${NC}"
+        tail -n 30 bot_output.log 2>/dev/null || true
+    fi
 fi
 
