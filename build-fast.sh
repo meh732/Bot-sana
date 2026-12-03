@@ -114,8 +114,8 @@ if [ "${SKIP_PM2_RESTART:-0}" != "1" ] && [ "$EUID" -eq 0 ] && command -v pm2 >/
     pm2 delete sanaei-bot 2>/dev/null || true
     PORT=$PORT_VAL NODE_ENV=production pm2 start "$CURR_DIR/dist/server.cjs" \
       --name "sanaei-bot" -f --cwd "$CURR_DIR" \
-      --node-args="--max-old-space-size=448" \
-      --max-memory-restart 750M \
+      --node-args="--max-old-space-size=512" \
+      --max-memory-restart 460M \
       --restart-delay 2000 \
       --max-restarts 50 || \
     PORT=$PORT_VAL NODE_ENV=production pm2 start "$CURR_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$CURR_DIR"

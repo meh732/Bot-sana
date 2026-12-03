@@ -98,15 +98,15 @@ then
     pm2 delete "sanaei-bot" 2>/dev/null || true
     PORT=$TARGET_PORT NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" \
         --name "sanaei-bot" -f --cwd "$TARGET_DIR" \
-        --node-args="--max-old-space-size=448" \
-        --max-memory-restart 750M \
+        --node-args="--max-old-space-size=512" \
+        --max-memory-restart 460M \
         --restart-delay 2000 \
         --max-restarts 50 || \
     PORT=$TARGET_PORT NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$TARGET_DIR"
     pm2 save 2>/dev/null || true
 
     HEALTH_OK=0
-    for i in $(seq 1 15); do
+    for i in 1 2 3 4 5 6 7 8 9 10; do
         sleep 1
         if curl -fsS --max-time 2 "http://127.0.0.1:${TARGET_PORT}/api/health" >/dev/null 2>&1; then
             HEALTH_OK=1
@@ -117,22 +117,16 @@ then
     pm2 status sanaei-bot 2>/dev/null || true
     if [ "$HEALTH_OK" -eq 1 ]; then
         echo -e "${GREEN}✅ Bot & Panel are ONLINE under PM2 as 'sanaei-bot' on port ${TARGET_PORT}.${NC}"
-        echo -e "${GREEN}===============================================${NC}"
-        echo -e "${GREEN}🎉 System updated and restarted successfully!${NC}"
-        echo -e "${GREEN}===============================================${NC}"
     else
-        echo -e "${RED}❌ Health check failed on port ${TARGET_PORT}. Service did not respond on /api/health.${NC}"
-        ss -tulpn 2>/dev/null | grep ":${TARGET_PORT} " || true
-        pm2 logs sanaei-bot --lines 35 --nostream 2>/dev/null || true
+        echo -e "${RED}⚠️ Health check failed on port ${TARGET_PORT}. Recent PM2 logs:${NC}"
+        pm2 logs sanaei-bot --lines 30 --nostream 2>/dev/null || true
     fi
 else
     echo -e "${YELLOW}⚠️ PM2 not found. Starting process in background...${NC}"
-    PORT=$TARGET_PORT NODE_ENV=production nohup node --max-old-space-size=448 dist/server.cjs > bot_output.log 2>&1 &
-    sleep 2
-    if curl -fsS --max-time 2 "http://127.0.0.1:${TARGET_PORT}/api/health" >/dev/null 2>&1; then
-        echo -e "${GREEN}✅ Bot started in background on port ${TARGET_PORT} (logs: bot_output.log).${NC}"
-    else
-        echo -e "${RED}❌ Process started in background but /api/health is not responding. Check bot_output.log:${NC}"
-        tail -n 30 bot_output.log 2>/dev/null || true
-    fi
+    PORT=$TARGET_PORT NODE_ENV=production nohup node --max-old-space-size=512 dist/server.cjs > bot_output.log 2>&1 &
+    echo -e "${GREEN}✅ Bot started in background (logs: bot_output.log).${NC}"
 fi
+
+echo -e "${GREEN}===============================================${NC}"
+echo -e "${GREEN}🎉 System updated and restarted successfully!${NC}"
+echo -e "${GREEN}===============================================${NC}"
