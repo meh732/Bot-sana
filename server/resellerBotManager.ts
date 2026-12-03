@@ -20,6 +20,7 @@ import { getTehranShamsiDayRange } from './accounting.js';
 import { multiPanel } from './multiPanel.js';
 import { rebecca } from './rebecca.js';
 import { xui } from './xui.js';
+import { panel5 } from './panel5.js';
 import {
   getEffectiveFreeTestOptions,
   getBuyerTestQuotaInfo,
@@ -758,10 +759,15 @@ class ResellerBotManager {
       p.panelType === 'rebecca_mrocean' ||
       p.panelType === 'sanaei_panel4' ||
       p.panelType === 'rebecca_panel4' ||
-      p.panelType === 'mrocean_panel4'
+      p.panelType === 'mrocean_panel4' ||
+      p.panelType === 'sanaei_panel5' ||
+      p.panelType === 'rebecca_panel5' ||
+      p.panelType === 'mrocean_panel5' ||
+      p.panelType === 'panel4_panel5'
     ) {
       return '⚡️ ';
     }
+    if (p.panelType === 'panel5') return '🛡️ ';
     if (p.panelType === 'panel4') return '🔸 ';
     if (p.panelType === 'mrocean') return '🌊 ';
     if (p.panelType === 'rebecca') return '🟣 ';
@@ -801,7 +807,8 @@ class ResellerBotManager {
                 p.sanaeiSubUrl === order.deliveredSubUrl ||
                 p.rebeccaSubUrl === order.deliveredSubUrl ||
                 p.mroceanSubUrl === order.deliveredSubUrl ||
-                p.panel4SubUrl === order.deliveredSubUrl))
+                p.panel4SubUrl === order.deliveredSubUrl ||
+                p.panel5SubUrl === order.deliveredSubUrl))
         );
       }
 
@@ -837,6 +844,7 @@ class ResellerBotManager {
         purchase.rebeccaSubUrl ||
         purchase.mroceanSubUrl ||
         purchase.panel4SubUrl ||
+        purchase.panel5SubUrl ||
         order?.deliveredSubUrl ||
         ''
       ).trim();
@@ -889,6 +897,26 @@ class ResellerBotManager {
             return clEmail === cleanPId || clUsername === cleanPId;
           });
         }
+      }
+
+      if (!clientObj && (purchase.panel5Details?.username || purchase.panel5SubUrl || purchase.panelType === 'panel5')) {
+        try {
+          const p5Name = purchase.panel5Details?.username || purchase.id;
+          if (p5Name) {
+            const p5Cl = await panel5.getClient(p5Name);
+            if (p5Cl) {
+              clientObj = {
+                id: p5Cl.username || p5Cl.id,
+                up: p5Cl.up || 0,
+                down: p5Cl.down || 0,
+                totalUsed: p5Cl.totalUsed || 0,
+                total: p5Cl.total || 0,
+                expiryTime: p5Cl.expiryTime || 0,
+                enable: p5Cl.enable
+              };
+            }
+          }
+        } catch (e) {}
       }
 
       // Update stored usage on seller's purchase if available
@@ -1043,6 +1071,9 @@ class ResellerBotManager {
       }
       if (purchase.panel4SubUrl) {
         linksText += `🔸 <b>لینک سابسکریپشن سرور ۴:</b>\n<code>${escapeHtml(purchase.panel4SubUrl)}</code>\n\n`;
+      }
+      if (purchase.panel5SubUrl) {
+        linksText += `🛡️ <b>لینک سابسکریپشن سرور ۵ (پاسارگاد):</b>\n<code>${escapeHtml(purchase.panel5SubUrl)}</code>\n\n`;
       }
       if (!linksText && effectiveSubUrl) {
         linksText = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(effectiveSubUrl)}</code>\n\n`;
@@ -1643,7 +1674,7 @@ class ResellerBotManager {
       const extraPurchases = (seller.purchases || []).filter((p: any) => {
         if (!p || p.isDeleted) return false;
         if (linkedPurchaseIds.has(p.id)) return false;
-        const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl;
+        const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl;
         if (pSub && linkedSubUrls.has(pSub)) return false;
         const hay = `${p.customName || ''} ${p.name || ''} ${p.id || ''}`;
         return hay.includes(String(targetId));
@@ -2533,6 +2564,7 @@ class ResellerBotManager {
                 inboundIds: testInboundIds,
                 rebeccaInboundTags: selectedOption.rebeccaInboundTags,
                 panel4InboundIds: selectedOption.panel4InboundIds,
+                panel5InboundIds: selectedOption.panel5InboundIds,
                 limitIp: 1
               },
               customName: cleanCustom
@@ -2551,6 +2583,7 @@ class ResellerBotManager {
               clientResult.rebeccaSubUrl ||
               clientResult.mroceanSubUrl ||
               clientResult.panel4SubUrl ||
+              clientResult.panel5SubUrl ||
               '';
 
             const testPurchase: any = {
@@ -2565,6 +2598,8 @@ class ResellerBotManager {
               mroceanPortalUrl: clientResult.mroceanPortalUrl,
               panel4SubUrl: clientResult.panel4SubUrl,
               panel4Details: clientResult.panel4Details,
+              panel5SubUrl: clientResult.panel5SubUrl,
+              panel5Details: clientResult.panel5Details,
               panelType: clientResult.panelType,
               volumeGb: volGb,
               durationDays: durDays,
@@ -4029,6 +4064,7 @@ class ResellerBotManager {
                 inboundIds: testInboundIds,
                 rebeccaInboundTags: selectedOption.rebeccaInboundTags,
                 panel4InboundIds: selectedOption.panel4InboundIds,
+                panel5InboundIds: selectedOption.panel5InboundIds,
                 limitIp: 1
               },
               customName: cleanCustom
@@ -4046,6 +4082,7 @@ class ResellerBotManager {
               clientResult.rebeccaSubUrl ||
               clientResult.mroceanSubUrl ||
               clientResult.panel4SubUrl ||
+              clientResult.panel5SubUrl ||
               '';
 
             const testPurchase: any = {
@@ -4060,6 +4097,8 @@ class ResellerBotManager {
               mroceanPortalUrl: clientResult.mroceanPortalUrl,
               panel4SubUrl: clientResult.panel4SubUrl,
               panel4Details: clientResult.panel4Details,
+              panel5SubUrl: clientResult.panel5SubUrl,
+              panel5Details: clientResult.panel5Details,
               panelType: clientResult.panelType,
               volumeGb: volGb,
               durationDays: durDays,
@@ -4373,6 +4412,7 @@ class ResellerBotManager {
             purchase?.rebeccaSubUrl ||
             purchase?.mroceanSubUrl ||
             purchase?.panel4SubUrl ||
+            purchase?.panel5SubUrl ||
             ord?.deliveredSubUrl ||
             '';
 
@@ -5791,7 +5831,8 @@ class ResellerBotManager {
                 p.sanaeiSubUrl === order.deliveredSubUrl ||
                 p.rebeccaSubUrl === order.deliveredSubUrl ||
                 p.mroceanSubUrl === order.deliveredSubUrl ||
-                p.panel4SubUrl === order.deliveredSubUrl)) ||
+                p.panel4SubUrl === order.deliveredSubUrl ||
+                p.panel5SubUrl === order.deliveredSubUrl)) ||
             (order.productId && (p.id === order.productId || p.subId === order.productId))
         );
 
@@ -5856,6 +5897,7 @@ class ResellerBotManager {
           purchase.rebeccaSubUrl ||
           purchase.mroceanSubUrl ||
           purchase.panel4SubUrl ||
+          purchase.panel5SubUrl ||
           '';
 
         seller.sellerBot.totalRevenueToman = (seller.sellerBot.totalRevenueToman || 0) + (order.retailPrice || 0);
@@ -5952,6 +5994,7 @@ class ResellerBotManager {
       const configLink =
         purchase.subUrl ||
         purchase.panel4SubUrl ||
+        purchase.panel5SubUrl ||
         purchase.mroceanSubUrl ||
         purchase.sanaeiSubUrl ||
         purchase.rebeccaSubUrl ||

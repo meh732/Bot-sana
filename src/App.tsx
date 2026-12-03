@@ -223,7 +223,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
   const [loadError, setLoadError] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const settingsMountedRef = useRef(false);
-  const [activeSection, setActiveSection] = useState<'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'general' | 'coupons' | 'backups'>('sanaei');
+  const [activeSection, setActiveSection] = useState<'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5' | 'general' | 'coupons' | 'backups'>('sanaei');
   const [inbounds, setInbounds] = useState<any[]>([]);
   const [rebeccaInbounds, setRebeccaInbounds] = useState<any[]>([]);
   const [rebeccaTesting, setRebeccaTesting] = useState(false);
@@ -248,6 +248,14 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
   const [panel4BulkServiceId, setPanel4BulkServiceId] = useState('4');
   const [panel4BulkTargetServiceId, setPanel4BulkTargetServiceId] = useState('');
   const [panel4BulkMsg, setPanel4BulkMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [panel5Testing, setPanel5Testing] = useState(false);
+  const [panel5Saving, setPanel5Saving] = useState(false);
+  const [panel5Inbounds, setPanel5Inbounds] = useState<any[]>([]);
+  const [panel5LoadingInbounds, setPanel5LoadingInbounds] = useState(false);
+  const [panel5TestResult, setPanel5TestResult] = useState<any>(null);
+  const [panel5Info, setPanel5Info] = useState<any>(null);
+  const [panel5LoadingInfo, setPanel5LoadingInfo] = useState(false);
   const [adminIdsStr, setAdminIdsStr] = useState('');
 
   const [backupPassword, setBackupPassword] = useState('');
@@ -280,6 +288,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
   const [ftOptSanaeiIds, setFtOptSanaeiIds] = useState('');
   const [ftOptRebeccaTags, setFtOptRebeccaTags] = useState('');
   const [ftOptPanel4Ids, setFtOptPanel4Ids] = useState('');
+  const [ftOptPanel5Ids, setFtOptPanel5Ids] = useState('');
 
   const parsePanelTokensClient = (panelType?: string): string[] => {
     const raw = String(panelType || 'sanaei').trim().toLowerCase();
@@ -290,14 +299,15 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     if (tokens.has('rebecca') || tokens.has('both') || tokens.has('all')) out.push('rebecca');
     if (tokens.has('mrocean') || tokens.has('all')) out.push('mrocean');
     if (tokens.has('panel4') || tokens.has('all')) out.push('panel4');
+    if (tokens.has('panel5') || tokens.has('all')) out.push('panel5');
     return out.length > 0 ? out : ['sanaei'];
   };
 
   const buildPanelTypeClient = (panels: string[]): string => {
-    const order = ['sanaei', 'rebecca', 'mrocean', 'panel4'];
+    const order = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'];
     const unique = order.filter(p => panels.includes(p));
     if (unique.length === 0) return 'sanaei';
-    if (unique.length === 4) return 'all';
+    if (unique.length === 5) return 'all';
     return unique.join('_');
   };
 
@@ -306,7 +316,8 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
       sanaei: '🔵 سنایی',
       rebecca: '🟣 ربکا',
       mrocean: '🌊 مستر اوشن',
-      panel4: '🔸 پنل ۴'
+      panel4: '🔸 پنل ۴',
+      panel5: '🛡️ پاسارگاد (پنل ۵)'
     };
     const panels = parsePanelTokensClient(panelType);
     return panels.map(p => labels[p] || p).join(' + ');
@@ -343,6 +354,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     setFtOptSanaeiIds('');
     setFtOptRebeccaTags('');
     setFtOptPanel4Ids('');
+    setFtOptPanel5Ids('');
   };
 
   const handleSaveFreeTestOption = async () => {
@@ -361,6 +373,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     const parsedSanaei = ftOptSanaeiIds.split(',').map(s => s.trim()).filter(Boolean).map(s => isNaN(Number(s)) ? s : Number(s));
     const parsedRebecca = ftOptRebeccaTags.split(',').map(s => s.trim()).filter(Boolean);
     const parsedP4 = ftOptPanel4Ids.split(',').map(s => s.trim()).filter(Boolean).map(s => isNaN(Number(s)) ? s : Number(s));
+    const parsedP5 = ftOptPanel5Ids.split(',').map(s => s.trim()).filter(Boolean).map(s => Number(s)).filter(n => !isNaN(n));
 
     const newOpt = {
       id: editingFtOptId || `ft_${Date.now()}`,
@@ -372,6 +385,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
       inboundIds: parsedSanaei.length > 0 ? parsedSanaei : undefined,
       rebeccaInboundTags: parsedRebecca.length > 0 ? parsedRebecca : undefined,
       panel4InboundIds: parsedP4.length > 0 ? parsedP4 : undefined,
+      panel5InboundIds: parsedP5.length > 0 ? parsedP5 : undefined,
       enabled: true
     };
 
@@ -394,6 +408,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     setFtOptSanaeiIds(Array.isArray(opt.inboundIds) ? opt.inboundIds.join(', ') : '');
     setFtOptRebeccaTags(Array.isArray(opt.rebeccaInboundTags) ? opt.rebeccaInboundTags.join(', ') : '');
     setFtOptPanel4Ids(Array.isArray(opt.panel4InboundIds) ? opt.panel4InboundIds.join(', ') : '');
+    setFtOptPanel5Ids(Array.isArray(opt.panel5InboundIds) ? opt.panel5InboundIds.join(', ') : '');
   };
 
   const handleToggleFreeTestOption = async (optId: string) => {
@@ -760,6 +775,15 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
           }
         })
         .catch(() => {});
+
+      fetch('/api/panel5-inbounds')
+        .then(r => r.json())
+        .then(data => {
+          if (data && data.success) {
+            setPanel5Inbounds(data.inbounds || []);
+          }
+        })
+        .catch(() => {});
     }, 350);
 
     return () => clearTimeout(prefetchTimer);
@@ -826,7 +850,10 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
           freeTestRebeccaInbounds: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds || [],
           freeTestRebeccaTags: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds || [],
           freeTestPanel4InboundIds: state.freeTestPanel4InboundIds || [],
+          freeTestPanel5InboundIds: state.freeTestPanel5InboundIds || [],
           freeTestOptions: Array.isArray(state.freeTestOptions) ? state.freeTestOptions : [],
+          freeTestUseProductCategories: state.freeTestUseProductCategories !== false,
+          freeTestSplitPanels: Boolean(state.freeTestSplitPanels),
           freeTestMaxPerUser: state.freeTestMaxPerUser !== undefined ? Number(state.freeTestMaxPerUser) : 1,
           freeTestDefaultSellerQuota: state.freeTestDefaultSellerQuota !== undefined ? Number(state.freeTestDefaultSellerQuota) : 0,
           supportUsername: state.supportUsername,
@@ -1251,6 +1278,87 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     }
   };
 
+  const savePanel5Settings = async () => {
+    setPanel5Saving(true);
+    try {
+      const res = await fetch('/api/update-panel5', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.panel5 || {})
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        alert('✅ تنظیمات پنل ۵ (پاسارگاد) با موفقیت ذخیره شد.');
+        const stateRes = await fetch('/api/state?slim=1', { cache: 'no-store' });
+        if (stateRes.ok) {
+          const updatedState = await stateRes.json().catch(() => null);
+          if (updatedState && typeof updatedState === 'object' && updatedState.panel) {
+            setState(updatedState);
+          }
+        }
+      } else {
+        alert('❌ خطا در ذخیره پنل ۵: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه: ' + e.message);
+    } finally {
+      setPanel5Saving(false);
+    }
+  };
+
+  const testPanel5Connection = async () => {
+    setPanel5Testing(true);
+    setPanel5TestResult(null);
+    try {
+      const res = await fetch('/api/test-panel5-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.panel5 || {})
+      });
+      const data = await res.json();
+      setPanel5TestResult(data);
+      if (data.success) {
+        if (data.inbounds) setPanel5Inbounds(data.inbounds);
+        loadPanel5Inbounds();
+        loadPanel5Info();
+      }
+    } catch (e: any) {
+      setPanel5TestResult({ success: false, message: 'خطای شبکه: ' + e.message });
+    } finally {
+      setPanel5Testing(false);
+    }
+  };
+
+  const loadPanel5Inbounds = async () => {
+    setPanel5LoadingInbounds(true);
+    try {
+      const res = await fetch('/api/panel5-inbounds');
+      const data = await res.json();
+      if (data.success) {
+        setPanel5Inbounds(data.inbounds || []);
+      }
+    } catch (e) {
+      console.error('Error fetching Panel 5 groups:', e);
+    } finally {
+      setPanel5LoadingInbounds(false);
+    }
+  };
+
+  const loadPanel5Info = async () => {
+    setPanel5LoadingInfo(true);
+    try {
+      const res = await fetch('/api/panel5-info');
+      const data = await res.json();
+      if (data.success) {
+        setPanel5Info(data);
+      }
+    } catch (e) {
+      console.error('Error fetching Panel 5 info:', e);
+    } finally {
+      setPanel5LoadingInfo(false);
+    }
+  };
+
   const rebeccaData = state.rebeccaPanel || {
     url: '',
     username: '',
@@ -1272,6 +1380,16 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
   };
 
   const panel4Data = state.panel4 || {
+    url: '',
+    username: '',
+    password: '',
+    apiKey: '',
+    subUrlBase: '',
+    inboundIds: [],
+    enabled: true
+  };
+
+  const panel5Data = state.panel5 || {
     url: '',
     username: '',
     password: '',
@@ -1337,6 +1455,22 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
         >
           <span className="w-2.5 h-2.5 rounded-full bg-amber-300"></span>
           🔸 پنل ۴ (Panel 4)
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveSection('panel5');
+            loadPanel5Inbounds();
+            loadPanel5Info();
+          }}
+          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2 transition-all ${
+            activeSection === 'panel5'
+              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/30'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-300"></span>
+          🛡️ پاسارگاد (پنل ۵)
         </button>
 
         <button
@@ -2274,6 +2408,231 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
         </div>
       )}
 
+      {/* SECTION 5: Panel 5 (PasarGuard) */}
+      {activeSection === 'panel5' && (
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
+          <div className="flex items-center justify-between border-b pb-4 border-slate-100">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 font-bold">
+                P5
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-800">مشخصات و اتصال پنل ۵ (پاسارگاد / PasarGuard)</h2>
+                <p className="text-xs text-slate-500">پیکربندی آدرس داشبورد پاسارگاد، نام کاربری، رمز عبور، API Key و گروه‌های فروش</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-slate-100 px-3 py-1.5 rounded-xl">
+                <input
+                  type="checkbox"
+                  checked={panel5Data.enabled !== false}
+                  onChange={e => setState({
+                    ...state,
+                    panel5: { ...panel5Data, enabled: e.target.checked }
+                  })}
+                  className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                فعال بودن پنل ۵
+              </label>
+              <span className="bg-emerald-50 text-emerald-700 font-bold px-3 py-1 rounded-full text-xs border border-emerald-200">
+                PasarGuard API
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1">آدرس کامل پنل پاسارگاد (URL)</label>
+              <input
+                type="text"
+                value={panel5Data.url || ''}
+                onChange={e => setState({
+                  ...state,
+                  panel5: { ...panel5Data, url: e.target.value }
+                })}
+                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 font-mono text-sm text-left bg-slate-50/50"
+                dir="ltr"
+                placeholder="https://panel.domain.ir/dashboard/"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">نام کاربری ورود به پنل ۵</label>
+                <input
+                  type="text"
+                  value={panel5Data.username || ''}
+                  onChange={e => setState({
+                    ...state,
+                    panel5: { ...panel5Data, username: e.target.value }
+                  })}
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 text-sm font-mono text-left"
+                  placeholder="username"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">رمز عبور ورود به پنل ۵</label>
+                <input
+                  type="password"
+                  value={panel5Data.password || ''}
+                  onChange={e => setState({
+                    ...state,
+                    panel5: { ...panel5Data, password: e.target.value }
+                  })}
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 text-sm"
+                  placeholder="••••••••"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">کلید API پنل ۵ (x-api-key)</label>
+                <input
+                  type="password"
+                  value={panel5Data.apiKey || ''}
+                  onChange={e => setState({
+                    ...state,
+                    panel5: { ...panel5Data, apiKey: e.target.value }
+                  })}
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 font-mono text-sm text-left bg-slate-50/50"
+                  dir="ltr"
+                  placeholder="pg_key_..."
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">دامنه پایه لینک‌های سابسکریپشن (اختیاری)</label>
+                <input
+                  type="text"
+                  value={panel5Data.subUrlBase || ''}
+                  onChange={e => setState({
+                    ...state,
+                    panel5: { ...panel5Data, subUrlBase: e.target.value }
+                  })}
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 font-mono text-sm text-left bg-slate-50/50"
+                  dir="ltr"
+                  placeholder="https://sub.domain.com"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-3 pt-2">
+              <button
+                onClick={testPanel5Connection}
+                disabled={panel5Testing}
+                className="flex-1 min-w-[180px] bg-slate-900 text-white px-4 py-2.5 rounded-xl hover:bg-slate-800 transition flex items-center justify-center font-bold text-sm shadow-sm"
+              >
+                <Zap className="w-4 h-4 ml-2 text-emerald-400" /> {panel5Testing ? 'در حال تست...' : 'تست آنلاین اتصال و سهمیه پنل ۵'}
+              </button>
+              <button
+                onClick={loadPanel5Inbounds}
+                disabled={panel5LoadingInbounds}
+                className="flex-1 min-w-[160px] bg-emerald-600 text-white px-4 py-2.5 rounded-xl hover:bg-emerald-700 transition flex items-center justify-center font-bold text-sm shadow-sm"
+              >
+                <RefreshCw className={`w-4 h-4 ml-2 ${panel5LoadingInbounds ? 'animate-spin' : ''}`} /> دریافت گروه‌های پنل ۵
+              </button>
+              <button
+                onClick={loadPanel5Info}
+                disabled={panel5LoadingInfo}
+                className="flex-1 min-w-[160px] bg-teal-600 text-white px-4 py-2.5 rounded-xl hover:bg-teal-700 transition flex items-center justify-center font-bold text-sm shadow-sm"
+              >
+                <RefreshCw className={`w-4 h-4 ml-2 ${panel5LoadingInfo ? 'animate-spin' : ''}`} /> بروزرسانی آمار نماینده
+              </button>
+            </div>
+
+            {/* Admin Quota & System Stats */}
+            {panel5Info?.admin && (
+              <div className="p-4 bg-teal-50/70 rounded-xl border border-teal-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-teal-950">🛡️ وضعیت حساب و سهمیه پنل ۵ ({panel5Info.admin.username})</h3>
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800">
+                    {panel5Info.admin.is_disabled ? 'غیرفعال' : 'فعال'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center pt-1">
+                  <div className="bg-white p-2.5 rounded-xl border border-teal-100">
+                    <p className="text-[11px] text-slate-500">سهمیه باقیمانده</p>
+                    <p className="text-sm font-bold font-mono text-emerald-700 mt-0.5">
+                      {panel5Info.admin.remaining_traffic !== null && panel5Info.admin.remaining_traffic !== undefined
+                        ? `${(panel5Info.admin.remaining_traffic / (1024 * 1024 * 1024)).toFixed(2)} GB`
+                        : (panel5Info.admin.usage_limit ? `${((panel5Info.admin.usage_limit - (panel5Info.admin.lifetime_used_traffic || 0)) / (1024 * 1024 * 1024)).toFixed(2)} GB` : 'نامحدود')}
+                    </p>
+                  </div>
+                  <div className="bg-white p-2.5 rounded-xl border border-teal-100">
+                    <p className="text-[11px] text-slate-500">سقف کل سهمیه</p>
+                    <p className="text-sm font-bold font-mono text-slate-800 mt-0.5">
+                      {panel5Info.admin.usage_limit ? `${(panel5Info.admin.usage_limit / (1024 * 1024 * 1024)).toFixed(2)} GB` : 'نامحدود'}
+                    </p>
+                  </div>
+                  <div className="bg-white p-2.5 rounded-xl border border-teal-100">
+                    <p className="text-[11px] text-slate-500">کل مصرف ثبت‌شده</p>
+                    <p className="text-sm font-bold font-mono text-amber-700 mt-0.5">
+                      {`${((panel5Info.admin.lifetime_used_traffic || panel5Info.admin.used_traffic || 0) / (1024 * 1024 * 1024)).toFixed(2)} GB`}
+                    </p>
+                  </div>
+                  <div className="bg-white p-2.5 rounded-xl border border-teal-100">
+                    <p className="text-[11px] text-slate-500">کاربران / آنلاین</p>
+                    <p className="text-sm font-bold font-mono text-indigo-700 mt-0.5">
+                      {panel5Info.system ? `${panel5Info.system.users_active ?? 0} / ${panel5Info.system.online_users ?? 0}` : (panel5Info.admin.users_count ?? '—')}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Response Output Card */}
+            {panel5TestResult && (
+              <div className={`p-4 rounded-xl border space-y-2.5 transition ${panel5TestResult.success ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950' : 'bg-rose-50/70 border-rose-300 text-rose-950'}`}>
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-sm flex items-center gap-2">
+                    <span>{panel5TestResult.success ? '✅' : '❌'}</span>
+                    <span>نتیجه تست اتصال پنل ۵ (پاسارگاد)</span>
+                  </h4>
+                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${panel5TestResult.success ? 'bg-emerald-200 text-emerald-900' : 'bg-rose-200 text-rose-900'}`}>
+                    {panel5TestResult.success ? 'اتصال موفق' : 'خطا در اتصال'}
+                  </span>
+                </div>
+                <p className="text-xs font-semibold">{panel5TestResult.message}</p>
+              </div>
+            )}
+
+            {/* Groups / Inbounds List */}
+            {panel5Inbounds.length > 0 && (
+              <div className="p-4 bg-emerald-50/60 rounded-xl border border-emerald-200 space-y-3">
+                <h3 className="text-sm font-bold text-emerald-950 flex items-center gap-2">
+                  <span>📡</span> گروه‌های مجاز پنل ۵ ({panel5Inbounds.length} گروه)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                  {panel5Inbounds.map((ib: any) => (
+                    <div key={ib.id} className="p-2.5 bg-white rounded-lg border border-emerald-200 text-xs flex items-center justify-between shadow-xs">
+                      <div>
+                        <p className="font-bold text-slate-800">{ib.remark || ib.name || `Group #${ib.id}`}</p>
+                        <p className="text-[11px] text-slate-500 font-mono">PasarGuard Group</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        ID: {ib.id}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 border-t flex justify-end">
+              <button
+                onClick={savePanel5Settings}
+                disabled={panel5Saving}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2.5 rounded-xl font-bold text-sm transition flex items-center shadow-md shadow-emerald-600/20"
+              >
+                <Save className="w-4 h-4 ml-2" /> ذخیره مشخصات پنل ۵
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* SECTION 3: General & Telegram Bot Settings */}
       {activeSection === 'general' && (
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
@@ -2332,15 +2691,29 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
               <div className="space-y-4">
                 {/* Multi-panel checkboxes for default free test */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-2">
-                    🌐 پنل‌های فعال همزمان برای تست رایگان پیش‌فرض (می‌توانید چند پنل را همزمان انتخاب کنید):
-                  </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <label className="block text-xs font-bold text-slate-700">
+                      🌐 پنل‌های فعال همزمان برای تست رایگان پیش‌فرض (می‌توانید چند پنل یا همه ۵ پنل را همزمان انتخاب کنید):
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setState({ ...state, freeTestPanel: 'all' })}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition ${
+                        state.freeTestPanel === 'all'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-indigo-700 border-indigo-300 hover:bg-indigo-50'
+                      }`}
+                    >
+                      {state.freeTestPanel === 'all' ? '✅ همه ۵ پنل فعال است' : '🚀 فعال کردن همه ۵ پنل'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                     {[
                       { key: 'sanaei', label: '🔵 سنایی (Sanaei)', activeClass: 'bg-blue-50 border-blue-400 text-blue-800' },
                       { key: 'rebecca', label: '🟣 ربکا (Rebecca)', activeClass: 'bg-purple-50 border-purple-400 text-purple-800' },
                       { key: 'mrocean', label: '🌊 مستر اوشن', activeClass: 'bg-cyan-50 border-cyan-400 text-cyan-800' },
-                      { key: 'panel4', label: '🔸 پنل ۴ (Panel 4)', activeClass: 'bg-amber-50 border-amber-400 text-amber-800' }
+                      { key: 'panel4', label: '🔸 پنل ۴ (Panel 4)', activeClass: 'bg-amber-50 border-amber-400 text-amber-800' },
+                      { key: 'panel5', label: '🛡️ پاسارگاد (پنل ۵)', activeClass: 'bg-emerald-50 border-emerald-400 text-emerald-800' }
                     ].map(p => {
                       const selectedPanels = parsePanelTokensClient(state.freeTestPanel || 'sanaei');
                       const isChecked = selectedPanels.includes(p.key);
@@ -2371,6 +2744,39 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                   <p className="text-[11px] text-slate-500 mt-1">
                     پنل‌های انتخابی فعلی: <span className="font-bold text-indigo-700">{formatPanelTypeFaClient(state.freeTestPanel)}</span>
                   </p>
+                </div>
+
+                {/* Auto product group & per-panel user selection modes */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${state.freeTestUseProductCategories !== false ? 'bg-indigo-50/70 border-indigo-300' : 'bg-white border-slate-200'}`}>
+                    <input
+                      type="checkbox"
+                      checked={state.freeTestUseProductCategories !== false}
+                      onChange={e => setState({ ...state, freeTestUseProductCategories: e.target.checked })}
+                      className="mt-0.5 rounded w-4 h-4 accent-indigo-600"
+                    />
+                    <div className="space-y-0.5">
+                      <span className="block text-xs font-bold text-slate-800">🗂️ انتخاب گروه محصول توسط کاربر هنگام تست</span>
+                      <span className="block text-[11px] text-slate-500">
+                        همه گروه‌های محصول فعال شما ({(state.categories || []).filter((c: any) => c && !c.disabled).length} گروه) به‌صورت خودکار برای انتخاب کاربر در ربات و پرتال همکار نمایش داده می‌شوند.
+                      </span>
+                    </div>
+                  </label>
+
+                  <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${state.freeTestSplitPanels ? 'bg-emerald-50/70 border-emerald-300' : 'bg-white border-slate-200'}`}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(state.freeTestSplitPanels)}
+                      onChange={e => setState({ ...state, freeTestSplitPanels: e.target.checked })}
+                      className="mt-0.5 rounded w-4 h-4 accent-emerald-600"
+                    />
+                    <div className="space-y-0.5">
+                      <span className="block text-xs font-bold text-slate-800">🔀 انتخاب پنل به‌صورت مجزا توسط کاربر</span>
+                      <span className="block text-[11px] text-slate-500">
+                        اگر چند پنل بالا فعال باشند، هر پنل به‌صورت یک گزینه مستقل (مثلاً پاسارگاد، سنایی و...) برای انتخاب کاربر در تست نمایش داده می‌شود.
+                      </span>
+                    </div>
+                  </label>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -2492,13 +2898,25 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1.5">پنل‌های همزمان برای این گروه تست:</label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <label className="block text-[11px] font-bold text-slate-700">پنل‌های همزمان برای این گروه تست:</label>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setFtOptPanels(['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'])}
+                          className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold hover:bg-emerald-100"
+                        >
+                          🚀 انتخاب همه ۵ پنل
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                       {[
                         { key: 'sanaei', label: '🔵 سنایی' },
                         { key: 'rebecca', label: '🟣 ربکا' },
                         { key: 'mrocean', label: '🌊 مستر اوشن' },
-                        { key: 'panel4', label: '🔸 پنل ۴' }
+                        { key: 'panel4', label: '🔸 پنل ۴' },
+                        { key: 'panel5', label: '🛡️ پاسارگاد (پنل ۵)' }
                       ].map(p => {
                         const checked = ftOptPanels.includes(p.key);
                         return (
@@ -2527,7 +2945,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                     <div>
                       <label className="block text-[10px] font-semibold text-slate-600 mb-1">اینباندهای سنایی (اختیاری، با کاما)</label>
                       <input
@@ -2558,6 +2976,17 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                         onChange={e => setFtOptPanel4Ids(e.target.value)}
                         dir="ltr"
                         placeholder="مثلاً: 4"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-1">گروه‌های پاسارگاد / پنل ۵ (اختیاری)</label>
+                      <input
+                        type="text"
+                        value={ftOptPanel5Ids}
+                        onChange={e => setFtOptPanel5Ids(e.target.value)}
+                        dir="ltr"
+                        placeholder="مثلاً: 24, 25"
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
                       />
                     </div>
@@ -2813,6 +3242,58 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                   />
                   <p className="text-[11px] text-slate-400 mt-0.5">در صورت خالی بودن، از سرویس/اینباند پیش‌فرض پنل ۴ استفاده می‌شود.</p>
                 </div>
+
+                {/* Panel 5 Groups Input */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center justify-between">
+                    <span>🛡️ گروه‌های اختصاصی تست رایگان پنل ۵ (پاسارگاد - اختیاری):</span>
+                    {panel5Inbounds.length > 0 && (
+                      <span className="text-[11px] text-emerald-600 font-normal">
+                        ({(state.freeTestPanel5InboundIds || []).length} گروه انتخاب شده)
+                      </span>
+                    )}
+                  </label>
+                  {panel5Inbounds.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-2.5 bg-white rounded-xl border border-slate-200 max-h-40 overflow-y-auto mb-2">
+                      {panel5Inbounds.map((ib: any) => {
+                        const curIds: number[] = Array.isArray(state.freeTestPanel5InboundIds) ? state.freeTestPanel5InboundIds : [];
+                        const isChecked = curIds.includes(ib.id);
+                        return (
+                          <label key={ib.id} className={`flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer transition ${isChecked ? 'bg-emerald-50/80 border-emerald-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}`}>
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={e => {
+                                const updated = e.target.checked
+                                  ? Array.from(new Set([...curIds, ib.id]))
+                                  : curIds.filter(id => id !== ib.id);
+                                setState({ ...state, freeTestPanel5InboundIds: updated });
+                              }}
+                              className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4"
+                            />
+                            <span className="font-bold text-slate-800 truncate">{ib.remark || ib.name} (ID: {ib.id})</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <input
+                    type="text"
+                    value={
+                      Array.isArray(state.freeTestPanel5InboundIds) && state.freeTestPanel5InboundIds.length > 0
+                        ? state.freeTestPanel5InboundIds.join(', ')
+                        : ''
+                    }
+                    onChange={e => {
+                      const ids = e.target.value.split(',').map(s => Number(s.trim())).filter(n => !isNaN(n) && n > 0);
+                      setState({ ...state, freeTestPanel5InboundIds: ids });
+                    }}
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-mono bg-white"
+                    dir="ltr"
+                    placeholder="ورودی دستی شناسه گروه پاسارگاد (مثلاً: 24 یا 24, 25)"
+                  />
+                  <p className="text-[11px] text-slate-400 mt-0.5">در صورت خالی بودن، از گروه‌های پیش‌فرض پنل ۵ استفاده می‌شود.</p>
+                </div>
               </div>
             </div>
 
@@ -2883,9 +3364,9 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                 <div>
                   <h3 className="text-sm font-bold text-slate-800 flex flex-wrap items-center gap-2">
                     <span>⚡ تنظیمات سفارش با حجم دلخواه همکاران (فروش بر اساس هر گیگ)</span>
-                    <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold">قیمت‌گذاری مجزای ۴ پنل</span>
+                    <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold">قیمت‌گذاری مجزای ۵ پنل</span>
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">تعیین قیمت هر گیگابایت، نام نمایشی و فعال/غیرفعال بودن فروش حجم دلخواه به‌صورت جداگانه برای هر یک از ۴ پنل</p>
+                  <p className="text-xs text-slate-500 mt-0.5">تعیین قیمت هر گیگابایت، نام نمایشی و فعال/غیرفعال بودن فروش حجم دلخواه به‌صورت جداگانه برای هر یک از ۵ پنل</p>
                 </div>
                 <label className="flex items-center cursor-pointer shrink-0">
                   <input 
@@ -2922,6 +3403,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                     <option value="rebecca">🟣 ربکا (Rebecca)</option>
                     <option value="mrocean">🌊 مستر اوشن (Mr Ocean)</option>
                     <option value="panel4">🔸 پنل ۴ (Panel 4)</option>
+                    <option value="panel5">🛡️ پاسارگاد (پنل ۵)</option>
                     <option value="all">🚀 تمام پنل‌ها (ترکیبی)</option>
                   </select>
                   <p className="text-[10px] text-slate-500 mt-1">پنل انتخاب‌شده به‌صورت پیش‌فرض در پورتال و ربات</p>
@@ -2952,23 +3434,24 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                 </div>
               </div>
 
-              {/* Per-Panel Independent Per-GB Pricing & Enable/Disable (All 4 Panels) */}
+              {/* Per-Panel Independent Per-GB Pricing & Enable/Disable (All 5 Panels) */}
               <div className="pt-3 border-t border-indigo-100/90 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                   <h4 className="text-xs font-bold text-slate-800">
-                    💎 قیمت‌گذاری و فروش جداگانه هر گیگابایت برای ۴ پنل
+                    💎 قیمت‌گذاری و فروش جداگانه هر گیگابایت برای ۵ پنل
                   </h4>
                   <span className="text-[11px] text-slate-500">
                     هر پنل فعال به‌صورت مستقل با قیمت اختصاصی خود در پورتال همکار، ربات اصلی و ربات اختصاصی همکاران به فروش می‌رسد.
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {[
                     { key: 'sanaei', title: '🔵 سنایی (X-UI)', defaultLabel: 'سنایی (X-UI) 🔵', accent: 'border-sky-200 bg-sky-50/40' },
                     { key: 'rebecca', title: '🟣 ربکا (Rebecca)', defaultLabel: 'ربکا (Rebecca) 🟣', accent: 'border-violet-200 bg-violet-50/40' },
                     { key: 'mrocean', title: '🌊 مستر اوشن (Mr Ocean)', defaultLabel: 'مستر اوشن (Mr Ocean) 🌊', accent: 'border-cyan-200 bg-cyan-50/40' },
-                    { key: 'panel4', title: '🔸 پنل ۴ (Panel 4)', defaultLabel: 'پنل ۴ (Panel 4) 🔸', accent: 'border-amber-200 bg-amber-50/40' }
+                    { key: 'panel4', title: '🔸 پنل ۴ (Panel 4)', defaultLabel: 'پنل ۴ (Panel 4) 🔸', accent: 'border-amber-200 bg-amber-50/40' },
+                    { key: 'panel5', title: '🛡️ پاسارگاد (پنل ۵)', defaultLabel: 'پاسارگاد (پنل ۵) 🛡️', accent: 'border-emerald-200 bg-emerald-50/40' }
                   ].map((panelDef) => {
                     const fallbackRate = Number(state.customVolumePricePerGb) || 3000;
                     const currentPanelCfg = (state.customVolumePanelSettings && state.customVolumePanelSettings[panelDef.key]) || {
@@ -3489,6 +3972,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
   const [inbounds, setInbounds] = useState<any[]>([]);
   const [rebeccaInbounds, setRebeccaInbounds] = useState<any[]>([]);
   const [panel4Inbounds, setPanel4Inbounds] = useState<any[]>([]);
+  const [panel5Inbounds, setPanel5Inbounds] = useState<any[]>([]);
   const [form, setForm] = useState({
     name: '',
     price: 0,
@@ -3500,6 +3984,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
     rebeccaInboundTags: [] as string[],
     panel4InboundId: '',
     panel4InboundIds: [] as number[],
+    panel5InboundId: '',
+    panel5InboundIds: [] as number[],
     limitIp: 1,
     categoryId: '',
     isPayAsYouGo: false
@@ -3509,6 +3995,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [bulkInboundIds, setBulkInboundIds] = useState<number[]>([]);
   const [bulkRebeccaTags, setBulkRebeccaTags] = useState<string[]>([]);
+  const [bulkPanel5Ids, setBulkPanel5Ids] = useState<number[]>([]);
   const [bulkPanelType, setBulkPanelType] = useState<string>('');
 
   const loadProductsData = async (attempt: number = 0, silent: boolean = false) => {
@@ -3570,6 +4057,16 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
       .then(data => {
         if (data && data.success) {
           setPanel4Inbounds(data.inbounds || []);
+        }
+      })
+      .catch(() => {});
+
+    // Fetch Panel 5 (PasarGuard) groups
+    fetch('/api/panel5-inbounds')
+      .then(r => r.json())
+      .then(data => {
+        if (data && data.success) {
+          setPanel5Inbounds(data.inbounds || []);
         }
       })
       .catch(() => {});
@@ -3663,6 +4160,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
         rebeccaInboundTags: form.rebeccaInboundTags,
         panel4InboundId: form.panel4InboundId ? parseInt(form.panel4InboundId) : undefined,
         panel4InboundIds: form.panel4InboundIds,
+        panel5InboundId: form.panel5InboundId ? parseInt(form.panel5InboundId) : undefined,
+        panel5InboundIds: form.panel5InboundIds,
         panelType: form.panelType,
         categoryId: form.categoryId || undefined
       };
@@ -3696,6 +4195,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
       rebeccaInboundTags: p.rebeccaInboundTags || [],
       panel4InboundId: p.panel4InboundId ? String(p.panel4InboundId) : '',
       panel4InboundIds: p.panel4InboundIds || (p.panel4InboundId ? [Number(p.panel4InboundId)] : []),
+      panel5InboundId: p.panel5InboundId ? String(p.panel5InboundId) : '',
+      panel5InboundIds: p.panel5InboundIds || (p.panel5InboundId ? [Number(p.panel5InboundId)] : []),
       limitIp: p.limitIp !== undefined ? p.limitIp : 1,
       categoryId: p.categoryId || '',
       isPayAsYouGo: p.isPayAsYouGo || false
@@ -3715,6 +4216,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
       rebeccaInboundTags: [],
       panel4InboundId: '',
       panel4InboundIds: [],
+      panel5InboundId: '',
+      panel5InboundIds: [],
       limitIp: 1,
       categoryId: '',
       isPayAsYouGo: false
@@ -3877,6 +4380,20 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                   </div>
                 </label>
 
+                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'panel5' ? 'bg-emerald-50 border-emerald-500 text-emerald-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
+                  <input 
+                    type="radio" 
+                    name="panelType" 
+                    checked={form.panelType === 'panel5'} 
+                    onChange={() => setForm({ ...form, panelType: 'panel5' })} 
+                    className="text-emerald-600"
+                  />
+                  <div className="text-xs">
+                    <div className="font-bold flex items-center gap-1">🛡️ فقط پنل ۵ (پاسارگاد)</div>
+                    <div className="text-[11px] text-slate-500">ساخت اتوماتیک روی پنل پاسارگاد</div>
+                  </div>
+                </label>
+
                 <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'sanaei_rebecca' || form.panelType === 'both' ? 'bg-indigo-50 border-indigo-500 text-indigo-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
                   <input 
                     type="radio" 
@@ -3902,6 +4419,34 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                   <div className="text-xs">
                     <div className="font-bold flex items-center gap-1">⚡️ سنایی + پنل ۴</div>
                     <div className="text-[11px] text-slate-500">تولید همزمان سنایی و پنل ۴</div>
+                  </div>
+                </label>
+
+                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'sanaei_panel5' ? 'bg-emerald-50 border-emerald-500 text-emerald-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
+                  <input 
+                    type="radio" 
+                    name="panelType" 
+                    checked={form.panelType === 'sanaei_panel5'} 
+                    onChange={() => setForm({ ...form, panelType: 'sanaei_panel5' })} 
+                    className="text-emerald-600"
+                  />
+                  <div className="text-xs">
+                    <div className="font-bold flex items-center gap-1">⚡️ سنایی + پاسارگاد</div>
+                    <div className="text-[11px] text-slate-500">تولید همزمان سنایی و پنل ۵</div>
+                  </div>
+                </label>
+
+                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'panel4_panel5' ? 'bg-teal-50 border-teal-500 text-teal-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
+                  <input 
+                    type="radio" 
+                    name="panelType" 
+                    checked={form.panelType === 'panel4_panel5'} 
+                    onChange={() => setForm({ ...form, panelType: 'panel4_panel5' })} 
+                    className="text-teal-600"
+                  />
+                  <div className="text-xs">
+                    <div className="font-bold flex items-center gap-1">⚡️ پنل ۴ + پاسارگاد</div>
+                    <div className="text-[11px] text-slate-500">تولید همزمان پنل ۴ و پنل ۵</div>
                   </div>
                 </label>
 
@@ -3942,8 +4487,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                     className="text-emerald-600"
                   />
                   <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">🚀 هر ۴ پنل همزمان (All 4 Panels)</div>
-                    <div className="text-[11px] text-slate-500">سنایی + ربکا + مستر اوشن + پنل ۴ به صورت تجمیعی</div>
+                    <div className="font-bold flex items-center gap-1">🚀 هر ۵ پنل همزمان (All 5 Panels)</div>
+                    <div className="text-[11px] text-slate-500">سنایی + ربکا + مستر اوشن + پنل ۴ + پاسارگاد به صورت تجمیعی</div>
                   </div>
                 </label>
               </div>
@@ -3990,7 +4535,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
            </div>
 
            {/* Sanaei Inbounds Section */}
-           {['sanaei', 'both', 'sanaei_rebecca', 'sanaei_mrocean', 'sanaei_panel4', 'all'].includes(form.panelType) && (
+           {['sanaei', 'both', 'sanaei_rebecca', 'sanaei_mrocean', 'sanaei_panel4', 'sanaei_panel5', 'all'].includes(form.panelType) && (
              <div className="p-3 bg-blue-50/50 rounded-lg border border-blue-200">
                <label className="block text-xs font-bold text-blue-900 mb-1.5">🔵 اینباندهای پنل سنایی (X-UI) برای این پکیج:</label>
                {inbounds.length > 0 ? (
@@ -4050,7 +4595,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
            )}
 
            {/* Rebecca Inbounds Section */}
-           {['rebecca', 'both', 'sanaei_rebecca', 'rebecca_mrocean', 'rebecca_panel4', 'all'].includes(form.panelType) && (
+           {['rebecca', 'both', 'sanaei_rebecca', 'rebecca_mrocean', 'rebecca_panel4', 'rebecca_panel5', 'all'].includes(form.panelType) && (
              <div className="p-3 bg-purple-50/50 rounded-lg border border-purple-200">
                <label className="block text-xs font-bold text-purple-900 mb-1.5">🟣 اینباندهای پنل ربکا (Rebecca Inbounds):</label>
                {rebeccaInbounds.length > 0 ? (
@@ -4088,7 +4633,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
            )}
 
            {/* Panel 4 Inbounds Section */}
-           {['panel4', 'sanaei_panel4', 'rebecca_panel4', 'mrocean_panel4', 'all'].includes(form.panelType) && (
+           {['panel4', 'sanaei_panel4', 'rebecca_panel4', 'mrocean_panel4', 'panel4_panel5', 'all'].includes(form.panelType) && (
              <div className="p-3 bg-amber-50/50 rounded-lg border border-amber-200">
                <label className="block text-xs font-bold text-amber-900 mb-1.5 flex items-center justify-between">
                  <span>🔸 تخصیص سرویس‌ها/اینباندهای پنل ۴ (Panel 4 Services):</span>
@@ -4136,6 +4681,77 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                  <div className="p-3 bg-white rounded-lg border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
                    <span className="text-base">⚡️</span>
                    <span>اینباندهای پنل ۴ به صورت <b>خودکار و اتوماتیک</b> از خود پنل ۴ دریافت و تنظیم می‌گردند (نیاز به ورود شناسه دستی نیست).</span>
+                 </div>
+               )}
+             </div>
+           )}
+
+           {/* Panel 5 (PasarGuard) Groups Section */}
+           {['panel5', 'sanaei_panel5', 'rebecca_panel5', 'mrocean_panel5', 'panel4_panel5', 'all'].includes(form.panelType) && (
+             <div className="p-3 bg-emerald-50/50 rounded-lg border border-emerald-200">
+               <label className="block text-xs font-bold text-emerald-900 mb-1.5 flex items-center justify-between">
+                 <span>🛡️ انتخاب گروه‌های پنل ۵ (پاسارگاد / PasarGuard):</span>
+                 <span className="text-[11px] text-emerald-700 bg-emerald-100 font-normal px-2.5 py-0.5 rounded-full">
+                   {panel5Inbounds.length > 0 ? `${panel5Inbounds.length} گروه یافت شد` : 'گروه پیش‌فرض'}
+                 </span>
+               </label>
+               {panel5Inbounds.length > 0 ? (
+                 <div className="space-y-2">
+                   <p className="text-[11px] text-slate-600">
+                     گروه‌های مجاز زیر از پاسارگاد دریافت شدند (در صورت عدم انتخاب، همه گروه‌های پیش‌فرض فعال می‌شوند):
+                   </p>
+                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 p-3 bg-white rounded-lg border max-h-40 overflow-y-auto">
+                     {panel5Inbounds.map((ib: any) => {
+                       const isChecked = form.panel5InboundIds.includes(ib.id) || form.panel5InboundId === String(ib.id);
+                       return (
+                         <label key={ib.id} className="flex items-center gap-2 text-xs text-slate-700 hover:text-emerald-700 cursor-pointer select-none">
+                           <input
+                             type="checkbox"
+                             checked={isChecked}
+                             onChange={e => {
+                               let updatedIds = [...form.panel5InboundIds];
+                               if (form.panel5InboundId && !updatedIds.includes(Number(form.panel5InboundId))) {
+                                 updatedIds.push(Number(form.panel5InboundId));
+                               }
+                               if (e.target.checked) {
+                                 if (!updatedIds.includes(ib.id)) updatedIds.push(ib.id);
+                               } else {
+                                 updatedIds = updatedIds.filter(id => id !== ib.id);
+                               }
+                               setForm({
+                                 ...form,
+                                 panel5InboundIds: updatedIds,
+                                 panel5InboundId: updatedIds[0] ? String(updatedIds[0]) : ''
+                               });
+                             }}
+                             className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                           />
+                           <span className="font-medium text-slate-800">{ib.remark || ib.name || `Group #${ib.id}`}</span>
+                           <span className="text-[10px] text-emerald-700 font-mono bg-emerald-100 px-1 py-0.5 rounded">ID: {ib.id}</span>
+                         </label>
+                       );
+                     })}
+                   </div>
+                 </div>
+               ) : (
+                 <div className="flex gap-2">
+                   <input
+                     type="text"
+                     value={form.panel5InboundId}
+                     onChange={e => {
+                       const val = e.target.value;
+                       const nums = val.split(',').map(v => parseInt(v.trim())).filter(n => !isNaN(n));
+                       setForm({
+                         ...form,
+                         panel5InboundId: val,
+                         panel5InboundIds: nums
+                       });
+                     }}
+                     dir="ltr"
+                     className="w-full px-3 py-2 border rounded-md text-xs font-mono bg-white"
+                     placeholder="آیدی گروه پاسارگاد (مثلاً 24 یا 24, 25)"
+                   />
+                   <span className="text-[10px] text-emerald-700 self-center">در صورت خالی بودن از پیش‌فرض پنل استفاده می‌شود.</span>
                  </div>
                )}
              </div>
@@ -4211,7 +4827,12 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                    <option value="sanaei">🔵 پنل سنایی (X-UI)</option>
                    <option value="rebecca">🟣 پنل ربکا (Rebecca)</option>
                    <option value="mrocean">🌊 پنل مستر اوشن (MR OCEAN)</option>
-                   <option value="both">🌐 هر دو پنل همزمان (Dual)</option>
+                   <option value="panel4">🔸 پنل ۴ (Panel 4)</option>
+                   <option value="panel5">🛡️ پنل ۵ (پاسارگاد / PasarGuard)</option>
+                   <option value="sanaei_rebecca">🌐 سنایی + ربکا همزمان</option>
+                   <option value="sanaei_panel5">🔵🛡️ سنایی + پاسارگاد همزمان</option>
+                   <option value="panel4_panel5">🔸🛡️ پنل ۴ + پاسارگاد همزمان</option>
+                   <option value="all">🚀 همه پنل‌ها همزمان</option>
                  </select>
                </div>
 
@@ -4277,6 +4898,37 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                  </div>
                )}
 
+               {/* Bulk Panel 5 groups */}
+               {panel5Inbounds.length > 0 && (
+                 <div>
+                   <label className="block text-xs font-semibold text-slate-700 mb-1">گروه‌های پنل ۵ (پاسارگاد) برای محصولات انتخابی:</label>
+                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 p-2.5 bg-white rounded-lg border max-h-32 overflow-y-auto">
+                     {panel5Inbounds.map((ib: any) => {
+                       const isChecked = bulkPanel5Ids.includes(ib.id);
+                       return (
+                         <label key={ib.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                           <input
+                             type="checkbox"
+                             checked={isChecked}
+                             onChange={e => {
+                               let updated = [...bulkPanel5Ids];
+                               if (e.target.checked) {
+                                 if (!updated.includes(ib.id)) updated.push(ib.id);
+                               } else {
+                                 updated = updated.filter(id => id !== ib.id);
+                               }
+                               setBulkPanel5Ids(updated);
+                             }}
+                             className="rounded border-slate-300 text-emerald-600"
+                           />
+                           <span>{ib.remark || ib.name} (ID: {ib.id})</span>
+                         </label>
+                       );
+                     })}
+                   </div>
+                 </div>
+               )}
+
                <div className="flex justify-end gap-2">
                  <button
                    onClick={async () => {
@@ -4296,6 +4948,10 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                        if (bulkRebeccaTags.length > 0) {
                          payload.rebeccaInboundTags = bulkRebeccaTags;
                        }
+                       if (bulkPanel5Ids.length > 0) {
+                         payload.panel5InboundIds = bulkPanel5Ids;
+                         payload.panel5InboundId = bulkPanel5Ids[0];
+                       }
 
                        const res = await fetch('/api/products/bulk-update-inbounds', {
                          method: 'POST',
@@ -4308,6 +4964,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                          setSelectedProductIds([]);
                          setBulkInboundIds([]);
                          setBulkRebeccaTags([]);
+                         setBulkPanel5Ids([]);
                          setBulkPanelType('');
                          alert('✅ تنظیمات محصولات با موفقیت به صورت گروهی تغییر یافت.');
                        } else {
@@ -4357,22 +5014,27 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                        🌐 هر دو پنل (دوگانه)
                      </span>
                    )}
-                   {panelType === 'rebecca' && (
+                   {['rebecca', 'sanaei_rebecca', 'rebecca_mrocean', 'rebecca_panel4', 'rebecca_panel5', 'all'].includes(panelType) && (
                      <span className="text-[11px] bg-purple-100 text-purple-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
                        🟣 پنل ربکا
                      </span>
                    )}
-                   {['mrocean', 'sanaei_mrocean', 'rebecca_mrocean', 'mrocean_panel4', 'all'].includes(panelType) && (
+                   {['mrocean', 'sanaei_mrocean', 'rebecca_mrocean', 'mrocean_panel4', 'mrocean_panel5', 'all'].includes(panelType) && (
                      <span className="text-[11px] bg-cyan-100 text-cyan-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
                        🌊 پنل مستر اوشن
                      </span>
                    )}
-                   {['panel4', 'sanaei_panel4', 'rebecca_panel4', 'mrocean_panel4', 'all'].includes(panelType) && (
+                   {['panel4', 'sanaei_panel4', 'rebecca_panel4', 'mrocean_panel4', 'panel4_panel5', 'all'].includes(panelType) && (
                      <span className="text-[11px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
                        🔸 پنل ۴
                      </span>
                    )}
-                   {panelType === 'sanaei' && (
+                   {['panel5', 'sanaei_panel5', 'rebecca_panel5', 'mrocean_panel5', 'panel4_panel5', 'all'].includes(panelType) && (
+                     <span className="text-[11px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
+                       🛡️ پاسارگاد (پنل ۵)
+                     </span>
+                   )}
+                   {['sanaei', 'sanaei_rebecca', 'sanaei_mrocean', 'sanaei_panel4', 'sanaei_panel5', 'all'].includes(panelType) && (
                      <span className="text-[11px] bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
                        🔵 پنل سنایی
                      </span>
@@ -4391,7 +5053,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                    <div className="flex justify-between border-b pb-1"><span>میزان حجم:</span><span className="font-bold text-slate-800">{p.isPayAsYouGo ? 'نامحدود (PAYG)' : p.volumeGb === 0 ? 'نامحدود' : `${p.volumeGb} GB`}</span></div>
                    <div className="flex justify-between border-b pb-1"><span>مدت زمان:</span><span className="font-bold text-slate-800">{p.isPayAsYouGo ? 'نامحدود' : p.durationDays === 0 ? 'نامحدود' : `${p.durationDays} روز`}</span></div>
                    <div className="flex justify-between border-b pb-1"><span>محدودیت IP:</span><span className="font-bold text-slate-800">{p.limitIp || 0}</span></div>
-                   {['sanaei', 'both', 'sanaei_rebecca', 'sanaei_mrocean', 'sanaei_panel4', 'all'].includes(panelType) && (
+                   {['sanaei', 'both', 'sanaei_rebecca', 'sanaei_mrocean', 'sanaei_panel4', 'sanaei_panel5', 'all'].includes(panelType) && (
                      <div className="flex justify-between pb-1 border-b">
                        <span>اینباندهای سنایی:</span>
                        <span className="font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded text-[11px]">
@@ -4401,13 +5063,23 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                        </span>
                      </div>
                    )}
-                   {['panel4', 'sanaei_panel4', 'rebecca_panel4', 'mrocean_panel4', 'all'].includes(panelType) && (
+                   {['panel4', 'sanaei_panel4', 'rebecca_panel4', 'mrocean_panel4', 'panel4_panel5', 'all'].includes(panelType) && (
                      <div className="flex justify-between pb-1 border-b">
                        <span>اینباندهای پنل ۴:</span>
                        <span className="font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded text-[11px]">
                          {p.panel4InboundIds && p.panel4InboundIds.length > 0 
                            ? p.panel4InboundIds.map((id: number) => `ID ${id}`).join(', ') 
                            : (p.panel4InboundId ? `ID ${p.panel4InboundId}` : 'پیشفرض')}
+                       </span>
+                     </div>
+                   )}
+                   {['panel5', 'sanaei_panel5', 'rebecca_panel5', 'mrocean_panel5', 'panel4_panel5', 'all'].includes(panelType) && (
+                     <div className="flex justify-between pb-1 border-b">
+                       <span>گروه‌های پاسارگاد (پنل ۵):</span>
+                       <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
+                         {p.panel5InboundIds && p.panel5InboundIds.length > 0
+                           ? p.panel5InboundIds.map((id: number) => `ID ${id}`).join(', ')
+                           : (p.panel5InboundId ? `ID ${p.panel5InboundId}` : 'پیشفرض')}
                        </span>
                      </div>
                    )}
@@ -4419,7 +5091,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                        </span>
                      </div>
                    )}
-                   {['rebecca', 'both', 'sanaei_rebecca', 'rebecca_mrocean', 'rebecca_panel4', 'all'].includes(panelType) && (
+                   {['rebecca', 'both', 'sanaei_rebecca', 'rebecca_mrocean', 'rebecca_panel4', 'rebecca_panel5', 'all'].includes(panelType) && (
                      <div className="flex justify-between pb-1">
                        <span>اینباندهای ربکا:</span>
                        <span className="font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded text-[11px]">

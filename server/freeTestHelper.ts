@@ -1,7 +1,7 @@
 import { AppState, FreeTestOption, PanelType, SellerBotConfig, User } from './db.js';
-import { isMrOceanPanel, isPanel4, isRebeccaPanel, isSanaeiPanel } from './multiPanel.js';
+import { isMrOceanPanel, isPanel4, isPanel5, isRebeccaPanel, isSanaeiPanel } from './multiPanel.js';
 
-export type SinglePanelKey = 'sanaei' | 'rebecca' | 'mrocean' | 'panel4';
+export type SinglePanelKey = 'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5';
 
 export interface ResolvedFreeTestOption {
   id: string;
@@ -16,6 +16,7 @@ export interface ResolvedFreeTestOption {
   inboundIds?: (number | string)[];
   rebeccaInboundTags?: string[];
   panel4InboundIds?: (number | string)[];
+  panel5InboundIds?: (number | string)[];
   enabled: boolean;
   isDefaultFallback?: boolean;
 }
@@ -46,6 +47,7 @@ const PANEL_LABELS: Record<SinglePanelKey, string> = {
   rebecca: 'ربکا',
   mrocean: 'مستر اوشن',
   panel4: 'پنل ۴',
+  panel5: 'پاسارگاد (پنل ۵)',
 };
 
 export function panelTypeToPanels(panelType?: PanelType | string): SinglePanelKey[] {
@@ -54,21 +56,74 @@ export function panelTypeToPanels(panelType?: PanelType | string): SinglePanelKe
   if (isRebeccaPanel(panelType)) panels.push('rebecca');
   if (isMrOceanPanel(panelType)) panels.push('mrocean');
   if (isPanel4(panelType)) panels.push('panel4');
+  if (isPanel5(panelType)) panels.push('panel5');
   return panels.length > 0 ? panels : ['sanaei'];
 }
 
 export function panelsToPanelType(panels: string[]): PanelType {
-  const order: SinglePanelKey[] = ['sanaei', 'rebecca', 'mrocean', 'panel4'];
+  const order: SinglePanelKey[] = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'];
   const unique = order.filter((p) => panels.includes(p));
   if (unique.length === 0) return 'sanaei';
-  if (unique.length === 4) return 'all';
+  if (unique.length === 5) return 'all';
   return unique.join('_') as PanelType;
 }
 
 export function formatPanelsLabel(panelType?: PanelType | string): string {
   const panels = panelTypeToPanels(panelType);
-  if (panels.length === 4) return 'هر ۴ پنل همزمان';
+  if (panels.length === 5) return 'هر ۵ پنل همزمان';
   return panels.map((p) => PANEL_LABELS[p]).join(' + ');
+}
+
+export function isPanelConfiguredInState(state: AppState, panel: SinglePanelKey): boolean {
+  switch (panel) {
+    case 'sanaei':
+      return Boolean(state.panel?.url && state.panel?.username);
+    case 'rebecca':
+      return Boolean(
+        state.rebeccaPanel?.url &&
+          (state.rebeccaPanel?.username || state.rebeccaPanel?.apiKey) &&
+          state.rebeccaPanel?.enabled !== false
+      );
+    case 'mrocean':
+      return Boolean(
+        state.mroceanPanel?.url &&
+          (state.mroceanPanel?.apiKey || state.mroceanPanel?.username) &&
+          state.mroceanPanel?.enabled !== false
+      );
+    case 'panel4':
+      return Boolean(
+        state.panel4?.url &&
+          (state.panel4?.apiKey || state.panel4?.username) &&
+          state.panel4?.enabled !== false
+      );
+    case 'panel5':
+      return Boolean(
+        state.panel5?.url &&
+          (state.panel5?.apiKey || state.panel5?.username) &&
+          state.panel5?.enabled !== false
+      );
+    default:
+      return false;
+  }
+}
+
+export function getConfiguredPanels(state: AppState): SinglePanelKey[] {
+  const order: SinglePanelKey[] = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'];
+  return order.filter((p) => isPanelConfiguredInState(state, p));
+}
+
+function dedupeValues<T extends string | number>(arr: T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of arr) {
+    if (item === undefined || item === null || item === '') continue;
+    const key = String(item);
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(item);
+    }
+  }
+  return out;
 }
 
 export function getEffectiveFreeTestOptions(
@@ -80,65 +135,193 @@ export function getEffectiveFreeTestOptions(
     if (cat?.id) categoriesMap.set(String(cat.id), cat.name || String(cat.id));
   }
 
-  const configured = Array.isArray(state.freeTestOptions)
-    ? state.freeTestOptions.filter((o) => o && o.enabled !== false)
-    : [];
+  const allManual = Array.isArray(state.freeTestOptions) ? state.freeTestOptions : [];
+  const handledCategoryIds = new Set<string>(
+    allManual.filter((o) => o && o.categoryId).map((o) => String(o.categoryId))
+  );
+  const configured = allManual.filter((o) => o && o.enabled !== false);
 
-  let resolved: ResolvedFreeTestOption[] = [];
+  const defaultVolGb = Math.max(0.05, Number(state.freeTestVolumeGb || 1));
+  const defaultDurationDays = Math.max(1, Number(state.freeTestDurationDays || 1));
+  const globalRebeccaTags = state.freeTestRebeccaTags || state.freeTestRebeccaInbounds;
 
-  if (configured.length > 0) {
-    resolved = configured.map((opt: FreeTestOption, idx: number) => {
-      const catName = opt.categoryId ? categoriesMap.get(String(opt.categoryId)) : undefined;
-      const pType = (opt.panelType || state.freeTestPanel || 'sanaei') as PanelType;
+  const resolved: ResolvedFreeTestOption[] = configured.map((opt: FreeTestOption, idx: number) => {
+    const catName = opt.categoryId ? categoriesMap.get(String(opt.categoryId)) : undefined;
+    const pType = (opt.panelType || state.freeTestPanel || 'sanaei') as PanelType;
+    const panels = panelTypeToPanels(pType);
+    return {
+      id: String(opt.id || `ft_${idx}`),
+      name: String(opt.name || catName || 'تست رایگان').trim(),
+      categoryId: opt.categoryId ? String(opt.categoryId) : undefined,
+      categoryName: catName,
+      panelType: pType,
+      panels,
+      panelLabel: formatPanelsLabel(pType),
+      volumeGb: Math.max(0.05, Number(opt.volumeGb || defaultVolGb)),
+      durationDays: Math.max(1, Number(opt.durationDays || defaultDurationDays)),
+      inboundIds:
+        Array.isArray(opt.inboundIds) && opt.inboundIds.length > 0
+          ? opt.inboundIds
+          : state.freeTestInboundIds,
+      rebeccaInboundTags:
+        Array.isArray(opt.rebeccaInboundTags) && opt.rebeccaInboundTags.length > 0
+          ? opt.rebeccaInboundTags
+          : globalRebeccaTags,
+      panel4InboundIds:
+        Array.isArray(opt.panel4InboundIds) && opt.panel4InboundIds.length > 0
+          ? opt.panel4InboundIds
+          : state.freeTestPanel4InboundIds,
+      panel5InboundIds:
+        Array.isArray(opt.panel5InboundIds) && opt.panel5InboundIds.length > 0
+          ? opt.panel5InboundIds
+          : state.freeTestPanel5InboundIds,
+      enabled: true,
+    };
+  });
+
+  // Automatically derive selectable options from active product groups (categories)
+  if (state.freeTestUseProductCategories !== false) {
+    const activeCategories = (state.categories || []).filter((c) => c && !c.disabled);
+    const activeProducts = (state.products || []).filter((p) => p && !p.disabled);
+
+    activeCategories.forEach((cat, cIdx) => {
+      const catId = String(cat.id);
+      if (handledCategoryIds.has(catId)) return;
+
+      const catProducts = activeProducts.filter(
+        (p) =>
+          String(p.categoryId || '').trim().toLowerCase() === catId.trim().toLowerCase() ||
+          String(p.categoryId || '').trim().toLowerCase() === String(cat.name || '').trim().toLowerCase()
+      );
+
+      let pType: PanelType;
+      let inboundIds = state.freeTestInboundIds;
+      let rebeccaTags = globalRebeccaTags;
+      let panel4Ids = state.freeTestPanel4InboundIds;
+      let panel5Ids = state.freeTestPanel5InboundIds;
+
+      if (catProducts.length > 0) {
+        const panelSet = new Set<SinglePanelKey>();
+        const sIds: (number | string)[] = [];
+        const rTags: string[] = [];
+        const p4Ids: (number | string)[] = [];
+        const p5Ids: (number | string)[] = [];
+
+        for (const p of catProducts) {
+          for (const token of panelTypeToPanels(p.panelType || 'sanaei')) {
+            panelSet.add(token);
+          }
+          if (Array.isArray(p.inboundIds) && p.inboundIds.length > 0) {
+            sIds.push(...p.inboundIds);
+          } else if (p.inboundId !== undefined && p.inboundId !== null && p.inboundId !== '') {
+            sIds.push(p.inboundId);
+          }
+          if (Array.isArray(p.rebeccaInboundTags) && p.rebeccaInboundTags.length > 0) {
+            rTags.push(...p.rebeccaInboundTags);
+          }
+          if (Array.isArray(p.panel4InboundIds) && p.panel4InboundIds.length > 0) {
+            p4Ids.push(...p.panel4InboundIds);
+          } else if (p.panel4InboundId !== undefined && p.panel4InboundId !== null && p.panel4InboundId !== '') {
+            p4Ids.push(p.panel4InboundId);
+          }
+          if (Array.isArray(p.panel5InboundIds) && p.panel5InboundIds.length > 0) {
+            p5Ids.push(...p.panel5InboundIds);
+          } else if (p.panel5InboundId !== undefined && p.panel5InboundId !== null && p.panel5InboundId !== '') {
+            p5Ids.push(p.panel5InboundId);
+          }
+        }
+
+        pType = panelsToPanelType(Array.from(panelSet));
+        const dedupS = dedupeValues(sIds);
+        const dedupR = dedupeValues(rTags);
+        const dedupP4 = dedupeValues(p4Ids);
+        const dedupP5 = dedupeValues(p5Ids);
+
+        if (dedupS.length > 0) inboundIds = dedupS;
+        if (dedupR.length > 0) rebeccaTags = dedupR;
+        if (dedupP4.length > 0) panel4Ids = dedupP4;
+        if (dedupP5.length > 0) panel5Ids = dedupP5;
+      } else {
+        pType = (state.freeTestPanel || 'sanaei') as PanelType;
+      }
+
+      const rawId = `c_${catId}`;
+      const safeId = rawId.length <= 42 ? rawId : `c_${cIdx}`;
       const panels = panelTypeToPanels(pType);
-      return {
-        id: String(opt.id || `ft_${idx}`),
-        name: String(opt.name || catName || 'تست رایگان').trim(),
-        categoryId: opt.categoryId ? String(opt.categoryId) : undefined,
-        categoryName: catName,
+
+      resolved.push({
+        id: safeId,
+        name: String(cat.name || 'گروه محصول').trim(),
+        categoryId: catId,
+        categoryName: String(cat.name || 'گروه محصول').trim(),
         panelType: pType,
         panels,
         panelLabel: formatPanelsLabel(pType),
-        volumeGb: Math.max(0.05, Number(opt.volumeGb || state.freeTestVolumeGb || 1)),
-        durationDays: Math.max(1, Number(opt.durationDays || state.freeTestDurationDays || 1)),
-        inboundIds:
-          Array.isArray(opt.inboundIds) && opt.inboundIds.length > 0
-            ? opt.inboundIds
-            : state.freeTestInboundIds,
-        rebeccaInboundTags:
-          Array.isArray(opt.rebeccaInboundTags) && opt.rebeccaInboundTags.length > 0
-            ? opt.rebeccaInboundTags
-            : (state.freeTestRebeccaTags || state.freeTestRebeccaInbounds),
-        panel4InboundIds:
-          Array.isArray(opt.panel4InboundIds) && opt.panel4InboundIds.length > 0
-            ? opt.panel4InboundIds
-            : state.freeTestPanel4InboundIds,
+        volumeGb: defaultVolGb,
+        durationDays: defaultDurationDays,
+        inboundIds,
+        rebeccaInboundTags: rebeccaTags,
+        panel4InboundIds: panel4Ids,
+        panel5InboundIds: panel5Ids,
         enabled: true,
-      };
+      });
     });
-  } else {
-    const defaultPanel = (state.freeTestPanel || 'sanaei') as PanelType;
-    resolved = [
-      {
-        id: 'default',
-        name: 'تست رایگان',
-        panelType: defaultPanel,
-        panels: panelTypeToPanels(defaultPanel),
-        panelLabel: formatPanelsLabel(defaultPanel),
-        volumeGb: Math.max(0.05, Number(state.freeTestVolumeGb || 1)),
-        durationDays: Math.max(1, Number(state.freeTestDurationDays || 1)),
-        inboundIds: state.freeTestInboundIds,
-        rebeccaInboundTags: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds,
-        panel4InboundIds: state.freeTestPanel4InboundIds,
+  }
+
+  // Optionally split selected test panels into separate selectable options per panel
+  if (state.freeTestSplitPanels) {
+    const selectedPanels = panelTypeToPanels(state.freeTestPanel || 'sanaei');
+    const configuredPanels = getConfiguredPanels(state);
+    const usable = configuredPanels.length > 0
+      ? selectedPanels.filter((p) => configuredPanels.includes(p))
+      : selectedPanels;
+    const panelsToOffer = usable.length > 0 ? usable : selectedPanels;
+
+    for (const panelKey of panelsToOffer) {
+      const splitId = `panel_${panelKey}`;
+      if (resolved.some((r) => r.id === splitId)) continue;
+      resolved.push({
+        id: splitId,
+        name: `سرور ${PANEL_LABELS[panelKey]}`,
+        panelType: panelKey,
+        panels: [panelKey],
+        panelLabel: PANEL_LABELS[panelKey],
+        volumeGb: defaultVolGb,
+        durationDays: defaultDurationDays,
+        inboundIds: panelKey === 'sanaei' ? state.freeTestInboundIds : undefined,
+        rebeccaInboundTags: panelKey === 'rebecca' ? globalRebeccaTags : undefined,
+        panel4InboundIds: panelKey === 'panel4' ? state.freeTestPanel4InboundIds : undefined,
+        panel5InboundIds: panelKey === 'panel5' ? state.freeTestPanel5InboundIds : undefined,
         enabled: true,
-        isDefaultFallback: true,
-      },
-    ];
+      });
+    }
+  }
+
+  // Fallback single option when no manual options, no active categories, and split mode is off
+  if (resolved.length === 0) {
+    const defaultPanel = (state.freeTestPanel || 'sanaei') as PanelType;
+    resolved.push({
+      id: 'default',
+      name: 'تست رایگان',
+      panelType: defaultPanel,
+      panels: panelTypeToPanels(defaultPanel),
+      panelLabel: formatPanelsLabel(defaultPanel),
+      volumeGb: defaultVolGb,
+      durationDays: defaultDurationDays,
+      inboundIds: state.freeTestInboundIds,
+      rebeccaInboundTags: globalRebeccaTags,
+      panel4InboundIds: state.freeTestPanel4InboundIds,
+      panel5InboundIds: state.freeTestPanel5InboundIds,
+      enabled: true,
+      isDefaultFallback: true,
+    });
   }
 
   if (Array.isArray(allowedOptionIds) && allowedOptionIds.length > 0) {
     const allowedSet = new Set(allowedOptionIds.map((id) => String(id)));
-    const filtered = resolved.filter((opt) => allowedSet.has(opt.id));
+    const filtered = resolved.filter(
+      (opt) => allowedSet.has(opt.id) || (opt.categoryId && allowedSet.has(opt.categoryId))
+    );
     if (filtered.length > 0) {
       return filtered;
     }

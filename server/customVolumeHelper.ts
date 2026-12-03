@@ -10,7 +10,8 @@ export const CUSTOM_VOLUME_PANEL_KEYS: CustomVolumePanelKey[] = [
   'sanaei',
   'rebecca',
   'mrocean',
-  'panel4'
+  'panel4',
+  'panel5'
 ];
 
 export interface CustomVolumePanelMeta {
@@ -44,6 +45,12 @@ export const CUSTOM_VOLUME_PANEL_META: Record<CustomVolumePanelKey, CustomVolume
     defaultName: 'پنل ۴ (Panel 4) 🔸',
     shortName: 'پنل ۴',
     emoji: '🔸'
+  },
+  panel5: {
+    key: 'panel5',
+    defaultName: 'پاسارگاد (پنل ۵) 🛡️',
+    shortName: 'پاسارگاد (پنل ۵)',
+    emoji: '🛡️'
   }
 };
 
@@ -70,7 +77,7 @@ export interface ResolvedCustomVolumePricing {
 }
 
 export function isCustomVolumePanelKey(val: unknown): val is CustomVolumePanelKey {
-  return val === 'sanaei' || val === 'rebecca' || val === 'mrocean' || val === 'panel4';
+  return val === 'sanaei' || val === 'rebecca' || val === 'mrocean' || val === 'panel4' || val === 'panel5';
 }
 
 export function isPanelConfiguredInState(state: AppState, key: CustomVolumePanelKey): boolean {
@@ -85,6 +92,9 @@ export function isPanelConfiguredInState(state: AppState, key: CustomVolumePanel
   }
   if (key === 'panel4') {
     return Boolean(state.panel4?.url && String(state.panel4.url).trim() && state.panel4?.enabled !== false);
+  }
+  if (key === 'panel5') {
+    return Boolean(state.panel5?.url && String(state.panel5.url).trim() && state.panel5?.enabled !== false);
   }
   return false;
 }

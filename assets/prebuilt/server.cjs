@@ -27946,6 +27946,16 @@ var init_db = __esm({
         inboundIds: [4],
         enabled: true
       },
+      panel5: {
+        url: process.env.PANEL5_URL || "",
+        username: process.env.PANEL5_USERNAME || "",
+        password: process.env.PANEL5_PASSWORD || "",
+        apiKey: process.env.PANEL5_API_KEY || "",
+        subUrlBase: process.env.PANEL5_SUB_URL_BASE || "",
+        inboundId: void 0,
+        inboundIds: [],
+        enabled: true
+      },
       products: [],
       users: [],
       freeTestVolumeGb: 1,
@@ -27953,6 +27963,8 @@ var init_db = __esm({
       freeTestEnabled: true,
       freeTestPanel: "sanaei",
       freeTestOptions: [],
+      freeTestUseProductCategories: true,
+      freeTestSplitPanels: false,
       freeTestMaxPerUser: 1,
       freeTestDefaultSellerQuota: 0,
       adminIds: [],
@@ -28039,7 +28051,8 @@ var init_db = __esm({
             }
             let pType = p.panelType;
             if (!pType) {
-              if (p.panel4InboundIds && p.panel4InboundIds.length > 0) pType = "panel4";
+              if (p.panel5InboundIds && p.panel5InboundIds.length > 0) pType = "panel5";
+              else if (p.panel4InboundIds && p.panel4InboundIds.length > 0) pType = "panel4";
               else if (sanitized.activePanelMode && sanitized.activePanelMode !== "xui") pType = sanitized.activePanelMode;
               else pType = "sanaei";
             }
@@ -28084,9 +28097,16 @@ var init_db = __esm({
             inboundIds: Array.isArray(opt.inboundIds) ? opt.inboundIds : void 0,
             rebeccaInboundTags: Array.isArray(opt.rebeccaInboundTags) ? opt.rebeccaInboundTags : void 0,
             panel4InboundIds: Array.isArray(opt.panel4InboundIds) ? opt.panel4InboundIds : void 0,
+            panel5InboundIds: Array.isArray(opt.panel5InboundIds) ? opt.panel5InboundIds : void 0,
             enabled: opt.enabled !== false
           }));
         }
+        if (sanitized.freeTestUseProductCategories === void 0) {
+          sanitized.freeTestUseProductCategories = true;
+        } else {
+          sanitized.freeTestUseProductCategories = Boolean(sanitized.freeTestUseProductCategories);
+        }
+        sanitized.freeTestSplitPanels = Boolean(sanitized.freeTestSplitPanels);
         if (sanitized.freeTestMaxPerUser === void 0 || isNaN(Number(sanitized.freeTestMaxPerUser))) {
           sanitized.freeTestMaxPerUser = 1;
         } else {
@@ -28135,8 +28155,22 @@ var init_db = __esm({
           inboundIds: Array.isArray(rawP4.inboundIds) && rawP4.inboundIds.length > 0 ? rawP4.inboundIds : defP4.inboundIds,
           enabled: rawP4.enabled !== void 0 ? Boolean(rawP4.enabled) : true
         };
+        const rawP5 = rawState && typeof rawState.panel5 === "object" && rawState.panel5 !== null ? rawState.panel5 : {};
+        const defP5 = defaultState.panel5 || {};
+        sanitized.panel5 = {
+          ...defP5,
+          ...rawP5,
+          url: rawP5.url && String(rawP5.url).trim() !== "" ? String(rawP5.url).trim() : defP5.url || "",
+          username: rawP5.username && String(rawP5.username).trim() !== "" ? String(rawP5.username).trim() : defP5.username || "",
+          password: rawP5.password && String(rawP5.password).trim() !== "" && rawP5.password !== "********" ? String(rawP5.password).trim() : defP5.password || "",
+          apiKey: rawP5.apiKey && String(rawP5.apiKey).trim() !== "" && rawP5.apiKey !== "********" ? String(rawP5.apiKey).trim() : defP5.apiKey || "",
+          subUrlBase: rawP5.subUrlBase && String(rawP5.subUrlBase).trim() !== "" ? String(rawP5.subUrlBase).trim() : defP5.subUrlBase || "",
+          inboundId: rawP5.inboundId !== void 0 && rawP5.inboundId !== "" ? rawP5.inboundId : defP5.inboundId,
+          inboundIds: Array.isArray(rawP5.inboundIds) && rawP5.inboundIds.length > 0 ? rawP5.inboundIds : defP5.inboundIds,
+          enabled: rawP5.enabled !== void 0 ? Boolean(rawP5.enabled) : true
+        };
         if (rawState && typeof rawState.customVolumePanelSettings === "object" && rawState.customVolumePanelSettings !== null) {
-          const validKeys = ["sanaei", "rebecca", "mrocean", "panel4"];
+          const validKeys = ["sanaei", "rebecca", "mrocean", "panel4", "panel5"];
           const cleanedPanelSettings = {};
           for (const k of validKeys) {
             const entry = rawState.customVolumePanelSettings[k];
@@ -32566,7 +32600,7 @@ var require_telegramWebHook = __commonJS({
     }
     var errors = require_errors();
     var debug = require_src2()("node-telegram-bot-api");
-    var https7 = require("https");
+    var https8 = require("https");
     var http3 = require("http");
     var fs5 = require("fs");
     var bl = require_bl();
@@ -32588,14 +32622,14 @@ var require_telegramWebHook = __commonJS({
           debug("HTTPS WebHook enabled (by key/cert)");
           this.options.https.key = fs5.readFileSync(this.options.key);
           this.options.https.cert = fs5.readFileSync(this.options.cert);
-          this._webServer = https7.createServer(this.options.https, this._requestListener);
+          this._webServer = https8.createServer(this.options.https, this._requestListener);
         } else if (this.options.pfx) {
           debug("HTTPS WebHook enabled (by pfx)");
           this.options.https.pfx = fs5.readFileSync(this.options.pfx);
-          this._webServer = https7.createServer(this.options.https, this._requestListener);
+          this._webServer = https8.createServer(this.options.https, this._requestListener);
         } else if (Object.keys(this.options.https).length) {
           debug("HTTPS WebHook enabled by (https)");
-          this._webServer = https7.createServer(this.options.https, this._requestListener);
+          this._webServer = https8.createServer(this.options.https, this._requestListener);
         } else {
           debug("HTTP WebHook enabled");
           this._webServer = http3.createServer(this._requestListener);
@@ -57241,7 +57275,7 @@ var require_form_data = __commonJS({
     var util4 = require("util");
     var path5 = require("path");
     var http3 = require("http");
-    var https7 = require("https");
+    var https8 = require("https");
     var parseUrl2 = require("url").parse;
     var fs5 = require("fs");
     var Stream = require("stream").Stream;
@@ -57510,7 +57544,7 @@ var require_form_data = __commonJS({
       }
       options.headers = this.getHeaders(params.headers);
       if (options.protocol === "https:") {
-        request = https7.request(options);
+        request = https8.request(options);
       } else {
         request = http3.request(options);
       }
@@ -59527,7 +59561,7 @@ var require_tunnel_agent = __commonJS({
     var net = require("net");
     var tls = require("tls");
     var http3 = require("http");
-    var https7 = require("https");
+    var https8 = require("https");
     var events = require("events");
     var assert = require("assert");
     var util4 = require("util");
@@ -59550,12 +59584,12 @@ var require_tunnel_agent = __commonJS({
     }
     function httpOverHttps(options) {
       var agent = new TunnelingAgent(options);
-      agent.request = https7.request;
+      agent.request = https8.request;
       return agent;
     }
     function httpsOverHttps(options) {
       var agent = new TunnelingAgent(options);
-      agent.request = https7.request;
+      agent.request = https8.request;
       agent.createSocket = createSecureSocket;
       agent.defaultPort = 443;
       return agent;
@@ -59913,7 +59947,7 @@ var require_request3 = __commonJS({
   "node_modules/@cypress/request/request.js"(exports2, module2) {
     "use strict";
     var http3 = require("http");
-    var https7 = require("https");
+    var https8 = require("https");
     var url2 = require("url");
     var util4 = require("util");
     var stream4 = require("stream");
@@ -60260,7 +60294,7 @@ var require_request3 = __commonJS({
         setContentLength();
       }
       var protocol = self2.proxy && !self2.tunnel ? self2.proxy.protocol : self2.uri.protocol;
-      var defaultModules = { "http:": http3, "https:": https7 };
+      var defaultModules = { "http:": http3, "https:": https8 };
       var httpModules = self2.httpModules || {};
       self2.httpModule = httpModules[protocol] || defaultModules[protocol];
       if (!self2.httpModule) {
@@ -60636,7 +60670,7 @@ var require_request3 = __commonJS({
       self2.response = response;
       response.request = self2;
       response.toJSON = responseToJSON;
-      if (self2.httpModule === https7 && self2.strictSSL && (!response.hasOwnProperty("socket") || !response.socket.authorized)) {
+      if (self2.httpModule === https8 && self2.strictSSL && (!response.hasOwnProperty("socket") || !response.socket.authorized)) {
         debug("strict ssl error", self2.uri.href);
         var sslErr = response.hasOwnProperty("socket") ? response.socket.authorizationError : self2.uri.href + " does not support SSL";
         self2.emit("error", new Error("SSL Error: " + sslErr));
@@ -68215,7 +68249,7 @@ var require_telegramWebHook2 = __commonJS({
   "node_modules/node-telegram-bot-api/src/telegramWebHook.js"(exports2, module2) {
     var errors = require_errors6();
     var debug = require_src2()("node-telegram-bot-api");
-    var https7 = require("https");
+    var https8 = require("https");
     var http3 = require("http");
     var fs5 = require("fs");
     var bl = require_bl();
@@ -68241,14 +68275,14 @@ var require_telegramWebHook2 = __commonJS({
           debug("HTTPS WebHook enabled (by key/cert)");
           this.options.https.key = fs5.readFileSync(this.options.key);
           this.options.https.cert = fs5.readFileSync(this.options.cert);
-          this._webServer = https7.createServer(this.options.https, this._requestListener);
+          this._webServer = https8.createServer(this.options.https, this._requestListener);
         } else if (this.options.pfx) {
           debug("HTTPS WebHook enabled (by pfx)");
           this.options.https.pfx = fs5.readFileSync(this.options.pfx);
-          this._webServer = https7.createServer(this.options.https, this._requestListener);
+          this._webServer = https8.createServer(this.options.https, this._requestListener);
         } else if (Object.keys(this.options.https).length) {
           debug("HTTPS WebHook enabled by (https)");
-          this._webServer = https7.createServer(this.options.https, this._requestListener);
+          this._webServer = https8.createServer(this.options.https, this._requestListener);
         } else {
           debug("HTTP WebHook enabled");
           this._webServer = http3.createServer(this._requestListener);
@@ -75601,7 +75635,7 @@ var require_follow_redirects = __commonJS({
     var url2 = require("url");
     var URL3 = url2.URL;
     var http3 = require("http");
-    var https7 = require("https");
+    var https8 = require("https");
     var Writable = require("stream").Writable;
     var assert = require("assert");
     var debug = require_debug2();
@@ -76101,7 +76135,7 @@ var require_follow_redirects = __commonJS({
     function escapeRegex(regex) {
       return regex.replace(/[\]\\/()*+?.$]/g, "\\$&");
     }
-    module2.exports = wrap({ http: http3, https: https7 });
+    module2.exports = wrap({ http: http3, https: https8 });
     module2.exports.wrap = wrap;
   }
 });
@@ -83587,6 +83621,862 @@ var init_panel4 = __esm({
   }
 });
 
+// server/panel5.ts
+var import_https6, Panel5Client, panel5;
+var init_panel5 = __esm({
+  "server/panel5.ts"() {
+    init_axios2();
+    import_https6 = __toESM(require("https"), 1);
+    init_dist_node();
+    init_db();
+    Panel5Client = class {
+      constructor() {
+        this.jwtToken = "";
+        this.tokenExpiryTime = 0;
+        this.lastPanelUrl = "";
+        this.lastPanelUser = "";
+        this.lastPanelPass = "";
+        this.lastPanelApiKey = "";
+        this.inflightAuthPromise = null;
+        this.cachedInbounds = null;
+        this.cachedInboundsTime = 0;
+        this.inflightInboundsPromise = null;
+        this.failureCooldownUntil = 0;
+        this.client = axios_default.create({
+          timeout: 1e4,
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "application/json, text/plain, */*"
+          },
+          httpsAgent: new import_https6.default.Agent({
+            rejectUnauthorized: false,
+            keepAlive: true,
+            maxSockets: 15,
+            maxFreeSockets: 5,
+            timeout: 1e4
+          })
+        });
+      }
+      invalidateCaches() {
+        this.cachedInbounds = null;
+        this.cachedInboundsTime = 0;
+        this.failureCooldownUntil = 0;
+        this.jwtToken = "";
+        this.tokenExpiryTime = 0;
+      }
+      isNetworkTimeoutOrRefused(err) {
+        const code = String(err?.code || "");
+        const msg = String(err?.message || "");
+        return ["ECONNREFUSED", "ETIMEDOUT", "ECONNABORTED", "ENOTFOUND", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN"].includes(code) || msg.includes("timeout") || msg.includes("ECONNREFUSED") || msg.includes("ETIMEDOUT");
+      }
+      sanitizeUsername(rawInput) {
+        let clean = String(rawInput || "").trim().replace(/[۰-۹]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1728)).replace(/[٠-٩]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1632)).toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
+        if (!/[a-z]/.test(clean)) {
+          clean = clean ? `u_${clean}` : `u_${Date.now().toString().slice(-6)}`;
+        }
+        if (clean.length > 24) {
+          clean = clean.slice(0, 24).replace(/_+$/g, "");
+        }
+        if (!/[0-9]/.test(clean)) {
+          const randDigits = Math.floor(10 + Math.random() * 89);
+          clean = `${clean}_${randDigits}`;
+        }
+        if (clean.length < 3) {
+          const suffix = Math.floor(100 + Math.random() * 899);
+          clean = `${clean}_${suffix}`;
+        }
+        if (clean.length > 30) {
+          clean = clean.slice(0, 30).replace(/_+$/g, "");
+          if (!/[0-9]/.test(clean)) {
+            const randDigits = Math.floor(10 + Math.random() * 89);
+            clean = `${clean.slice(0, 27).replace(/_+$/g, "")}_${randDigits}`;
+          }
+        }
+        return clean;
+      }
+      formatBaseUrl(rawUrl) {
+        let formattedUrl = String(rawUrl || "").trim().replace(/\s/g, "");
+        if (!formattedUrl) return "";
+        if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
+          formattedUrl = "https://" + formattedUrl;
+        }
+        let baseURL = formattedUrl.endsWith("/") ? formattedUrl.slice(0, -1) : formattedUrl;
+        const commonSuffixes = [
+          "/panel/api",
+          "/api",
+          "/panel",
+          "/dashboard",
+          "/subscriptions",
+          "/login",
+          "/docs/index.html",
+          "/docs",
+          "/statics"
+        ];
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const suffix of commonSuffixes) {
+            if (baseURL.toLowerCase().endsWith(suffix)) {
+              baseURL = baseURL.slice(0, -suffix.length);
+              if (baseURL.endsWith("/")) baseURL = baseURL.slice(0, -1);
+              changed = true;
+            }
+          }
+        }
+        return baseURL;
+      }
+      resolveSubUrl(rawSubUrl, baseURL, subUrlBase, username) {
+        const cleanRaw = String(rawSubUrl || "").trim();
+        const cleanBase = baseURL ? baseURL.replace(/\/+$/, "") : "";
+        const customBase = subUrlBase ? subUrlBase.trim().replace(/\/+$/, "") : "";
+        if (cleanRaw.startsWith("http://") || cleanRaw.startsWith("https://")) {
+          if (customBase) {
+            try {
+              const parsed = new URL(cleanRaw);
+              return this.resolveSubUrl(parsed.pathname + parsed.search, baseURL, customBase, username);
+            } catch {
+              return cleanRaw;
+            }
+          }
+          return cleanRaw;
+        }
+        if (cleanRaw.startsWith("/")) {
+          if (customBase) {
+            if (customBase.toLowerCase().endsWith("/sub") && cleanRaw.toLowerCase().startsWith("/sub/")) {
+              return `${customBase}${cleanRaw.slice(4)}`;
+            }
+            try {
+              const parsedCustom = new URL(customBase);
+              return `${parsedCustom.origin}${cleanRaw}`;
+            } catch {
+              return `${customBase}${cleanRaw}`;
+            }
+          }
+          return cleanBase ? `${cleanBase}${cleanRaw}` : cleanRaw;
+        }
+        if (cleanRaw) {
+          const targetBase = customBase || (cleanBase ? `${cleanBase}/sub` : "");
+          if (!targetBase) return cleanRaw;
+          return targetBase.toLowerCase().endsWith("/sub") ? `${targetBase}/${cleanRaw}` : `${targetBase}/sub/${cleanRaw}`;
+        }
+        if (username) {
+          if (customBase) {
+            return customBase.toLowerCase().endsWith("/sub") ? `${customBase}/${username}` : `${customBase}/${username}`;
+          }
+          if (cleanBase) {
+            return `${cleanBase}/sub/${username}`;
+          }
+        }
+        return "";
+      }
+      extractJwtExpiryMs(token) {
+        try {
+          const parts = token.split(".");
+          if (parts.length === 3) {
+            const payload = JSON.parse(Buffer.from(parts[1], "base64").toString("utf8"));
+            if (payload && typeof payload.exp === "number") {
+              return payload.exp * 1e3 - 3e5;
+            }
+          }
+        } catch {
+        }
+        return Date.now() + 12 * 3600 * 1e3;
+      }
+      getEffectivePanelConfig(panelOverride) {
+        const state = db.getState();
+        const savedPanel = state.panel5 || {};
+        const panel = panelOverride ? { ...savedPanel, ...panelOverride } : { ...savedPanel };
+        if (panel.password === "********" || !panel.password) {
+          panel.password = savedPanel.password && savedPanel.password !== "********" ? savedPanel.password : process.env.PANEL5_PASSWORD || "";
+        }
+        if (panel.apiKey === "********" || !panel.apiKey) {
+          panel.apiKey = savedPanel.apiKey && savedPanel.apiKey !== "********" ? savedPanel.apiKey : process.env.PANEL5_API_KEY || "";
+        }
+        if (!panel.url || String(panel.url).trim() === "") {
+          panel.url = process.env.PANEL5_URL || "";
+        }
+        if (!panel.username || String(panel.username).trim() === "") {
+          panel.username = process.env.PANEL5_USERNAME || "";
+        }
+        if (!panel.subUrlBase || String(panel.subUrlBase).trim() === "") {
+          panel.subUrlBase = process.env.PANEL5_SUB_URL_BASE || "";
+        }
+        return panel;
+      }
+      async loginWithPassword(baseURL, username, password) {
+        const params = new URLSearchParams();
+        params.append("grant_type", "password");
+        params.append("username", username);
+        params.append("password", password);
+        const res = await this.client.post(`${baseURL}/api/admin/token`, params, {
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          validateStatus: () => true,
+          timeout: 8e3
+        });
+        if (res.status >= 200 && res.status < 300 && res.data?.access_token) {
+          const tok = String(res.data.access_token).trim();
+          this.jwtToken = tok;
+          this.tokenExpiryTime = this.extractJwtExpiryMs(tok);
+          return tok;
+        }
+        const detail = res.data?.detail || res.data?.message || `\u06A9\u062F \u0648\u0636\u0639\u06CC\u062A ${res.status}`;
+        throw new Error(`\u0639\u062F\u0645 \u0645\u0648\u0641\u0642\u06CC\u062A \u062F\u0631 \u0648\u0631\u0648\u062F \u0628\u0647 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F): ${detail}`);
+      }
+      async getAuthOptions(panelOverride, forceRefreshJwt = false) {
+        const panel = this.getEffectivePanelConfig(panelOverride);
+        const normUrl = String(panel.url || "").trim();
+        const normUser = String(panel.username || "").trim();
+        const normPass = String(panel.password || "").trim();
+        const normApiKey = String(panel.apiKey || "").trim();
+        const hasApiKey = normApiKey !== "";
+        const hasUserPass = normUser !== "" && normPass !== "";
+        if (!normUrl || !hasApiKey && !hasUserPass) {
+          throw new Error("\u0645\u0634\u062E\u0635\u0627\u062A \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u06A9\u0627\u0645\u0644 \u0646\u06CC\u0633\u062A. \u0644\u0637\u0641\u0627\u064B \u0622\u062F\u0631\u0633 \u067E\u0646\u0644 \u0628\u0647 \u0647\u0645\u0631\u0627\u0647 \u06A9\u0644\u06CC\u062F API \u06CC\u0627 \u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u0648 \u0631\u0645\u0632 \u0639\u0628\u0648\u0631 \u0631\u0627 \u0648\u0627\u0631\u062F \u06A9\u0646\u06CC\u062F.");
+        }
+        if (normUrl !== this.lastPanelUrl || normUser !== this.lastPanelUser || normPass !== this.lastPanelPass || normApiKey !== this.lastPanelApiKey) {
+          this.jwtToken = "";
+          this.tokenExpiryTime = 0;
+          this.lastPanelUrl = normUrl;
+          this.lastPanelUser = normUser;
+          this.lastPanelPass = normPass;
+          this.lastPanelApiKey = normApiKey;
+        }
+        const baseURL = this.formatBaseUrl(normUrl);
+        const now = Date.now();
+        if (hasApiKey && !forceRefreshJwt) {
+          return {
+            baseURL,
+            headers: {
+              "x-api-key": normApiKey,
+              "Accept": "application/json"
+            },
+            apiKey: normApiKey,
+            username: normUser,
+            password: normPass
+          };
+        }
+        if (hasUserPass) {
+          const isExpired = !this.jwtToken || this.tokenExpiryTime > 0 && now >= this.tokenExpiryTime;
+          if (forceRefreshJwt || isExpired) {
+            const doLogin = async () => {
+              const tok = await this.loginWithPassword(baseURL, normUser, normPass);
+              return {
+                baseURL,
+                headers: {
+                  "Authorization": `Bearer ${tok}`,
+                  "Accept": "application/json"
+                },
+                apiKey: normApiKey,
+                username: normUser,
+                password: normPass
+              };
+            };
+            if (!forceRefreshJwt) {
+              if (!this.inflightAuthPromise) {
+                this.inflightAuthPromise = doLogin().finally(() => {
+                  this.inflightAuthPromise = null;
+                });
+              }
+              return this.inflightAuthPromise;
+            }
+            return doLogin();
+          }
+          return {
+            baseURL,
+            headers: {
+              "Authorization": `Bearer ${this.jwtToken}`,
+              "Accept": "application/json"
+            },
+            apiKey: normApiKey,
+            username: normUser,
+            password: normPass
+          };
+        }
+        if (hasApiKey) {
+          return {
+            baseURL,
+            headers: {
+              "x-api-key": normApiKey,
+              "Accept": "application/json"
+            },
+            apiKey: normApiKey,
+            username: normUser,
+            password: normPass
+          };
+        }
+        throw new Error("\u0645\u0634\u062E\u0635\u0627\u062A \u0627\u062D\u0631\u0627\u0632 \u0647\u0648\u06CC\u062A \u067E\u0646\u0644 \u06F5 \u062A\u0639\u0631\u06CC\u0641 \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.");
+      }
+      async requestWithRetry(configBuilder, panelOverride) {
+        let auth = await this.getAuthOptions(panelOverride, false);
+        let res = await this.client.request({
+          ...configBuilder(auth),
+          validateStatus: () => true
+        });
+        if (res.status === 401 || res.status === 403) {
+          if (auth.username && auth.password) {
+            try {
+              const jwtAuth = await this.getAuthOptions(panelOverride, true);
+              const jwtRes = await this.client.request({
+                ...configBuilder(jwtAuth),
+                validateStatus: () => true
+              });
+              if (jwtRes.status < 400 || jwtRes.status !== 401 && jwtRes.status !== 403) {
+                return { res: jwtRes, baseURL: jwtAuth.baseURL };
+              }
+              res = jwtRes;
+            } catch {
+            }
+          }
+          if ((res.status === 401 || res.status === 403) && auth.apiKey) {
+            const keyAuth = {
+              baseURL: auth.baseURL,
+              headers: {
+                "x-api-key": auth.apiKey,
+                "Accept": "application/json"
+              }
+            };
+            res = await this.client.request({
+              ...configBuilder(keyAuth),
+              validateStatus: () => true
+            });
+          }
+        }
+        return { res, baseURL: auth.baseURL };
+      }
+      async getAdminInfo(panelOverride) {
+        try {
+          const { res } = await this.requestWithRetry((auth) => ({
+            method: "GET",
+            url: `${auth.baseURL}/api/admin`,
+            headers: auth.headers,
+            timeout: 8e3
+          }), panelOverride);
+          if (res.status === 200 && res.data && typeof res.data === "object") {
+            return res.data;
+          }
+        } catch {
+        }
+        return null;
+      }
+      async getSystemStats(panelOverride) {
+        try {
+          const { res } = await this.requestWithRetry((auth) => ({
+            method: "GET",
+            url: `${auth.baseURL}/api/system`,
+            headers: auth.headers,
+            timeout: 8e3
+          }), panelOverride);
+          if (res.status === 200 && res.data && typeof res.data === "object") {
+            return res.data;
+          }
+        } catch {
+        }
+        return null;
+      }
+      async testConnection(panelOverride) {
+        this.failureCooldownUntil = 0;
+        this.cachedInbounds = null;
+        try {
+          const inbounds = await this.getInbounds(panelOverride, true);
+          const [adminInfo, systemStats] = await Promise.all([
+            this.getAdminInfo(panelOverride),
+            this.getSystemStats(panelOverride)
+          ]);
+          if (!inbounds || inbounds.length === 0) {
+            return {
+              success: false,
+              message: "\u0627\u062A\u0635\u0627\u0644 \u0628\u0647 \u067E\u0646\u0644 \u06F5 \u0628\u0631\u0642\u0631\u0627\u0631 \u0634\u062F \u0627\u0645\u0627 \u0647\u06CC\u0686 \u06AF\u0631\u0648\u0647/\u0633\u0631\u0648\u06CC\u0633 \u0641\u0639\u0627\u0644\u06CC \u06CC\u0627\u0641\u062A \u0646\u0634\u062F. \u0644\u0637\u0641\u0627\u064B \u062F\u0633\u062A\u0631\u0633\u06CC \u06AF\u0631\u0648\u0647\u200C\u0647\u0627 \u0631\u0627 \u0628\u0631\u0631\u0633\u06CC \u06A9\u0646\u06CC\u062F.",
+              adminInfo,
+              systemStats
+            };
+          }
+          const usedGb = adminInfo?.used_traffic ? (adminInfo.used_traffic / 1024 ** 3).toFixed(2) : null;
+          const limitGb = adminInfo?.data_limit ? (adminInfo.data_limit / 1024 ** 3).toFixed(2) : null;
+          const quotaNote = limitGb && usedGb ? ` | \u0633\u0647\u0645\u06CC\u0647 \u0645\u0635\u0631\u0641\u06CC: ${usedGb} \u0627\u0632 ${limitGb} \u06AF\u06CC\u06AF` : "";
+          return {
+            success: true,
+            message: `\u0627\u062A\u0635\u0627\u0644 \u0628\u0647 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0631\u0642\u0631\u0627\u0631 \u0634\u062F. (${inbounds.length} \u06AF\u0631\u0648\u0647 \u0641\u0639\u0627\u0644${quotaNote})`,
+            inboundsCount: inbounds.length,
+            inbounds,
+            adminInfo,
+            systemStats
+          };
+        } catch (err) {
+          return {
+            success: false,
+            message: err.message || "\u062E\u0637\u0627 \u062F\u0631 \u0628\u0631\u0642\u0631\u0627\u0631\u06CC \u0627\u0631\u062A\u0628\u0627\u0637 \u0628\u0627 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F)"
+          };
+        }
+      }
+      async getInbounds(panelOverride, forceRefreshAuth = false) {
+        const now = Date.now();
+        if (!panelOverride && !forceRefreshAuth && this.cachedInbounds && now - this.cachedInboundsTime < 25e3) {
+          return this.cachedInbounds;
+        }
+        if (!panelOverride && !forceRefreshAuth && now < this.failureCooldownUntil) {
+          return this.cachedInbounds || [];
+        }
+        if (!panelOverride && !forceRefreshAuth && this.inflightInboundsPromise) {
+          return this.inflightInboundsPromise;
+        }
+        const runFetch = async () => {
+          try {
+            const panel = this.getEffectivePanelConfig(panelOverride);
+            const urlToUse = String(panel.url || "").trim();
+            if (!urlToUse || panel.enabled === false) return [];
+            if (forceRefreshAuth) {
+              await this.getAuthOptions(panelOverride, false);
+            }
+            const inboundsList = [];
+            const groupPaths = ["/api/groups/simple", "/api/groups"];
+            for (const gp of groupPaths) {
+              try {
+                const { res } = await this.requestWithRetry((auth) => ({
+                  method: "GET",
+                  url: `${auth.baseURL}${gp}`,
+                  headers: auth.headers,
+                  timeout: 8e3
+                }), panelOverride);
+                if (res.status === 200 && res.data && typeof res.data === "object") {
+                  const items = Array.isArray(res.data) ? res.data : res.data.groups || res.data.items || res.data.data || [];
+                  if (Array.isArray(items) && items.length > 0) {
+                    for (const g of items) {
+                      const id = g.id;
+                      if (id === void 0 || id === null) continue;
+                      if (g.is_disabled === true) continue;
+                      const name = String(g.name || g.remark || `Group #${id}`).trim();
+                      if (!inboundsList.some((existing) => String(existing.id) === String(id))) {
+                        inboundsList.push({
+                          id: Number(id) || id,
+                          remark: name,
+                          name,
+                          protocol: "Group",
+                          enable: true,
+                          ...g
+                        });
+                      }
+                    }
+                    if (inboundsList.length > 0) {
+                      if (!panelOverride) {
+                        this.cachedInbounds = inboundsList;
+                        this.cachedInboundsTime = Date.now();
+                        this.failureCooldownUntil = 0;
+                      }
+                      return inboundsList;
+                    }
+                  }
+                }
+              } catch (e) {
+                if (this.isNetworkTimeoutOrRefused(e)) {
+                  this.failureCooldownUntil = Date.now() + 25e3;
+                }
+              }
+            }
+            if (Array.isArray(panel.inboundIds) && panel.inboundIds.length > 0) {
+              return panel.inboundIds.map((id) => ({
+                id: Number(id) || id,
+                remark: `Group #${id}`,
+                name: `Group #${id}`,
+                protocol: "Group",
+                enable: true
+              }));
+            }
+            if (panel.inboundId !== void 0 && panel.inboundId !== null && String(panel.inboundId) !== "") {
+              return [{
+                id: Number(panel.inboundId) || panel.inboundId,
+                remark: `Group #${panel.inboundId}`,
+                name: `Group #${panel.inboundId}`,
+                protocol: "Group",
+                enable: true
+              }];
+            }
+            return inboundsList;
+          } catch (e) {
+            console.warn("[Panel5] getInbounds note:", e.message);
+            if (this.isNetworkTimeoutOrRefused(e)) {
+              this.failureCooldownUntil = Date.now() + 25e3;
+            }
+            return this.cachedInbounds || [];
+          }
+        };
+        if (!panelOverride && !forceRefreshAuth) {
+          this.inflightInboundsPromise = runFetch().finally(() => {
+            this.inflightInboundsPromise = null;
+          });
+          return this.inflightInboundsPromise;
+        }
+        return runFetch();
+      }
+      async addClient(emailOrOptions, posVolumeGb, posDurationDays, posTargetInboundIds, posLimitIp = 0, posChatId, posSellerGroupName) {
+        const panel = this.getEffectivePanelConfig();
+        const rawEmail = typeof emailOrOptions === "object" ? emailOrOptions.clientEmail || emailOrOptions.email || "" : emailOrOptions;
+        const rawVol = typeof emailOrOptions === "object" ? emailOrOptions.volumeGb ?? emailOrOptions.totalGB ?? 0 : posVolumeGb ?? 0;
+        const rawDays = typeof emailOrOptions === "object" ? emailOrOptions.durationDays ?? emailOrOptions.expiryDays ?? 0 : posDurationDays ?? 0;
+        const targetInboundIds = typeof emailOrOptions === "object" ? emailOrOptions.targetInboundIds || emailOrOptions.inboundIds || (emailOrOptions.inboundId ? [emailOrOptions.inboundId] : []) : posTargetInboundIds;
+        const limitIp = typeof emailOrOptions === "object" ? emailOrOptions.limitIp ?? 0 : posLimitIp ?? 0;
+        const chatId = typeof emailOrOptions === "object" ? emailOrOptions.chatId : posChatId;
+        const sellerGroupName = typeof emailOrOptions === "object" ? emailOrOptions.sellerGroupName : posSellerGroupName;
+        const customNote = typeof emailOrOptions === "object" ? emailOrOptions.note : void 0;
+        let inbounds = await this.getInbounds();
+        if (!inbounds || inbounds.length === 0) {
+          inbounds = await this.getInbounds(void 0, true);
+        }
+        const availableGroupIds = inbounds.map((ib) => Number(ib.id)).filter((id) => !isNaN(id) && id > 0);
+        let matchedGroups = [];
+        if (targetInboundIds && targetInboundIds.length > 0) {
+          matchedGroups = targetInboundIds.map(Number).filter((id) => !isNaN(id) && id > 0 && (availableGroupIds.length === 0 || availableGroupIds.includes(id)));
+        }
+        if (matchedGroups.length === 0 && Array.isArray(panel.inboundIds) && panel.inboundIds.length > 0) {
+          matchedGroups = panel.inboundIds.map(Number).filter((id) => !isNaN(id) && id > 0 && (availableGroupIds.length === 0 || availableGroupIds.includes(id)));
+        }
+        if (matchedGroups.length === 0 && panel.inboundId) {
+          const pid = Number(panel.inboundId);
+          if (!isNaN(pid) && pid > 0) matchedGroups = [pid];
+        }
+        if (matchedGroups.length === 0 && availableGroupIds.length > 0) {
+          matchedGroups = [availableGroupIds[0]];
+        }
+        if (matchedGroups.length === 0) {
+          throw new Error("\u0647\u06CC\u0686 \u06AF\u0631\u0648\u0647 \u0641\u0639\u0627\u0644\u06CC \u062F\u0631 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u06CC\u0627\u0641\u062A \u0646\u0634\u062F. \u0644\u0637\u0641\u0627\u064B \u06AF\u0631\u0648\u0647\u200C\u0647\u0627\u06CC \u067E\u0646\u0644 \u06F5 \u0631\u0627 \u0628\u0631\u0631\u0633\u06CC \u06A9\u0646\u06CC\u062F.");
+        }
+        const volumeGb = Number(rawVol) > 0 ? Number(rawVol) : 0;
+        const durationDays = Number(rawDays) > 0 ? Number(rawDays) : 0;
+        const totalBytes = volumeGb > 0 ? Math.round(volumeGb * 1024 * 1024 * 1024) : 0;
+        const onHoldDurationSec = durationDays > 0 ? Math.round(durationDays * 86400) : 0;
+        const expiryTime = durationDays > 0 ? Date.now() + Math.round(durationDays * 864e5) : 0;
+        let cleanEmail = this.sanitizeUsername(rawEmail);
+        const uuid = v4_default();
+        const noteParts = [
+          customNote ? String(customNote).trim() : "",
+          sellerGroupName ? String(sellerGroupName).trim() : "",
+          chatId ? `tg:${chatId}` : ""
+        ].filter(Boolean);
+        const note = noteParts.join(" | ").slice(0, 120);
+        const attemptCreate = async (uname) => {
+          const payload = {
+            username: uname,
+            group_ids: matchedGroups,
+            data_limit: totalBytes,
+            data_limit_reset_strategy: "no_reset",
+            status: durationDays > 0 ? "on_hold" : "active"
+          };
+          if (durationDays > 0) {
+            payload.on_hold_expire_duration = onHoldDurationSec;
+          }
+          if (note) {
+            payload.note = note;
+          }
+          return this.requestWithRetry((auth) => ({
+            method: "POST",
+            url: `${auth.baseURL}/api/user`,
+            headers: auth.headers,
+            data: payload,
+            timeout: 12e3
+          }));
+        };
+        let createdUser = null;
+        let resolvedBaseUrl = "";
+        let lastErrorMsg = "";
+        try {
+          let attempt = await attemptCreate(cleanEmail);
+          let res = attempt.res;
+          resolvedBaseUrl = attempt.baseURL;
+          let retries = 0;
+          while (retries < 3 && (res.status === 409 || res.data && JSON.stringify(res.data).toLowerCase().includes("already exists") || res.status === 400 && res.data && JSON.stringify(res.data).toLowerCase().includes("username"))) {
+            retries++;
+            const uniqueSuffix = `_${Math.floor(100 + Math.random() * 899)}`;
+            const basePart = cleanEmail.replace(/_[0-9]+$/, "").slice(0, 30 - uniqueSuffix.length).replace(/_+$/g, "") || "user";
+            cleanEmail = this.sanitizeUsername(`${basePart}${uniqueSuffix}`);
+            attempt = await attemptCreate(cleanEmail);
+            res = attempt.res;
+            resolvedBaseUrl = attempt.baseURL;
+          }
+          if (res.status >= 200 && res.status < 300 && res.data) {
+            createdUser = res.data;
+            if (createdUser.username) {
+              cleanEmail = String(createdUser.username);
+            }
+          } else {
+            const errorData = res.data;
+            const msg = errorData?.detail?.[0]?.msg || (typeof errorData?.detail === "string" ? errorData.detail : null) || errorData?.message || JSON.stringify(errorData);
+            lastErrorMsg = msg ? String(msg) : `\u06A9\u062F \u0648\u0636\u0639\u06CC\u062A HTTP ${res.status}`;
+          }
+        } catch (e) {
+          lastErrorMsg = e.message;
+        }
+        if (!createdUser) {
+          throw new Error(`\u062E\u0637\u0627 \u062F\u0631 \u0627\u06CC\u062C\u0627\u062F \u0633\u0631\u0648\u06CC\u0633 \u062F\u0631 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F): ${lastErrorMsg || "\u0639\u062F\u0645 \u067E\u0627\u0633\u062E \u0645\u0639\u062A\u0628\u0631 \u0627\u0632 \u0633\u0631\u0648\u0631"}`);
+        }
+        let rawSub = String(createdUser.subscription_url || "").trim();
+        if (!rawSub) {
+          try {
+            const lookup = await this.requestWithRetry((auth) => ({
+              method: "GET",
+              url: `${auth.baseURL}/api/user/${encodeURIComponent(cleanEmail)}`,
+              headers: auth.headers,
+              timeout: 6e3
+            }));
+            if (lookup.res.status === 200 && lookup.res.data?.subscription_url) {
+              rawSub = String(lookup.res.data.subscription_url).trim();
+              resolvedBaseUrl = lookup.baseURL;
+            }
+          } catch {
+          }
+        }
+        const subUrl = this.resolveSubUrl(rawSub, resolvedBaseUrl, panel.subUrlBase, cleanEmail);
+        return {
+          id: cleanEmail,
+          email: cleanEmail,
+          username: cleanEmail,
+          uuid,
+          subId: cleanEmail,
+          subUrl,
+          inboundIds: matchedGroups,
+          groupIds: matchedGroups,
+          totalBytes,
+          expiryTime,
+          limitIp,
+          enable: true
+        };
+      }
+      mapPasarGuardUser(u, baseURL, subUrlBase) {
+        const username = String(u.username || u.email || u.id || "");
+        const usedBytes = Number(u.used_traffic || 0);
+        const limitBytes = Number(u.data_limit || 0);
+        let expiryTime = 0;
+        if (u.expire !== null && u.expire !== void 0 && u.expire !== "") {
+          if (typeof u.expire === "number") {
+            expiryTime = u.expire < 1e10 ? u.expire * 1e3 : u.expire;
+          } else if (/^\d+$/.test(String(u.expire))) {
+            const num = Number(u.expire);
+            expiryTime = num < 1e10 ? num * 1e3 : num;
+          } else {
+            const parsed = Date.parse(String(u.expire));
+            if (!isNaN(parsed)) expiryTime = parsed;
+          }
+        } else if (u.status === "on_hold" && u.on_hold_expire_duration) {
+          expiryTime = -Math.round(Number(u.on_hold_expire_duration) * 1e3);
+        }
+        const status = String(u.status || "active").toLowerCase();
+        const isEnabled = status !== "disabled" && status !== "disabled_by_admin" && u.disabled !== true;
+        return {
+          id: username,
+          email: username,
+          username,
+          subId: username,
+          subUrl: this.resolveSubUrl(u.subscription_url || "", baseURL, subUrlBase, username),
+          up: 0,
+          down: usedBytes,
+          totalUsed: usedBytes,
+          total: limitBytes,
+          expiryTime,
+          enable: isEnabled,
+          status,
+          onlineAt: u.online_at || null,
+          groupIds: Array.isArray(u.group_ids) ? u.group_ids : [],
+          panel: "panel5"
+        };
+      }
+      async getClient(username) {
+        try {
+          const panel = this.getEffectivePanelConfig();
+          if (!panel.url || panel.enabled === false) return null;
+          const cleanName = String(username || "").trim();
+          if (!cleanName) return null;
+          const { res, baseURL } = await this.requestWithRetry((auth) => ({
+            method: "GET",
+            url: `${auth.baseURL}/api/user/${encodeURIComponent(cleanName)}`,
+            headers: auth.headers,
+            timeout: 8e3
+          }));
+          if (res.status === 200 && res.data && typeof res.data === "object") {
+            return this.mapPasarGuardUser(res.data, baseURL, panel.subUrlBase);
+          }
+          return null;
+        } catch {
+          return null;
+        }
+      }
+      async renewClient(username, volumeGb, durationDays) {
+        const cleanName = String(username || "").trim();
+        if (!cleanName) throw new Error("\u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u0633\u0631\u0648\u06CC\u0633 \u0646\u0627\u0645\u0639\u062A\u0628\u0631 \u0627\u0633\u062A.");
+        const safeVolume = Number(volumeGb) > 0 ? Number(volumeGb) : 10;
+        const safeDays = Number(durationDays) > 0 ? Number(durationDays) : 30;
+        const totalBytes = Math.round(safeVolume * 1024 * 1024 * 1024);
+        const resetAttempt = await this.requestWithRetry((auth) => ({
+          method: "POST",
+          url: `${auth.baseURL}/api/user/${encodeURIComponent(cleanName)}/reset`,
+          headers: auth.headers,
+          timeout: 1e4
+        }));
+        if (resetAttempt.res.status === 404) {
+          throw new Error(`\u0633\u0631\u0648\u06CC\u0633 \xAB${cleanName}\xBB \u062F\u0631 \u067E\u0646\u0644 \u06F5 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F.`);
+        }
+        await this.requestWithRetry((auth) => ({
+          method: "PUT",
+          url: `${auth.baseURL}/api/user/${encodeURIComponent(cleanName)}/disabled`,
+          headers: auth.headers,
+          data: { disabled: false },
+          timeout: 8e3
+        })).catch(() => null);
+        const updatePayload = {
+          data_limit: totalBytes,
+          status: safeDays > 0 ? "on_hold" : "active",
+          data_limit_reset_strategy: "no_reset"
+        };
+        if (safeDays > 0) {
+          updatePayload.on_hold_expire_duration = Math.round(safeDays * 86400);
+        } else {
+          updatePayload.expire = null;
+        }
+        const updateAttempt = await this.requestWithRetry((auth) => ({
+          method: "PUT",
+          url: `${auth.baseURL}/api/user/${encodeURIComponent(cleanName)}`,
+          headers: auth.headers,
+          data: updatePayload,
+          timeout: 1e4
+        }));
+        if (updateAttempt.res.status < 200 || updateAttempt.res.status >= 300) {
+          const errDetail = updateAttempt.res.data?.detail || updateAttempt.res.data?.message || `\u06A9\u062F \u0648\u0636\u0639\u06CC\u062A ${updateAttempt.res.status}`;
+          throw new Error(`\u062E\u0637\u0627 \u062F\u0631 \u062A\u0645\u062F\u06CC\u062F \u0633\u0631\u0648\u06CC\u0633 \u062F\u0631 \u067E\u0646\u0644 \u06F5: ${typeof errDetail === "string" ? errDetail : JSON.stringify(errDetail)}`);
+        }
+      }
+      async updateClientEnable(username, enable) {
+        const cleanName = String(username || "").trim();
+        if (!cleanName) return;
+        const { res } = await this.requestWithRetry((auth) => ({
+          method: "PUT",
+          url: `${auth.baseURL}/api/user/${encodeURIComponent(cleanName)}/disabled`,
+          headers: auth.headers,
+          data: { disabled: !enable },
+          timeout: 8e3
+        }));
+        if (res.status < 200 || res.status >= 300) {
+          const errDetail = res.data?.detail || res.data?.message || `HTTP ${res.status}`;
+          console.warn(`[Panel5] updateClientEnable warning for ${cleanName}:`, errDetail);
+        }
+      }
+      async delClient(username) {
+        const cleanName = String(username || "").trim();
+        if (!cleanName) return;
+        const { res } = await this.requestWithRetry((auth) => ({
+          method: "DELETE",
+          url: `${auth.baseURL}/api/user/${encodeURIComponent(cleanName)}`,
+          headers: auth.headers,
+          timeout: 1e4
+        }));
+        if (res.status !== 204 && res.status !== 200 && res.status !== 404) {
+          const errDetail = res.data?.detail || res.data?.message || `HTTP ${res.status}`;
+          console.warn(`[Panel5] delClient warning for ${cleanName}:`, errDetail);
+        }
+      }
+      async revokeSub(username) {
+        const panel = this.getEffectivePanelConfig();
+        const cleanName = String(username || "").trim();
+        const { res, baseURL } = await this.requestWithRetry((auth) => ({
+          method: "POST",
+          url: `${auth.baseURL}/api/user/${encodeURIComponent(cleanName)}/revoke_sub`,
+          headers: auth.headers,
+          timeout: 1e4
+        }));
+        if (res.status >= 200 && res.status < 300 && res.data) {
+          return {
+            success: true,
+            subUrl: this.resolveSubUrl(res.data.subscription_url || "", baseURL, panel.subUrlBase, cleanName)
+          };
+        }
+        throw new Error(res.data?.detail || res.data?.message || `\u062E\u0637\u0627 \u062F\u0631 \u062A\u063A\u06CC\u06CC\u0631 \u0644\u06CC\u0646\u06A9 \u0627\u062A\u0635\u0627\u0644 (\u06A9\u062F ${res.status})`);
+      }
+      async resetUsage(username) {
+        const cleanName = String(username || "").trim();
+        const { res } = await this.requestWithRetry((auth) => ({
+          method: "POST",
+          url: `${auth.baseURL}/api/user/${encodeURIComponent(cleanName)}/reset`,
+          headers: auth.headers,
+          timeout: 1e4
+        }));
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(res.data?.detail || res.data?.message || `\u062E\u0637\u0627 \u062F\u0631 \u0631\u06CC\u0633\u062A \u062D\u062C\u0645 (\u06A9\u062F ${res.status})`);
+        }
+      }
+      async getAllClientsWithTraffic() {
+        try {
+          const panel = this.getEffectivePanelConfig();
+          const urlToUse = String(panel.url || "").trim();
+          if (!urlToUse || panel.enabled === false) return [];
+          const results = [];
+          const limit = 100;
+          let offset = 0;
+          let total = 0;
+          let pageCount = 0;
+          do {
+            const { res, baseURL } = await this.requestWithRetry((auth) => ({
+              method: "GET",
+              url: `${auth.baseURL}/api/users?offset=${offset}&limit=${limit}`,
+              headers: auth.headers,
+              timeout: 8e3
+            }));
+            if (res.status !== 200 || !res.data || typeof res.data !== "object") {
+              break;
+            }
+            total = Number(res.data.total || 0);
+            const users = Array.isArray(res.data.users) ? res.data.users : Array.isArray(res.data) ? res.data : res.data.items || [];
+            if (!Array.isArray(users) || users.length === 0) {
+              break;
+            }
+            for (const u of users) {
+              if (!u?.username && !u?.email && !u?.id) continue;
+              results.push(this.mapPasarGuardUser(u, baseURL, panel.subUrlBase));
+            }
+            offset += users.length;
+            pageCount++;
+            if (users.length < limit) break;
+          } while (offset < total && pageCount < 50);
+          return results;
+        } catch (e) {
+          console.warn("[Panel5] getAllClientsWithTraffic note:", e.message);
+          return [];
+        }
+      }
+      async getOnlineUsers() {
+        try {
+          const [allClients, sysStats] = await Promise.all([
+            this.getAllClientsWithTraffic(),
+            this.getSystemStats()
+          ]);
+          const now = Date.now();
+          const onlineList = [];
+          for (const cl of allClients) {
+            if (cl.onlineAt) {
+              const t = Date.parse(String(cl.onlineAt));
+              if (!isNaN(t) && now - t < 18e4) {
+                onlineList.push({
+                  email: cl.email,
+                  lastOnline: new Date(t).toLocaleTimeString("fa-IR", { timeZone: "Asia/Tehran" })
+                });
+              }
+            }
+          }
+          const totalUsers = typeof sysStats?.total_user === "number" ? sysStats.total_user : allClients.length;
+          const onlineCount = typeof sysStats?.online_users === "number" && sysStats.online_users > onlineList.length ? sysStats.online_users : onlineList.length;
+          return {
+            onlineCount,
+            totalUsers,
+            users: onlineList
+          };
+        } catch {
+          return {
+            onlineCount: 0,
+            totalUsers: 0,
+            users: []
+          };
+        }
+      }
+    };
+    panel5 = new Panel5Client();
+  }
+});
+
 // server/multiPanel.ts
 function getPanelTokens(panelType) {
   const raw = String(panelType || "").trim().toLowerCase();
@@ -83611,6 +84501,10 @@ function isPanel4(panelType) {
   const tokens = getPanelTokens(panelType);
   return tokens.has("panel4") || tokens.has("all");
 }
+function isPanel5(panelType) {
+  const tokens = getPanelTokens(panelType);
+  return tokens.has("panel5") || tokens.has("all");
+}
 var MultiPanelService, multiPanel;
 var init_multiPanel = __esm({
   "server/multiPanel.ts"() {
@@ -83618,6 +84512,7 @@ var init_multiPanel = __esm({
     init_rebecca();
     init_mrocean();
     init_panel4();
+    init_panel5();
     init_db();
     MultiPanelService = class {
       constructor() {
@@ -83646,6 +84541,7 @@ var init_multiPanel = __esm({
         const useRebecca = isRebeccaPanel(panelType);
         const useMrOcean = isMrOceanPanel(panelType);
         const usePanel4 = isPanel4(panelType);
+        const usePanel5 = isPanel5(panelType);
         let clientEmail = "";
         if (customName && String(customName).trim() !== "") {
           clientEmail = String(customName).trim().replace(/[۰-۹]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1728)).replace(/[٠-٩]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 1632)).toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
@@ -83673,6 +84569,7 @@ var init_multiPanel = __esm({
         }
         const selectedInboundIds = product.inboundIds && product.inboundIds.length > 0 ? product.inboundIds : product.inboundId ? [product.inboundId] : void 0;
         const selectedPanel4Inbounds = product.panel4InboundIds && product.panel4InboundIds.length > 0 ? product.panel4InboundIds : product.panel4InboundId ? [product.panel4InboundId] : void 0;
+        const selectedPanel5Inbounds = product.panel5InboundIds && product.panel5InboundIds.length > 0 ? product.panel5InboundIds : product.panel5InboundId ? [product.panel5InboundId] : void 0;
         const targetServiceId = product.rebeccaServiceId || state.rebeccaPanel?.serviceId;
         const rebeccaInbounds = product.rebeccaInboundTags && product.rebeccaInboundTags.length > 0 ? product.rebeccaInboundTags : state.rebeccaPanel?.inboundTags && state.rebeccaPanel.inboundTags.length > 0 ? state.rebeccaPanel.inboundTags : void 0;
         const sellerGroupName = user.isSeller ? user.nickname ? user.nickname : user.username ? `${user.username}` : `Seller_${user.chatId}` : void 0;
@@ -83681,14 +84578,17 @@ var init_multiPanel = __esm({
         let mroceanSubUrl = "";
         let mroceanPortalUrl = "";
         let panel4SubUrl = "";
+        let panel5SubUrl = "";
         let sanaeiDetails = null;
         let rebeccaDetails = null;
         let mroceanDetails = null;
         let panel4Details = null;
+        let panel5Details = null;
         let sanaeiErr = null;
         let rebeccaErr = null;
         let mroceanErr = null;
         let panel4Err = null;
+        let panel5Err = null;
         if (useSanaei) {
           try {
             const sanaeiClient = await xui.addClient(
@@ -83781,21 +84681,47 @@ var init_multiPanel = __esm({
             }
           }
         }
-        const isMultiPanel = [useSanaei, useRebecca, useMrOcean, usePanel4].filter(Boolean).length > 1;
+        if (usePanel5) {
+          try {
+            const p5Client = await panel5.addClient(
+              clientEmail,
+              isPAYG ? 0 : volGb,
+              isPAYG ? 0 : durDays,
+              selectedPanel5Inbounds,
+              product.limitIp || 0,
+              String(user.chatId),
+              sellerGroupName
+            );
+            panel5SubUrl = p5Client.subUrl || "";
+            panel5Details = p5Client;
+            if (!useSanaei && !useRebecca && !useMrOcean && !usePanel4 && p5Client.email) {
+              clientEmail = p5Client.email;
+            }
+            console.log(`[MultiPanel] Created Panel 5 client: ${clientEmail}`);
+          } catch (err) {
+            panel5Err = err.message || "\u062E\u0637\u0627 \u062F\u0631 \u0627\u062A\u0635\u0627\u0644 \u0628\u0647 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F)";
+            console.error(`[MultiPanel Error] Panel 5 creation failed for ${clientEmail}:`, panel5Err);
+            if (panelType === "panel5") {
+              throw new Error(`\u062E\u0637\u0627 \u062F\u0631 \u0627\u06CC\u062C\u0627\u062F \u0633\u0631\u0648\u06CC\u0633 \u062F\u0631 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F): ${panel5Err}`);
+            }
+          }
+        }
+        const isMultiPanel = [useSanaei, useRebecca, useMrOcean, usePanel4, usePanel5].filter(Boolean).length > 1;
         if (isMultiPanel) {
-          const createdCount = [sanaeiSubUrl, rebeccaSubUrl, mroceanSubUrl, panel4SubUrl].filter(Boolean).length;
+          const createdCount = [sanaeiSubUrl, rebeccaSubUrl, mroceanSubUrl, panel4SubUrl, panel5SubUrl].filter(Boolean).length;
           if (createdCount === 0) {
             const errDetails = [
               useSanaei && `\u2022 \u0633\u0646\u0627\u06CC\u06CC: ${sanaeiErr || "\u0646\u0627\u0645\u0648\u0641\u0642"}`,
               useRebecca && `\u2022 \u0631\u0628\u06A9\u0627: ${rebeccaErr || "\u0646\u0627\u0645\u0648\u0641\u0642"}`,
               useMrOcean && `\u2022 \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646: ${mroceanErr || "\u0646\u0627\u0645\u0648\u0641\u0642"}`,
-              usePanel4 && `\u2022 \u067E\u0646\u0644 \u06F4: ${panel4Err || "\u0646\u0627\u0645\u0648\u0641\u0642"}`
+              usePanel4 && `\u2022 \u067E\u0646\u0644 \u06F4: ${panel4Err || "\u0646\u0627\u0645\u0648\u0641\u0642"}`,
+              usePanel5 && `\u2022 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F): ${panel5Err || "\u0646\u0627\u0645\u0648\u0641\u0642"}`
             ].filter(Boolean).join("\n");
             throw new Error(`\u062E\u0637\u0627 \u062F\u0631 \u0627\u06CC\u062C\u0627\u062F \u0627\u06A9\u0627\u0646\u062A \u0631\u0648\u06CC \u067E\u0646\u0644\u200C\u0647\u0627\u06CC \u0627\u0646\u062A\u062E\u0627\u0628\u06CC:
 ${errDetails}`);
           }
         }
-        const primarySubUrl = sanaeiSubUrl || rebeccaSubUrl || mroceanSubUrl || mroceanPortalUrl || panel4SubUrl;
+        const primarySubUrl = sanaeiSubUrl || rebeccaSubUrl || mroceanSubUrl || mroceanPortalUrl || panel4SubUrl || panel5SubUrl;
         if (!primarySubUrl) {
           throw new Error("\u0647\u06CC\u0686 \u0644\u06CC\u0646\u06A9 \u0627\u062A\u0635\u0627\u0644\u06CC \u0627\u0632 \u067E\u0646\u0644\u200C\u0647\u0627\u06CC \u0627\u0646\u062A\u062E\u0627\u0628 \u0634\u062F\u0647 \u062A\u0648\u0644\u06CC\u062F \u0646\u0634\u062F. \u0644\u0637\u0641\u0627\u064B \u0627\u0632 \u0627\u062A\u0635\u0627\u0644 \u067E\u0646\u0644 \u0628\u0647 \u0631\u0628\u0627\u062A \u0627\u0637\u0645\u06CC\u0646\u0627\u0646 \u062D\u0627\u0635\u0644 \u0641\u0631\u0645\u0627\u06CC\u06CC\u062F.");
         }
@@ -83803,7 +84729,8 @@ ${errDetails}`);
         const rebeccaSubId = rebeccaDetails?.subId || rebeccaDetails?.token || (rebeccaDetails?.subUrl ? rebecca.extractSubToken(rebeccaDetails.subUrl) : "");
         const mroceanSubId = clientEmail;
         const panel4SubId = panel4Details?.subId || "";
-        const primarySubId = sanaeiSubId || rebeccaSubId || mroceanSubId || panel4SubId || "";
+        const panel5SubId = panel5Details?.subId || "";
+        const primarySubId = sanaeiSubId || rebeccaSubId || mroceanSubId || panel4SubId || panel5SubId || "";
         this.invalidateTrafficCache();
         return {
           panelType,
@@ -83815,10 +84742,12 @@ ${errDetails}`);
           mroceanSubUrl: mroceanSubUrl || void 0,
           mroceanPortalUrl: mroceanPortalUrl || void 0,
           panel4SubUrl: panel4SubUrl || void 0,
+          panel5SubUrl: panel5SubUrl || void 0,
           sanaeiDetails,
           rebeccaDetails,
           mroceanDetails,
-          panel4Details
+          panel4Details,
+          panel5Details
         };
       }
       invalidateTrafficCache() {
@@ -83852,11 +84781,13 @@ ${errDetails}`);
             const hasRebecca = !!(state.rebeccaPanel?.url && state.rebeccaPanel?.enabled !== false);
             const hasMrOcean = !!(state.mroceanPanel?.url && state.mroceanPanel?.enabled !== false);
             const hasPanel4 = !!(state.panel4?.url && state.panel4?.enabled !== false);
-            const [sanaeiRes, rebeccaRes, mroceanRes, p4Res] = await Promise.allSettled([
+            const hasPanel5 = !!(state.panel5?.url && state.panel5?.enabled !== false);
+            const [sanaeiRes, rebeccaRes, mroceanRes, p4Res, p5Res] = await Promise.allSettled([
               hasSanaei ? this.withTimeout(xui.getXuiAllClientsWithTrafficDirect(), 5e3, []) : Promise.resolve([]),
               hasRebecca ? this.withTimeout(rebecca.getAllClientsWithTraffic(), 5e3, []) : Promise.resolve([]),
               hasMrOcean ? this.withTimeout(mrocean.getAllClientsWithTraffic(), 5e3, []) : Promise.resolve([]),
-              hasPanel4 ? this.withTimeout(panel4.getAllClientsWithTraffic(), 5e3, []) : Promise.resolve([])
+              hasPanel4 ? this.withTimeout(panel4.getAllClientsWithTraffic(), 5e3, []) : Promise.resolve([]),
+              hasPanel5 ? this.withTimeout(panel5.getAllClientsWithTraffic(), 5e3, []) : Promise.resolve([])
             ]);
             if (sanaeiRes.status === "fulfilled" && Array.isArray(sanaeiRes.value)) {
               for (const cl of sanaeiRes.value) {
@@ -83916,6 +84847,7 @@ ${errDetails}`);
                   id: cl.id || cl.email,
                   email: cl.email,
                   subId: cl.subId || cl.id,
+                  subUrl: cl.subUrl,
                   up: cl.up || 0,
                   down: cl.down || 0,
                   totalUsed: cl.totalUsed || (cl.up || 0) + (cl.down || 0),
@@ -83923,6 +84855,23 @@ ${errDetails}`);
                   expiryTime: cl.expiryTime || 0,
                   enable: cl.enable !== false,
                   panel: "panel4"
+                });
+              }
+            }
+            if (p5Res.status === "fulfilled" && Array.isArray(p5Res.value)) {
+              for (const cl of p5Res.value) {
+                results.push({
+                  id: cl.id || cl.email,
+                  email: cl.email,
+                  subId: cl.subId || cl.id,
+                  subUrl: cl.subUrl,
+                  up: cl.up || 0,
+                  down: cl.down || 0,
+                  totalUsed: cl.totalUsed || (cl.up || 0) + (cl.down || 0),
+                  total: cl.total || 0,
+                  expiryTime: cl.expiryTime || 0,
+                  enable: cl.enable !== false,
+                  panel: "panel5"
                 });
               }
             }
@@ -83983,6 +84932,13 @@ ${errDetails}`);
             console.error(`[MultiPanel] updateClientEnable error Panel 4 for ${email}:`, e.message);
           }
         }
+        if (isPanel5(pType) || purchase.panel5SubUrl) {
+          try {
+            await panel5.updateClientEnable(email, enable);
+          } catch (e) {
+            console.error(`[MultiPanel] updateClientEnable error Panel 5 for ${email}:`, e.message);
+          }
+        }
       }
       /**
        * Renews client traffic and expiration on connected panel(s)
@@ -84025,6 +84981,15 @@ ${errDetails}`);
           } catch (e) {
             console.error(`[MultiPanel] renewClient error Panel 4 for ${email}:`, e.message);
             if (pType === "panel4") throw e;
+          }
+        }
+        if (isPanel5(pType) || purchase.panel5SubUrl) {
+          try {
+            await panel5.renewClient(email, volumeGb, durationDays);
+            anySuccess = true;
+          } catch (e) {
+            console.error(`[MultiPanel] renewClient error Panel 5 for ${email}:`, e.message);
+            if (pType === "panel5") throw e;
           }
         }
         if (!anySuccess) {
@@ -84080,28 +85045,38 @@ ${errDetails}`);
             console.error(`[MultiPanel] delClient error Panel 4 for ${email}:`, e.message);
           }
         }
+        if (isPanel5(pType) || purchase.panel5SubUrl) {
+          try {
+            await panel5.delClient(email);
+          } catch (e) {
+            console.error(`[MultiPanel] delClient error Panel 5 for ${email}:`, e.message);
+          }
+        }
       }
       /**
-       * Fetches real-time online statistics across Sanaei, Rebecca, Mr Ocean, and Panel 4 separately
+       * Fetches real-time online statistics across Sanaei, Rebecca, Mr Ocean, Panel 4, and Panel 5 separately
        */
       async getOnlineStats() {
-        const [sanaeiRes, rebeccaRes, mroceanRes, panel4Res] = await Promise.allSettled([
+        const [sanaeiRes, rebeccaRes, mroceanRes, panel4Res, panel5Res] = await Promise.allSettled([
           xui.getOnlineClients(),
           rebecca.getOnlineUsers(),
           mrocean.getOnlineUsers(),
-          panel4.getOnlineUsers()
+          panel4.getOnlineUsers(),
+          panel5.getOnlineUsers()
         ]);
         const sanaei = sanaeiRes.status === "fulfilled" ? sanaeiRes.value : { onlineCount: 0, totalClients: 0, clients: [] };
         const reb = rebeccaRes.status === "fulfilled" ? rebeccaRes.value : { onlineCount: 0, totalUsers: 0, users: [] };
         const mro = mroceanRes.status === "fulfilled" ? mroceanRes.value : { onlineCount: 0, totalUsers: 0, users: [] };
         const p4 = panel4Res.status === "fulfilled" ? panel4Res.value : { onlineCount: 0, totalUsers: 0, users: [] };
-        const totalOnline = (sanaei.onlineCount || 0) + (reb.onlineCount || 0) + (mro.onlineCount || 0) + (p4.onlineCount || 0);
-        const totalAll = (sanaei.totalClients || 0) + (reb.totalUsers || 0) + (mro.totalUsers || 0) + (p4.totalUsers || 0);
+        const p5 = panel5Res.status === "fulfilled" ? panel5Res.value : { onlineCount: 0, totalUsers: 0, users: [] };
+        const totalOnline = (sanaei.onlineCount || 0) + (reb.onlineCount || 0) + (mro.onlineCount || 0) + (p4.onlineCount || 0) + (p5.onlineCount || 0);
+        const totalAll = (sanaei.totalClients || 0) + (reb.totalUsers || 0) + (mro.totalUsers || 0) + (p4.totalUsers || 0) + (p5.totalUsers || 0);
         return {
           sanaei,
           rebecca: reb,
           mrocean: mro,
           panel4: p4,
+          panel5: p5,
           totalOnline,
           totalAll
         };
@@ -84351,6 +85326,8 @@ function getPanelBadgeAndLabel(panelType) {
       return { badge: "\u{1F30A}", label: "\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (MR OCEAN)" };
     case "panel4":
       return { badge: "\u{1F538}", label: "\u067E\u0646\u0644 \u06F4 (Panel 4)" };
+    case "panel5":
+      return { badge: "\u{1F6E1}\uFE0F", label: "\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5)" };
     case "sanaei_rebecca":
     case "both":
       return { badge: "\u26A1\uFE0F", label: "\u0633\u0646\u0627\u06CC\u06CC + \u0631\u0628\u06A9\u0627" };
@@ -84360,14 +85337,22 @@ function getPanelBadgeAndLabel(panelType) {
       return { badge: "\u26A1\uFE0F", label: "\u0631\u0628\u06A9\u0627 + \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646" };
     case "sanaei_panel4":
       return { badge: "\u26A1\uFE0F", label: "\u0633\u0646\u0627\u06CC\u06CC + \u067E\u0646\u0644 \u06F4" };
+    case "sanaei_panel5":
+      return { badge: "\u26A1\uFE0F", label: "\u0633\u0646\u0627\u06CC\u06CC + \u067E\u0646\u0644 \u06F5" };
     case "rebecca_panel4":
       return { badge: "\u26A1\uFE0F", label: "\u0631\u0628\u06A9\u0627 + \u067E\u0646\u0644 \u06F4" };
+    case "rebecca_panel5":
+      return { badge: "\u26A1\uFE0F", label: "\u0631\u0628\u06A9\u0627 + \u067E\u0646\u0644 \u06F5" };
     case "mrocean_panel4":
       return { badge: "\u26A1\uFE0F", label: "\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 + \u067E\u0646\u0644 \u06F4" };
+    case "mrocean_panel5":
+      return { badge: "\u26A1\uFE0F", label: "\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 + \u067E\u0646\u0644 \u06F5" };
+    case "panel4_panel5":
+      return { badge: "\u26A1\uFE0F", label: "\u067E\u0646\u0644 \u06F4 + \u067E\u0646\u0644 \u06F5" };
     case "all":
-      return { badge: "\u{1F680}", label: "\u0647\u0645\u0647 \u06F4 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646" };
+      return { badge: "\u{1F680}", label: "\u0647\u0645\u0647 \u06F5 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646" };
     default:
-      return { badge: "\u{1F535}", label: "\u0633\u0646\u0627\u06CC\u06CC" };
+      return panelType && String(panelType).includes("panel5") ? { badge: "\u{1F6E1}\uFE0F", label: "\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F + \u062A\u0631\u06A9\u06CC\u0628\u06CC" } : { badge: "\u{1F535}", label: "\u0633\u0646\u0627\u06CC\u06CC" };
   }
 }
 function getTehranShamsiDayRange(targetDate = /* @__PURE__ */ new Date()) {
@@ -85508,63 +86493,219 @@ function panelTypeToPanels(panelType) {
   if (isRebeccaPanel(panelType)) panels.push("rebecca");
   if (isMrOceanPanel(panelType)) panels.push("mrocean");
   if (isPanel4(panelType)) panels.push("panel4");
+  if (isPanel5(panelType)) panels.push("panel5");
   return panels.length > 0 ? panels : ["sanaei"];
+}
+function panelsToPanelType(panels) {
+  const order = ["sanaei", "rebecca", "mrocean", "panel4", "panel5"];
+  const unique = order.filter((p) => panels.includes(p));
+  if (unique.length === 0) return "sanaei";
+  if (unique.length === 5) return "all";
+  return unique.join("_");
 }
 function formatPanelsLabel(panelType) {
   const panels = panelTypeToPanels(panelType);
-  if (panels.length === 4) return "\u0647\u0631 \u06F4 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646";
+  if (panels.length === 5) return "\u0647\u0631 \u06F5 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646";
   return panels.map((p) => PANEL_LABELS[p]).join(" + ");
+}
+function isPanelConfiguredInState(state, panel) {
+  switch (panel) {
+    case "sanaei":
+      return Boolean(state.panel?.url && state.panel?.username);
+    case "rebecca":
+      return Boolean(
+        state.rebeccaPanel?.url && (state.rebeccaPanel?.username || state.rebeccaPanel?.apiKey) && state.rebeccaPanel?.enabled !== false
+      );
+    case "mrocean":
+      return Boolean(
+        state.mroceanPanel?.url && (state.mroceanPanel?.apiKey || state.mroceanPanel?.username) && state.mroceanPanel?.enabled !== false
+      );
+    case "panel4":
+      return Boolean(
+        state.panel4?.url && (state.panel4?.apiKey || state.panel4?.username) && state.panel4?.enabled !== false
+      );
+    case "panel5":
+      return Boolean(
+        state.panel5?.url && (state.panel5?.apiKey || state.panel5?.username) && state.panel5?.enabled !== false
+      );
+    default:
+      return false;
+  }
+}
+function getConfiguredPanels(state) {
+  const order = ["sanaei", "rebecca", "mrocean", "panel4", "panel5"];
+  return order.filter((p) => isPanelConfiguredInState(state, p));
+}
+function dedupeValues(arr) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const item of arr) {
+    if (item === void 0 || item === null || item === "") continue;
+    const key = String(item);
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(item);
+    }
+  }
+  return out;
 }
 function getEffectiveFreeTestOptions(state, allowedOptionIds) {
   const categoriesMap = /* @__PURE__ */ new Map();
   for (const cat of state.categories || []) {
     if (cat?.id) categoriesMap.set(String(cat.id), cat.name || String(cat.id));
   }
-  const configured = Array.isArray(state.freeTestOptions) ? state.freeTestOptions.filter((o) => o && o.enabled !== false) : [];
-  let resolved = [];
-  if (configured.length > 0) {
-    resolved = configured.map((opt, idx) => {
-      const catName = opt.categoryId ? categoriesMap.get(String(opt.categoryId)) : void 0;
-      const pType = opt.panelType || state.freeTestPanel || "sanaei";
+  const allManual = Array.isArray(state.freeTestOptions) ? state.freeTestOptions : [];
+  const handledCategoryIds = new Set(
+    allManual.filter((o) => o && o.categoryId).map((o) => String(o.categoryId))
+  );
+  const configured = allManual.filter((o) => o && o.enabled !== false);
+  const defaultVolGb = Math.max(0.05, Number(state.freeTestVolumeGb || 1));
+  const defaultDurationDays = Math.max(1, Number(state.freeTestDurationDays || 1));
+  const globalRebeccaTags = state.freeTestRebeccaTags || state.freeTestRebeccaInbounds;
+  const resolved = configured.map((opt, idx) => {
+    const catName = opt.categoryId ? categoriesMap.get(String(opt.categoryId)) : void 0;
+    const pType = opt.panelType || state.freeTestPanel || "sanaei";
+    const panels = panelTypeToPanels(pType);
+    return {
+      id: String(opt.id || `ft_${idx}`),
+      name: String(opt.name || catName || "\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646").trim(),
+      categoryId: opt.categoryId ? String(opt.categoryId) : void 0,
+      categoryName: catName,
+      panelType: pType,
+      panels,
+      panelLabel: formatPanelsLabel(pType),
+      volumeGb: Math.max(0.05, Number(opt.volumeGb || defaultVolGb)),
+      durationDays: Math.max(1, Number(opt.durationDays || defaultDurationDays)),
+      inboundIds: Array.isArray(opt.inboundIds) && opt.inboundIds.length > 0 ? opt.inboundIds : state.freeTestInboundIds,
+      rebeccaInboundTags: Array.isArray(opt.rebeccaInboundTags) && opt.rebeccaInboundTags.length > 0 ? opt.rebeccaInboundTags : globalRebeccaTags,
+      panel4InboundIds: Array.isArray(opt.panel4InboundIds) && opt.panel4InboundIds.length > 0 ? opt.panel4InboundIds : state.freeTestPanel4InboundIds,
+      panel5InboundIds: Array.isArray(opt.panel5InboundIds) && opt.panel5InboundIds.length > 0 ? opt.panel5InboundIds : state.freeTestPanel5InboundIds,
+      enabled: true
+    };
+  });
+  if (state.freeTestUseProductCategories !== false) {
+    const activeCategories = (state.categories || []).filter((c) => c && !c.disabled);
+    const activeProducts = (state.products || []).filter((p) => p && !p.disabled);
+    activeCategories.forEach((cat, cIdx) => {
+      const catId = String(cat.id);
+      if (handledCategoryIds.has(catId)) return;
+      const catProducts = activeProducts.filter(
+        (p) => String(p.categoryId || "").trim().toLowerCase() === catId.trim().toLowerCase() || String(p.categoryId || "").trim().toLowerCase() === String(cat.name || "").trim().toLowerCase()
+      );
+      let pType;
+      let inboundIds = state.freeTestInboundIds;
+      let rebeccaTags = globalRebeccaTags;
+      let panel4Ids = state.freeTestPanel4InboundIds;
+      let panel5Ids = state.freeTestPanel5InboundIds;
+      if (catProducts.length > 0) {
+        const panelSet = /* @__PURE__ */ new Set();
+        const sIds = [];
+        const rTags = [];
+        const p4Ids = [];
+        const p5Ids = [];
+        for (const p of catProducts) {
+          for (const token of panelTypeToPanels(p.panelType || "sanaei")) {
+            panelSet.add(token);
+          }
+          if (Array.isArray(p.inboundIds) && p.inboundIds.length > 0) {
+            sIds.push(...p.inboundIds);
+          } else if (p.inboundId !== void 0 && p.inboundId !== null && p.inboundId !== "") {
+            sIds.push(p.inboundId);
+          }
+          if (Array.isArray(p.rebeccaInboundTags) && p.rebeccaInboundTags.length > 0) {
+            rTags.push(...p.rebeccaInboundTags);
+          }
+          if (Array.isArray(p.panel4InboundIds) && p.panel4InboundIds.length > 0) {
+            p4Ids.push(...p.panel4InboundIds);
+          } else if (p.panel4InboundId !== void 0 && p.panel4InboundId !== null && p.panel4InboundId !== "") {
+            p4Ids.push(p.panel4InboundId);
+          }
+          if (Array.isArray(p.panel5InboundIds) && p.panel5InboundIds.length > 0) {
+            p5Ids.push(...p.panel5InboundIds);
+          } else if (p.panel5InboundId !== void 0 && p.panel5InboundId !== null && p.panel5InboundId !== "") {
+            p5Ids.push(p.panel5InboundId);
+          }
+        }
+        pType = panelsToPanelType(Array.from(panelSet));
+        const dedupS = dedupeValues(sIds);
+        const dedupR = dedupeValues(rTags);
+        const dedupP4 = dedupeValues(p4Ids);
+        const dedupP5 = dedupeValues(p5Ids);
+        if (dedupS.length > 0) inboundIds = dedupS;
+        if (dedupR.length > 0) rebeccaTags = dedupR;
+        if (dedupP4.length > 0) panel4Ids = dedupP4;
+        if (dedupP5.length > 0) panel5Ids = dedupP5;
+      } else {
+        pType = state.freeTestPanel || "sanaei";
+      }
+      const rawId = `c_${catId}`;
+      const safeId = rawId.length <= 42 ? rawId : `c_${cIdx}`;
       const panels = panelTypeToPanels(pType);
-      return {
-        id: String(opt.id || `ft_${idx}`),
-        name: String(opt.name || catName || "\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646").trim(),
-        categoryId: opt.categoryId ? String(opt.categoryId) : void 0,
-        categoryName: catName,
+      resolved.push({
+        id: safeId,
+        name: String(cat.name || "\u06AF\u0631\u0648\u0647 \u0645\u062D\u0635\u0648\u0644").trim(),
+        categoryId: catId,
+        categoryName: String(cat.name || "\u06AF\u0631\u0648\u0647 \u0645\u062D\u0635\u0648\u0644").trim(),
         panelType: pType,
         panels,
         panelLabel: formatPanelsLabel(pType),
-        volumeGb: Math.max(0.05, Number(opt.volumeGb || state.freeTestVolumeGb || 1)),
-        durationDays: Math.max(1, Number(opt.durationDays || state.freeTestDurationDays || 1)),
-        inboundIds: Array.isArray(opt.inboundIds) && opt.inboundIds.length > 0 ? opt.inboundIds : state.freeTestInboundIds,
-        rebeccaInboundTags: Array.isArray(opt.rebeccaInboundTags) && opt.rebeccaInboundTags.length > 0 ? opt.rebeccaInboundTags : state.freeTestRebeccaTags || state.freeTestRebeccaInbounds,
-        panel4InboundIds: Array.isArray(opt.panel4InboundIds) && opt.panel4InboundIds.length > 0 ? opt.panel4InboundIds : state.freeTestPanel4InboundIds,
+        volumeGb: defaultVolGb,
+        durationDays: defaultDurationDays,
+        inboundIds,
+        rebeccaInboundTags: rebeccaTags,
+        panel4InboundIds: panel4Ids,
+        panel5InboundIds: panel5Ids,
         enabled: true
-      };
+      });
     });
-  } else {
+  }
+  if (state.freeTestSplitPanels) {
+    const selectedPanels = panelTypeToPanels(state.freeTestPanel || "sanaei");
+    const configuredPanels = getConfiguredPanels(state);
+    const usable = configuredPanels.length > 0 ? selectedPanels.filter((p) => configuredPanels.includes(p)) : selectedPanels;
+    const panelsToOffer = usable.length > 0 ? usable : selectedPanels;
+    for (const panelKey of panelsToOffer) {
+      const splitId = `panel_${panelKey}`;
+      if (resolved.some((r) => r.id === splitId)) continue;
+      resolved.push({
+        id: splitId,
+        name: `\u0633\u0631\u0648\u0631 ${PANEL_LABELS[panelKey]}`,
+        panelType: panelKey,
+        panels: [panelKey],
+        panelLabel: PANEL_LABELS[panelKey],
+        volumeGb: defaultVolGb,
+        durationDays: defaultDurationDays,
+        inboundIds: panelKey === "sanaei" ? state.freeTestInboundIds : void 0,
+        rebeccaInboundTags: panelKey === "rebecca" ? globalRebeccaTags : void 0,
+        panel4InboundIds: panelKey === "panel4" ? state.freeTestPanel4InboundIds : void 0,
+        panel5InboundIds: panelKey === "panel5" ? state.freeTestPanel5InboundIds : void 0,
+        enabled: true
+      });
+    }
+  }
+  if (resolved.length === 0) {
     const defaultPanel = state.freeTestPanel || "sanaei";
-    resolved = [
-      {
-        id: "default",
-        name: "\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646",
-        panelType: defaultPanel,
-        panels: panelTypeToPanels(defaultPanel),
-        panelLabel: formatPanelsLabel(defaultPanel),
-        volumeGb: Math.max(0.05, Number(state.freeTestVolumeGb || 1)),
-        durationDays: Math.max(1, Number(state.freeTestDurationDays || 1)),
-        inboundIds: state.freeTestInboundIds,
-        rebeccaInboundTags: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds,
-        panel4InboundIds: state.freeTestPanel4InboundIds,
-        enabled: true,
-        isDefaultFallback: true
-      }
-    ];
+    resolved.push({
+      id: "default",
+      name: "\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646",
+      panelType: defaultPanel,
+      panels: panelTypeToPanels(defaultPanel),
+      panelLabel: formatPanelsLabel(defaultPanel),
+      volumeGb: defaultVolGb,
+      durationDays: defaultDurationDays,
+      inboundIds: state.freeTestInboundIds,
+      rebeccaInboundTags: globalRebeccaTags,
+      panel4InboundIds: state.freeTestPanel4InboundIds,
+      panel5InboundIds: state.freeTestPanel5InboundIds,
+      enabled: true,
+      isDefaultFallback: true
+    });
   }
   if (Array.isArray(allowedOptionIds) && allowedOptionIds.length > 0) {
     const allowedSet = new Set(allowedOptionIds.map((id) => String(id)));
-    const filtered = resolved.filter((opt) => allowedSet.has(opt.id));
+    const filtered = resolved.filter(
+      (opt) => allowedSet.has(opt.id) || opt.categoryId && allowedSet.has(opt.categoryId)
+    );
     if (filtered.length > 0) {
       return filtered;
     }
@@ -85678,16 +86819,17 @@ var init_freeTestHelper = __esm({
       sanaei: "\u0633\u0646\u0627\u06CC\u06CC",
       rebecca: "\u0631\u0628\u06A9\u0627",
       mrocean: "\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646",
-      panel4: "\u067E\u0646\u0644 \u06F4"
+      panel4: "\u067E\u0646\u0644 \u06F4",
+      panel5: "\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5)"
     };
   }
 });
 
 // server/customVolumeHelper.ts
 function isCustomVolumePanelKey(val) {
-  return val === "sanaei" || val === "rebecca" || val === "mrocean" || val === "panel4";
+  return val === "sanaei" || val === "rebecca" || val === "mrocean" || val === "panel4" || val === "panel5";
 }
-function isPanelConfiguredInState(state, key) {
+function isPanelConfiguredInState2(state, key) {
   if (key === "sanaei") {
     return Boolean(state.panel?.url && String(state.panel.url).trim());
   }
@@ -85699,6 +86841,9 @@ function isPanelConfiguredInState(state, key) {
   }
   if (key === "panel4") {
     return Boolean(state.panel4?.url && String(state.panel4.url).trim() && state.panel4?.enabled !== false);
+  }
+  if (key === "panel5") {
+    return Boolean(state.panel5?.url && String(state.panel5.url).trim() && state.panel5?.enabled !== false);
   }
   return false;
 }
@@ -85724,7 +86869,7 @@ function getNormalizedCustomVolumePanelSettings(state) {
   const fallbackPrice = Math.max(0, Math.round(Number(state.customVolumePricePerGb) || 3e3));
   const stored = state.customVolumePanelSettings || {};
   const hasStoredAny = CUSTOM_VOLUME_PANEL_KEYS.some((k) => Boolean(stored[k]));
-  const anyConfigured = CUSTOM_VOLUME_PANEL_KEYS.some((k) => isPanelConfiguredInState(state, k));
+  const anyConfigured = CUSTOM_VOLUME_PANEL_KEYS.some((k) => isPanelConfiguredInState2(state, k));
   const out = {};
   for (const key of CUSTOM_VOLUME_PANEL_KEYS) {
     const rawEntry = stored[key];
@@ -85737,7 +86882,7 @@ function getNormalizedCustomVolumePanelSettings(state) {
         label: rawEntry.label && String(rawEntry.label).trim() ? String(rawEntry.label).trim() : meta.defaultName
       };
     } else {
-      const configured = isPanelConfiguredInState(state, key);
+      const configured = isPanelConfiguredInState2(state, key);
       out[key] = {
         enabled: hasStoredAny ? configured : anyConfigured ? configured : key === "mrocean",
         pricePerGb: fallbackPrice,
@@ -85778,7 +86923,7 @@ function getAllCustomVolumePanelOptions(state, seller, discountPercent = 0) {
       sellerDiscount: safeDiscount,
       finalPricePerGb,
       enabled: setting.enabled !== false,
-      configured: isPanelConfiguredInState(state, key)
+      configured: isPanelConfiguredInState2(state, key)
     };
   });
 }
@@ -85863,7 +87008,8 @@ var init_customVolumeHelper = __esm({
       "sanaei",
       "rebecca",
       "mrocean",
-      "panel4"
+      "panel4",
+      "panel5"
     ];
     CUSTOM_VOLUME_PANEL_META = {
       sanaei: {
@@ -85889,6 +87035,12 @@ var init_customVolumeHelper = __esm({
         defaultName: "\u067E\u0646\u0644 \u06F4 (Panel 4) \u{1F538}",
         shortName: "\u067E\u0646\u0644 \u06F4",
         emoji: "\u{1F538}"
+      },
+      panel5: {
+        key: "panel5",
+        defaultName: "\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5) \u{1F6E1}\uFE0F",
+        shortName: "\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5)",
+        emoji: "\u{1F6E1}\uFE0F"
       }
     };
   }
@@ -85976,21 +87128,22 @@ async function extractDirectConfigsFromSubUrl(subUrl) {
     return [];
   }
 }
-var import_node_telegram_bot_api, import_https6, import_qrcode, subHttpsAgent, ResellerBotManager, resellerBotManager;
+var import_node_telegram_bot_api, import_https7, import_qrcode, subHttpsAgent, ResellerBotManager, resellerBotManager;
 var init_resellerBotManager = __esm({
   "server/resellerBotManager.ts"() {
     import_node_telegram_bot_api = __toESM(require_node_telegram_bot_api(), 1);
     init_axios2();
-    import_https6 = __toESM(require("https"), 1);
+    import_https7 = __toESM(require("https"), 1);
     import_qrcode = __toESM(require_lib4(), 1);
     init_db();
     init_bot();
     init_accounting();
     init_multiPanel();
     init_rebecca();
+    init_panel5();
     init_freeTestHelper();
     init_customVolumeHelper();
-    subHttpsAgent = new import_https6.default.Agent({ rejectUnauthorized: false });
+    subHttpsAgent = new import_https7.default.Agent({ rejectUnauthorized: false });
     ResellerBotManager = class {
       constructor() {
         this.activeBots = /* @__PURE__ */ new Map();
@@ -86508,9 +87661,10 @@ ${lines.join("\n")}
       getProductBadge(p) {
         if (!p) return "";
         if (p.panelType === "all") return "\u{1F680} ";
-        if (p.panelType === "both" || p.panelType === "sanaei_rebecca" || p.panelType === "sanaei_mrocean" || p.panelType === "rebecca_mrocean" || p.panelType === "sanaei_panel4" || p.panelType === "rebecca_panel4" || p.panelType === "mrocean_panel4") {
+        if (p.panelType === "both" || p.panelType === "sanaei_rebecca" || p.panelType === "sanaei_mrocean" || p.panelType === "rebecca_mrocean" || p.panelType === "sanaei_panel4" || p.panelType === "rebecca_panel4" || p.panelType === "mrocean_panel4" || p.panelType === "sanaei_panel5" || p.panelType === "rebecca_panel5" || p.panelType === "mrocean_panel5" || p.panelType === "panel4_panel5") {
           return "\u26A1\uFE0F ";
         }
+        if (p.panelType === "panel5") return "\u{1F6E1}\uFE0F ";
         if (p.panelType === "panel4") return "\u{1F538} ";
         if (p.panelType === "mrocean") return "\u{1F30A} ";
         if (p.panelType === "rebecca") return "\u{1F7E3} ";
@@ -86535,7 +87689,7 @@ ${lines.join("\n")}
           if (!purchase && order) {
             const allSellerPurchases = seller.purchases || [];
             purchase = allSellerPurchases.find(
-              (p) => order.deliveredPurchaseId && (p.id === order.deliveredPurchaseId || p.subId === order.deliveredPurchaseId) || order.deliveredSubUrl && (p.subUrl === order.deliveredSubUrl || p.sanaeiSubUrl === order.deliveredSubUrl || p.rebeccaSubUrl === order.deliveredSubUrl || p.mroceanSubUrl === order.deliveredSubUrl || p.panel4SubUrl === order.deliveredSubUrl)
+              (p) => order.deliveredPurchaseId && (p.id === order.deliveredPurchaseId || p.subId === order.deliveredPurchaseId) || order.deliveredSubUrl && (p.subUrl === order.deliveredSubUrl || p.sanaeiSubUrl === order.deliveredSubUrl || p.rebeccaSubUrl === order.deliveredSubUrl || p.mroceanSubUrl === order.deliveredSubUrl || p.panel4SubUrl === order.deliveredSubUrl || p.panel5SubUrl === order.deliveredSubUrl)
             );
           }
           if (!purchase && order) {
@@ -86556,7 +87710,7 @@ ${lines.join("\n")}
           let clientObj = null;
           const cleanPId = purchase.id ? String(purchase.id).trim().toLowerCase() : "";
           const targetSubId = (purchase.subId ? String(purchase.subId).trim().toLowerCase() : null) || rebecca.extractSubToken(purchase.subUrl) || rebecca.extractSubToken(purchase.sanaeiSubUrl) || rebecca.extractSubToken(purchase.rebeccaSubUrl);
-          let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.mroceanSubUrl || purchase.panel4SubUrl || order?.deliveredSubUrl || "").trim();
+          let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.mroceanSubUrl || purchase.panel4SubUrl || purchase.panel5SubUrl || order?.deliveredSubUrl || "").trim();
           if (effectiveSubUrl.includes("/sub/sub/")) {
             effectiveSubUrl = effectiveSubUrl.replace(/\/sub\/sub\//g, "/sub/");
           }
@@ -86601,6 +87755,26 @@ ${lines.join("\n")}
                 const clUsername = cl.username ? String(cl.username).trim().toLowerCase() : "";
                 return clEmail === cleanPId || clUsername === cleanPId;
               });
+            }
+          }
+          if (!clientObj && (purchase.panel5Details?.username || purchase.panel5SubUrl || purchase.panelType === "panel5")) {
+            try {
+              const p5Name = purchase.panel5Details?.username || purchase.id;
+              if (p5Name) {
+                const p5Cl = await panel5.getClient(p5Name);
+                if (p5Cl) {
+                  clientObj = {
+                    id: p5Cl.username || p5Cl.id,
+                    up: p5Cl.up || 0,
+                    down: p5Cl.down || 0,
+                    totalUsed: p5Cl.totalUsed || 0,
+                    total: p5Cl.total || 0,
+                    expiryTime: p5Cl.expiryTime || 0,
+                    enable: p5Cl.enable
+                  };
+                }
+              }
+            } catch (e) {
             }
           }
           if (clientObj && seller.purchases) {
@@ -86747,6 +87921,12 @@ ${lines.join("\n")}
           if (purchase.panel4SubUrl) {
             linksText += `\u{1F538} <b>\u0644\u06CC\u0646\u06A9 \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646 \u0633\u0631\u0648\u0631 \u06F4:</b>
 <code>${escapeHtml(purchase.panel4SubUrl)}</code>
+
+`;
+          }
+          if (purchase.panel5SubUrl) {
+            linksText += `\u{1F6E1}\uFE0F <b>\u0644\u06CC\u0646\u06A9 \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646 \u0633\u0631\u0648\u0631 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F):</b>
+<code>${escapeHtml(purchase.panel5SubUrl)}</code>
 
 `;
           }
@@ -87292,7 +88472,7 @@ ${lines.join("\n")}
           const extraPurchases = (seller.purchases || []).filter((p) => {
             if (!p || p.isDeleted) return false;
             if (linkedPurchaseIds.has(p.id)) return false;
-            const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl;
+            const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl;
             if (pSub && linkedSubUrls.has(pSub)) return false;
             const hay = `${p.customName || ""} ${p.name || ""} ${p.id || ""}`;
             return hay.includes(String(targetId));
@@ -88031,6 +89211,7 @@ ${refLink}`
                     inboundIds: testInboundIds,
                     rebeccaInboundTags: selectedOption.rebeccaInboundTags,
                     panel4InboundIds: selectedOption.panel4InboundIds,
+                    panel5InboundIds: selectedOption.panel5InboundIds,
                     limitIp: 1
                   },
                   customName: cleanCustom
@@ -88040,7 +89221,7 @@ ${refLink}`
                 const buyerCap = targetBotCfg.freeTestMaxPerBuyer !== void 0 ? Number(targetBotCfg.freeTestMaxPerBuyer) : 1;
                 targetBuyerRecord.testUsed = buyerCap > 0 ? nextBuyerCount >= buyerCap : true;
                 incrementUserTestCount(targetSeller, state);
-                const mainSub = clientResult.subUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || clientResult.mroceanSubUrl || clientResult.panel4SubUrl || "";
+                const mainSub = clientResult.subUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || clientResult.mroceanSubUrl || clientResult.panel4SubUrl || clientResult.panel5SubUrl || "";
                 const testPurchase = {
                   id: clientResult.clientEmail,
                   name: optionTitle,
@@ -88053,6 +89234,8 @@ ${refLink}`
                   mroceanPortalUrl: clientResult.mroceanPortalUrl,
                   panel4SubUrl: clientResult.panel4SubUrl,
                   panel4Details: clientResult.panel4Details,
+                  panel5SubUrl: clientResult.panel5SubUrl,
+                  panel5Details: clientResult.panel5Details,
                   panelType: clientResult.panelType,
                   volumeGb: volGb,
                   durationDays: durDays,
@@ -89402,6 +90585,7 @@ ${refLink}`
                     inboundIds: testInboundIds,
                     rebeccaInboundTags: selectedOption.rebeccaInboundTags,
                     panel4InboundIds: selectedOption.panel4InboundIds,
+                    panel5InboundIds: selectedOption.panel5InboundIds,
                     limitIp: 1
                   },
                   customName: cleanCustom
@@ -89411,7 +90595,7 @@ ${refLink}`
                 const buyerCap = botCfg.freeTestMaxPerBuyer !== void 0 ? Number(botCfg.freeTestMaxPerBuyer) : 1;
                 buyerRec.testUsed = buyerCap > 0 ? nextBuyerCount >= buyerCap : true;
                 incrementUserTestCount(seller, state);
-                const mainSub = clientResult.subUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || clientResult.mroceanSubUrl || clientResult.panel4SubUrl || "";
+                const mainSub = clientResult.subUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || clientResult.mroceanSubUrl || clientResult.panel4SubUrl || clientResult.panel5SubUrl || "";
                 const testPurchase = {
                   id: clientResult.clientEmail,
                   name: optionTitle,
@@ -89424,6 +90608,8 @@ ${refLink}`
                   mroceanPortalUrl: clientResult.mroceanPortalUrl,
                   panel4SubUrl: clientResult.panel4SubUrl,
                   panel4Details: clientResult.panel4Details,
+                  panel5SubUrl: clientResult.panel5SubUrl,
+                  panel5Details: clientResult.panel5Details,
                   panelType: clientResult.panelType,
                   volumeGb: volGb,
                   durationDays: durDays,
@@ -89704,7 +90890,7 @@ ${refLink}`
               });
               const ord = (botCfg.orders || []).find((o) => o.id === refKey || o.deliveredPurchaseId === refKey);
               const purchase = (seller.purchases || []).find((p) => p.id === refKey || ord && p.id === ord.deliveredPurchaseId);
-              const subUrl = purchase?.subUrl || purchase?.sanaeiSubUrl || purchase?.rebeccaSubUrl || purchase?.mroceanSubUrl || purchase?.panel4SubUrl || ord?.deliveredSubUrl || "";
+              const subUrl = purchase?.subUrl || purchase?.sanaeiSubUrl || purchase?.rebeccaSubUrl || purchase?.mroceanSubUrl || purchase?.panel4SubUrl || purchase?.panel5SubUrl || ord?.deliveredSubUrl || "";
               if (!subUrl) {
                 await bot2.sendMessage(buyerChatId, "\u274C \u0644\u06CC\u0646\u06A9 \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646 \u0628\u0631\u0627\u06CC \u0627\u06CC\u0646 \u0633\u0631\u0648\u06CC\u0633 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F.");
                 return;
@@ -91066,7 +92252,7 @@ ${fulfillRes.message}`,
           if (order.type === "renew") {
             const allPurchases = seller.purchases || [];
             let purchase2 = allPurchases.find(
-              (p) => order.deliveredPurchaseId && (p.id === order.deliveredPurchaseId || p.subId === order.deliveredPurchaseId) || order.deliveredSubUrl && (p.subUrl === order.deliveredSubUrl || p.sanaeiSubUrl === order.deliveredSubUrl || p.rebeccaSubUrl === order.deliveredSubUrl || p.mroceanSubUrl === order.deliveredSubUrl || p.panel4SubUrl === order.deliveredSubUrl) || order.productId && (p.id === order.productId || p.subId === order.productId)
+              (p) => order.deliveredPurchaseId && (p.id === order.deliveredPurchaseId || p.subId === order.deliveredPurchaseId) || order.deliveredSubUrl && (p.subUrl === order.deliveredSubUrl || p.sanaeiSubUrl === order.deliveredSubUrl || p.rebeccaSubUrl === order.deliveredSubUrl || p.mroceanSubUrl === order.deliveredSubUrl || p.panel4SubUrl === order.deliveredSubUrl || p.panel5SubUrl === order.deliveredSubUrl) || order.productId && (p.id === order.productId || p.subId === order.productId)
             );
             if (!purchase2 && order.targetOrderId) {
               const origOrder = (seller.sellerBot?.orders || []).find((o) => o.id === order.targetOrderId);
@@ -91114,7 +92300,7 @@ ${fulfillRes.message}`,
             order.status = "approved";
             order.approvedAt = (/* @__PURE__ */ new Date()).toISOString();
             order.deliveredPurchaseId = purchase2.id;
-            order.deliveredSubUrl = purchase2.subUrl || purchase2.sanaeiSubUrl || purchase2.rebeccaSubUrl || purchase2.mroceanSubUrl || purchase2.panel4SubUrl || "";
+            order.deliveredSubUrl = purchase2.subUrl || purchase2.sanaeiSubUrl || purchase2.rebeccaSubUrl || purchase2.mroceanSubUrl || purchase2.panel4SubUrl || purchase2.panel5SubUrl || "";
             seller.sellerBot.totalRevenueToman = (seller.sellerBot.totalRevenueToman || 0) + (order.retailPrice || 0);
             seller.sellerBot.totalWholesaleCostToman = (seller.sellerBot.totalWholesaleCostToman || 0) + wholesaleCost;
             seller.sellerBot.totalProfitToman = (seller.sellerBot.totalProfitToman || 0) + (order.profit || 0);
@@ -91194,7 +92380,7 @@ ${fulfillRes.message}`,
           }
           const updatedSeller = db.getUser(sellerChatId) || seller;
           const updatedOrder = (updatedSeller.sellerBot?.orders || []).find((o) => o.id === orderId) || order;
-          const configLink = purchase.subUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || "";
+          const configLink = purchase.subUrl || purchase.panel4SubUrl || purchase.panel5SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || "";
           updatedOrder.status = "approved";
           updatedOrder.approvedAt = (/* @__PURE__ */ new Date()).toISOString();
           updatedOrder.deliveredPurchaseId = purchase.id;
@@ -91745,7 +92931,7 @@ async function executeSellerPortalPurchase(sellerChatId, productId, customName, 
     user.debtVolume = (user.debtVolume || 0) + Number(product.volumeGb || 0);
     user.totalSales = (user.totalSales || 0) + finalPrice;
   }
-  const finalSubUrl = clientResult.subUrl || clientResult.panel4SubUrl || clientResult.mroceanSubUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || "";
+  const finalSubUrl = clientResult.subUrl || clientResult.panel5SubUrl || clientResult.panel4SubUrl || clientResult.mroceanSubUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || "";
   const newPurchase = {
     id: clientEmail,
     email: clientEmail,
@@ -91764,6 +92950,8 @@ async function executeSellerPortalPurchase(sellerChatId, productId, customName, 
     mroceanPortalUrl: clientResult.mroceanPortalUrl,
     panel4SubUrl: clientResult.panel4SubUrl,
     panel4Details: clientResult.panel4Details,
+    panel5SubUrl: clientResult.panel5SubUrl,
+    panel5Details: clientResult.panel5Details,
     panelType: clientResult.panelType,
     volumeGb: volGb,
     durationDays: durDays,
@@ -91796,7 +92984,7 @@ async function executeSellerPortalPurchase(sellerChatId, productId, customName, 
   db.saveUser(user);
   if (bot) {
     const titleLabel = source === "api" ? "\u{1F50C} <b>\u0633\u0641\u0627\u0631\u0634 \u062C\u062F\u06CC\u062F \u0627\u0632 \u0637\u0631\u06CC\u0642 \u0648\u0628\u200C\u0633\u0631\u0648\u06CC\u0633 API (\u0631\u0628\u0627\u062A \u0645\u062A\u0635\u0644 \u0647\u0645\u06A9\u0627\u0631)</b>" : "\u{1F6CD} <b>\u0633\u0641\u0627\u0631\u0634 \u062C\u062F\u06CC\u062F \u0627\u0632 \u067E\u0648\u0631\u062A\u0627\u0644 \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u0628\u06CC\u200C\u0646\u0627\u0645 \u0647\u0645\u06A9\u0627\u0631</b>";
-    const mainLink = newPurchase.subUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || "";
+    const mainLink = newPurchase.subUrl || newPurchase.panel5SubUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || "";
     const notifyMsg = `${titleLabel}
 
 \u{1F4E6} <b>\u067E\u06A9\u06CC\u062C:</b> ${newPurchase.name}
@@ -91873,6 +93061,8 @@ async function executeSellerCustomVolumePurchase(params) {
     mroceanPortalUrl: clientResult.mroceanPortalUrl,
     panel4SubUrl: clientResult.panel4SubUrl,
     panel4Details: clientResult.panel4Details,
+    panel5SubUrl: clientResult.panel5SubUrl,
+    panel5Details: clientResult.panel5Details,
     panelType: clientResult.panelType,
     volumeGb: vol,
     durationDays: dur,
@@ -91899,7 +93089,7 @@ async function executeSellerCustomVolumePurchase(params) {
   db.saveUser(user);
   if (bot) {
     const headerMsg = source === "api" ? `\u{1F50C} <b>\u0633\u0641\u0627\u0631\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u0627\u0632 \u0637\u0631\u06CC\u0642 \u0648\u0628\u200C\u0633\u0631\u0648\u06CC\u0633 API (\u0631\u0628\u0627\u062A \u0645\u062A\u0635\u0644 \u0647\u0645\u06A9\u0627\u0631)</b>` : `\u26A1 <b>\u0633\u0641\u0627\u0631\u0634 \u062D\u062C\u0645 \u062F\u0644\u062E\u0648\u0627\u0647 \u0647\u0645\u06A9\u0627\u0631 \u062B\u0628\u062A \u0634\u062F</b>`;
-    const mainLink = newPurchase.subUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || "";
+    const mainLink = newPurchase.subUrl || newPurchase.panel5SubUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || "";
     const notifyMsg = `${headerMsg}
 
 \u{1F4E6} <b>\u0633\u0631\u0648\u06CC\u0633:</b> ${escapeHtml2(newPurchase.name)}
@@ -92027,7 +93217,8 @@ function getProductButtonText(user, p) {
     if (p.panelType === "all") badge = "\u{1F680} ";
     else if (p.panelType === "both" || p.panelType === "sanaei_rebecca") badge = "\u26A1\uFE0F ";
     else if (p.panelType === "sanaei_mrocean" || p.panelType === "rebecca_mrocean") badge = "\u26A1\uFE0F ";
-    else if (p.panelType === "sanaei_panel4" || p.panelType === "rebecca_panel4" || p.panelType === "mrocean_panel4") badge = "\u26A1\uFE0F ";
+    else if (p.panelType === "sanaei_panel4" || p.panelType === "rebecca_panel4" || p.panelType === "mrocean_panel4" || String(p.panelType || "").includes("_panel5") || String(p.panelType || "").includes("panel5_")) badge = "\u26A1\uFE0F ";
+    else if (p.panelType === "panel5") badge = "\u{1F6E1}\uFE0F ";
     else if (p.panelType === "panel4") badge = "\u{1F538} ";
     else if (p.panelType === "mrocean") badge = "\u{1F30A} ";
     else if (p.panelType === "rebecca") badge = "\u{1F7E3} ";
@@ -92168,7 +93359,7 @@ async function fetchSubscriptionLiveInfo2(subUrl) {
 async function getPurchaseLiveUsedBytes(purchase) {
   if (!purchase) return 0;
   let liveUsed = 0;
-  let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || "").trim();
+  let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || "").trim();
   if (effectiveSubUrl) {
     if (effectiveSubUrl.includes("/sub/sub/")) {
       effectiveSubUrl = effectiveSubUrl.replace(/\/sub\/sub\//g, "/sub/");
@@ -92177,6 +93368,15 @@ async function getPurchaseLiveUsedBytes(purchase) {
       const liveSub = await fetchSubscriptionLiveInfo2(effectiveSubUrl);
       if (liveSub && typeof liveSub.totalUsed === "number" && liveSub.totalUsed > 0) {
         liveUsed = liveSub.totalUsed;
+      }
+    } catch {
+    }
+  }
+  if (liveUsed <= 0 && (purchase.panelType === "panel5" || purchase.panel5SubUrl) && purchase.id) {
+    try {
+      const p5User = await panel5.getClient(purchase.id);
+      if (p5User && typeof p5User.totalUsed === "number" && p5User.totalUsed > 0) {
+        liveUsed = p5User.totalUsed;
       }
     } catch {
     }
@@ -92343,7 +93543,7 @@ async function sendServiceInfo(chatId, purchase) {
     let clientObj = null;
     const cleanPId = purchase.id ? String(purchase.id).trim().toLowerCase() : "";
     const targetSubId = (purchase.subId ? String(purchase.subId).trim().toLowerCase() : null) || rebecca.extractSubToken(purchase.subUrl) || rebecca.extractSubToken(purchase.sanaeiSubUrl) || rebecca.extractSubToken(purchase.rebeccaSubUrl);
-    let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || "").trim();
+    let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || "").trim();
     if (effectiveSubUrl.includes("/sub/sub/")) {
       effectiveSubUrl = effectiveSubUrl.replace(/\/sub\/sub\//g, "/sub/");
     }
@@ -92416,6 +93616,15 @@ async function sendServiceInfo(chatId, purchase) {
               enable: rebUser.status ? rebUser.status === "active" || rebUser.status === "enabled" : true,
               panel: "rebecca"
             };
+          }
+        } catch (e) {
+        }
+      }
+      if (!clientObj && (purchase.panelType === "panel5" || purchase.panel5SubUrl) && purchase.id) {
+        try {
+          const p5User = await panel5.getClient(purchase.id);
+          if (p5User) {
+            clientObj = p5User;
           }
         } catch (e) {
         }
@@ -92504,6 +93713,8 @@ async function sendServiceInfo(chatId, purchase) {
           pItem.subUrl = purchase.subUrl;
           pItem.sanaeiSubUrl = purchase.sanaeiSubUrl;
           pItem.rebeccaSubUrl = purchase.rebeccaSubUrl;
+          if (purchase.panel4SubUrl) pItem.panel4SubUrl = purchase.panel4SubUrl;
+          if (purchase.panel5SubUrl) pItem.panel5SubUrl = purchase.panel5SubUrl;
           if (purchase.lastUsedBytes !== void 0) pItem.lastUsedBytes = purchase.lastUsedBytes;
           db.saveUser(currentUser);
         }
@@ -92683,6 +93894,12 @@ async function sendServiceInfo(chatId, purchase) {
 
 `;
     }
+    if (purchase.panel5SubUrl) {
+      linksText += `\u{1F6E1}\uFE0F <b>\u0644\u06CC\u0646\u06A9 \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646 \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5):</b>
+<code>${escapeHtml2(purchase.panel5SubUrl)}</code>
+
+`;
+    }
     if (!linksText && subUrl) {
       linksText = `\u{1F517} <b>\u0644\u06CC\u0646\u06A9 \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646:</b>
 <code>${escapeHtml2(subUrl)}</code>
@@ -92797,6 +94014,12 @@ async function sendCleanCustomerConfigMessage(chatId, purchase) {
 
 `;
     }
+    if (purchase.panel5SubUrl) {
+      subLinks += `\u{1F6E1}\uFE0F <b>\u0644\u06CC\u0646\u06A9 \u0627\u062A\u0635\u0627\u0644 \u0633\u0631\u0648\u0631 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F):</b>
+<code>${escapeHtml2(purchase.panel5SubUrl)}</code>
+
+`;
+    }
     if (!subLinks && purchase.subUrl) {
       subLinks = `\u{1F517} <b>\u0644\u06CC\u0646\u06A9 \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646:</b>
 <code>${escapeHtml2(purchase.subUrl)}</code>
@@ -92816,7 +94039,7 @@ async function sendCleanCustomerConfigMessage(chatId, purchase) {
 
 \u{1F4A1} <i>(\u0627\u06CC\u0646 \u067E\u06CC\u0627\u0645 \u0641\u0627\u0642\u062F \u0647\u0631\u06AF\u0648\u0646\u0647 \u0646\u0627\u0645 \u0631\u0628\u0627\u062A \u06CC\u0627 \u0627\u062F\u0645\u06CC\u0646 \u0627\u0633\u062A \u0648 \u0645\u06CC\u200C\u062A\u0648\u0627\u0646\u06CC\u062F \u0622\u0646 \u0631\u0627 \u0645\u0633\u062A\u0642\u06CC\u0645\u0627\u064B \u0628\u0631\u0627\u06CC \u0645\u0634\u062A\u0631\u06CC \u0627\u0631\u0633\u0627\u0644 \u0641\u0631\u0645\u0627\u06CC\u06CC\u062F.)</i>`;
     let photoSent = false;
-    const primarySubUrl = purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.mroceanSubUrl || purchase.panel4SubUrl;
+    const primarySubUrl = purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.mroceanSubUrl || purchase.panel4SubUrl || purchase.panel5SubUrl;
     if (primarySubUrl) {
       try {
         const buffer = await import_qrcode2.default.toBuffer(primarySubUrl, { width: 450, margin: 2 });
@@ -93379,6 +94602,8 @@ async function _runInitBotInternal() {
         mroceanPortalUrl: clientResult.mroceanPortalUrl,
         panel4SubUrl: clientResult.panel4SubUrl,
         panel4Details: clientResult.panel4Details,
+        panel5SubUrl: clientResult.panel5SubUrl,
+        panel5Details: clientResult.panel5Details,
         panelType: clientResult.panelType,
         volumeGb: volGb,
         durationDays: durDays,
@@ -94136,6 +95361,8 @@ ${paygDetailsList.join("\n\n")}
         return "\u{1F30A} \u0641\u0642\u0637 \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (MR OCEAN)";
       case "panel4":
         return "\u{1F538} \u0641\u0642\u0637 \u067E\u0646\u0644 \u06F4 (Panel 4)";
+      case "panel5":
+        return "\u{1F6E1}\uFE0F \u0641\u0642\u0637 \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5)";
       case "sanaei_rebecca":
       case "both":
         return "\u{1F310} \u0633\u0646\u0627\u06CC\u06CC + \u0631\u0628\u06A9\u0627 (\u062F\u0648\u06AF\u0627\u0646\u0647)";
@@ -94145,14 +95372,22 @@ ${paygDetailsList.join("\n\n")}
         return "\u{1F310} \u0631\u0628\u06A9\u0627 + \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646";
       case "sanaei_panel4":
         return "\u{1F310} \u0633\u0646\u0627\u06CC\u06CC + \u067E\u0646\u0644 \u06F4";
+      case "sanaei_panel5":
+        return "\u{1F310} \u0633\u0646\u0627\u06CC\u06CC + \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5)";
       case "rebecca_panel4":
         return "\u{1F310} \u0631\u0628\u06A9\u0627 + \u067E\u0646\u0644 \u06F4";
+      case "rebecca_panel5":
+        return "\u{1F310} \u0631\u0628\u06A9\u0627 + \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5)";
       case "mrocean_panel4":
         return "\u{1F310} \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 + \u067E\u0646\u0644 \u06F4";
+      case "mrocean_panel5":
+        return "\u{1F310} \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 + \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5)";
+      case "panel4_panel5":
+        return "\u{1F310} \u067E\u0646\u0644 \u06F4 + \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5)";
       case "all":
-        return "\u{1F680} \u0647\u0645\u0647 \u06F4 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646 (\u0633\u0646\u0627\u06CC\u06CC + \u0631\u0628\u06A9\u0627 + \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 + \u067E\u0646\u0644 \u06F4)";
+        return "\u{1F680} \u0647\u0645\u0647 \u06F5 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646 (\u0633\u0646\u0627\u06CC\u06CC + \u0631\u0628\u06A9\u0627 + \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 + \u067E\u0646\u0644 \u06F4 + \u067E\u0646\u0644 \u06F5)";
       default:
-        return "\u{1F535} \u0641\u0642\u0637 \u0633\u0646\u0627\u06CC\u06CC (X-UI)";
+        return mode && String(mode).includes("panel5") ? "\u{1F6E1}\uFE0F \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5) + \u062A\u0631\u06A9\u06CC\u0628\u06CC" : "\u{1F535} \u0641\u0642\u0637 \u0633\u0646\u0627\u06CC\u06CC (X-UI)";
     }
   };
   const sendAdminMainMenu = (chatId) => {
@@ -94173,12 +95408,13 @@ ${paygDetailsList.join("\n\n")}
           ],
           [
             { text: `${currentMode === "panel4" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0641\u0642\u0637 \u067E\u0646\u0644 \u06F4`, callback_data: "admin_set_mode_panel4" },
-            { text: `${currentMode === "sanaei_rebecca" || currentMode === "both" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0633\u0646\u0627\u06CC\u06CC + \u0631\u0628\u06A9\u0627`, callback_data: "admin_set_mode_sanaei_rebecca" },
-            { text: `${currentMode === "sanaei_mrocean" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0633\u0646\u0627\u06CC\u06CC + \u0627\u0648\u0634\u0646`, callback_data: "admin_set_mode_sanaei_mrocean" }
+            { text: `${currentMode === "panel5" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0641\u0642\u0637 \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5)`, callback_data: "admin_set_mode_panel5" },
+            { text: `${currentMode === "sanaei_rebecca" || currentMode === "both" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0633\u0646\u0627\u06CC\u06CC + \u0631\u0628\u06A9\u0627`, callback_data: "admin_set_mode_sanaei_rebecca" }
           ],
           [
             { text: `${currentMode === "sanaei_panel4" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0633\u0646\u0627\u06CC\u06CC + \u067E\u0646\u0644 \u06F4`, callback_data: "admin_set_mode_sanaei_panel4" },
-            { text: `${currentMode === "all" ? "\u{1F518}" : "\u26AA\uFE0F"} \u{1F680} \u0647\u0645\u0647 \u06F4 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646 (All Panels)`, callback_data: "admin_set_mode_all" }
+            { text: `${currentMode === "sanaei_panel5" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0633\u0646\u0627\u06CC\u06CC + \u067E\u0646\u0644 \u06F5`, callback_data: "admin_set_mode_sanaei_panel5" },
+            { text: `${currentMode === "all" ? "\u{1F518}" : "\u26AA\uFE0F"} \u{1F680} \u0647\u0645\u0647 \u06F5 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646`, callback_data: "admin_set_mode_all" }
           ],
           [
             { text: "\u{1F535} \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0633\u0646\u0627\u06CC\u06CC (X-UI)", callback_data: "admin_panel_menu" },
@@ -94188,10 +95424,13 @@ ${paygDetailsList.join("\n\n")}
             { text: "\u{1F30A} \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (MR OCEAN)", callback_data: "admin_mrocean_menu" },
             { text: "\u{1F538} \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u067E\u0646\u0644 \u06F4 (Panel 4)", callback_data: "admin_panel4_menu" }
           ],
+          [
+            { text: "\u{1F6E1}\uFE0F \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (Panel 5)", callback_data: "admin_panel5_menu" }
+          ],
           [{ text: "\u{1F381} \u0647\u062F\u06CC\u0647/\u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646", callback_data: "admin_test_menu" }, { text: "\u{1F4B3} \u0634\u0645\u0627\u0631\u0647 \u06A9\u0627\u0631\u062A \u067E\u0631\u062F\u0627\u062E\u062A", callback_data: "admin_card_menu" }],
           [{ text: "\u{1F4E6} \u0645\u062F\u06CC\u0631\u06CC\u062A \u0645\u062D\u0635\u0648\u0644\u0627\u062A", callback_data: "admin_products_menu" }, { text: "\u{1F39F} \u06A9\u062F\u0647\u0627\u06CC \u062A\u062E\u0641\u06CC\u0641", callback_data: "admin_coupons_menu" }],
           [{ text: "\u{1F465} \u0645\u062F\u06CC\u0631\u06CC\u062A \u062C\u0627\u0645\u0639 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0648 \u0647\u0645\u06A9\u0627\u0631\u0627\u0646", callback_data: "admin_users_menu" }],
-          [{ text: "\u{1F310} \u0622\u0645\u0627\u0631 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0622\u0646\u0644\u0627\u06CC\u0646 \u067E\u0646\u0644\u200C\u0647\u0627 (\u0633\u0646\u0627\u06CC\u06CC / \u0631\u0628\u06A9\u0627 / \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 / \u067E\u0646\u0644 \u06F4)", callback_data: "admin_online_users_all" }],
+          [{ text: "\u{1F310} \u0622\u0645\u0627\u0631 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0622\u0646\u0644\u0627\u06CC\u0646 \u067E\u0646\u0644\u200C\u0647\u0627 (\u06F5 \u067E\u0646\u0644)", callback_data: "admin_online_users_all" }],
           [{ text: "\u{1F4CA} \u06AF\u0632\u0627\u0631\u0634 \u0641\u0631\u0648\u0634 \u0648 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 (\u0627\u0645\u0631\u0648\u0632)", callback_data: "admin_daily_report" }],
           [{ text: "\u{1F4E2} \u0627\u0631\u0633\u0627\u0644 \u067E\u06CC\u0627\u0645 \u0647\u0645\u06AF\u0627\u0646\u06CC", callback_data: "admin_broadcast" }, { text: "\u{1F4DE} \u067E\u0634\u062A\u06CC\u0628\u0627\u0646\u06CC", callback_data: "admin_set_support_id" }],
           [{ text: "\u2699\uFE0F \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0628\u06A9\u0627\u067E \u062E\u0648\u062F\u06A9\u0627\u0631", callback_data: "admin_auto_backup_menu" }],
@@ -94228,6 +95467,10 @@ ${paygDetailsList.join("\n\n")}
 \u25AB\uFE0F \u0622\u0646\u0644\u0627\u06CC\u0646: <b>${onlineStats.panel4.onlineCount}</b> \u0646\u0641\u0631
 \u25AB\uFE0F \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646: ${onlineStats.panel4.totalUsers} \u0627\u06A9\u0627\u0646\u062A
 
+\u{1F6E1}\uFE0F <b>\u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F / PasarGuard):</b>
+\u25AB\uFE0F \u0622\u0646\u0644\u0627\u06CC\u0646: <b>${onlineStats.panel5.onlineCount}</b> \u0646\u0641\u0631
+\u25AB\uFE0F \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646: ${onlineStats.panel5.totalUsers} \u0627\u06A9\u0627\u0646\u062A
+
 \u{1F4A1} <i>\u062C\u0647\u062A \u0645\u0634\u0627\u0647\u062F\u0647 \u0644\u06CC\u0633\u062A \u0646\u0627\u0645 \u0648 \u062C\u0632\u0626\u06CC\u0627\u062A \u0627\u0641\u0631\u0627\u062F \u0622\u0646\u0644\u0627\u06CC\u0646 \u062F\u0631 \u0647\u0631 \u0633\u0631\u0648\u0631\u060C \u0627\u0632 \u062F\u06A9\u0645\u0647\u200C\u0647\u0627\u06CC \u0632\u06CC\u0631 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0641\u0631\u0645\u0627\u06CC\u06CC\u062F:</i>`;
         inline_keyboard = [
           [
@@ -94241,6 +95484,9 @@ ${paygDetailsList.join("\n\n")}
           ],
           [
             { text: `\u{1F538} \u0644\u06CC\u0633\u062A \u0622\u0646\u0644\u0627\u06CC\u0646\u200C\u0647\u0627\u06CC \u067E\u0646\u0644 \u06F4 (${onlineStats.panel4.onlineCount} \u0646\u0641\u0631)`, callback_data: "admin_online_panel4" }
+          ],
+          [
+            { text: `\u{1F6E1}\uFE0F \u0644\u06CC\u0633\u062A \u0622\u0646\u0644\u0627\u06CC\u0646\u200C\u0647\u0627\u06CC \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (${onlineStats.panel5.onlineCount} \u0646\u0641\u0631)`, callback_data: "admin_online_panel5" }
           ],
           [
             { text: "\u{1F504} \u0628\u0631\u0648\u0632\u0631\u0633\u0627\u0646\u06CC \u0632\u0646\u062F\u0647", callback_data: "admin_online_users_all" },
@@ -94349,6 +95595,31 @@ ${paygDetailsList.join("\n\n")}
         inline_keyboard = [
           [
             { text: "\u{1F504} \u0628\u0631\u0648\u0632\u0631\u0633\u0627\u0646\u06CC \u067E\u0646\u0644 \u06F4", callback_data: "admin_online_panel4" },
+            { text: "\u{1F519} \u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0622\u0645\u0627\u0631 \u06A9\u0644 \u067E\u0646\u0644\u200C\u0647\u0627", callback_data: "admin_online_users_all" }
+          ]
+        ];
+      } else if (targetPanel === "panel5") {
+        const users = onlineStats.panel5.users || [];
+        text = `\u{1F6E1}\uFE0F <b>\u0644\u06CC\u0633\u062A \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u0622\u0646\u0644\u0627\u06CC\u0646 \u062F\u0631 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F / PasarGuard)</b>:
+
+\u25AB\uFE0F \u062A\u0639\u062F\u0627\u062F \u0622\u0646\u0644\u0627\u06CC\u0646 \u0641\u0639\u0644\u06CC: <b>${onlineStats.panel5.onlineCount}</b> \u0646\u0641\u0631
+\u25AB\uFE0F \u06A9\u0644 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u062B\u0628\u062A\u200C\u0634\u062F\u0647: <b>${onlineStats.panel5.totalUsers}</b> \u0627\u06A9\u0627\u0646\u062A
+
+`;
+        if (users.length === 0) {
+          text += `\u274C \u062F\u0631 \u062D\u0627\u0644 \u062D\u0627\u0636\u0631 \u0647\u06CC\u0686 \u06A9\u0627\u0631\u0628\u0631\u06CC \u062F\u0631 \u067E\u0646\u0644 \u06F5 \u0622\u0646\u0644\u0627\u06CC\u0646 \u0646\u06CC\u0633\u062A \u06CC\u0627 \u0627\u062A\u0635\u0627\u0644\u06CC \u062B\u0628\u062A \u0646\u0634\u062F\u0647 \u0627\u0633\u062A.
+`;
+        } else {
+          users.forEach((u, idx) => {
+            const email = u.email || u.username || "\u06A9\u0627\u0631\u0628\u0631";
+            const lastOnStr = u.lastOnline ? ` (\u0622\u062E\u0631\u06CC\u0646 \u0627\u062A\u0635\u0627\u0644: ${escapeHtml2(u.lastOnline)})` : "";
+            text += `<b>${idx + 1}-</b> \u{1F464} <code>${escapeHtml2(email)}</code>${lastOnStr}
+`;
+          });
+        }
+        inline_keyboard = [
+          [
+            { text: "\u{1F504} \u0628\u0631\u0648\u0632\u0631\u0633\u0627\u0646\u06CC \u067E\u0646\u0644 \u06F5", callback_data: "admin_online_panel5" },
             { text: "\u{1F519} \u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0622\u0645\u0627\u0631 \u06A9\u0644 \u067E\u0646\u0644\u200C\u0647\u0627", callback_data: "admin_online_users_all" }
           ]
         ];
@@ -94503,20 +95774,54 @@ ${paygDetailsList.join("\n\n")}
       }
     });
   };
+  const sendPanel5ConnectionMenu = async (chatId) => {
+    const state = db.getState();
+    const p5 = state.panel5 || {};
+    const isEnabled = p5.enabled !== false;
+    const msg = `\u{1F6E1}\uFE0F <b>\u0627\u0637\u0644\u0627\u0639\u0627\u062A \u0648 \u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F / PasarGuard)</b>:
+
+\u{1F518} \u0648\u0636\u0639\u06CC\u062A \u067E\u0646\u0644: <b>${isEnabled ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644"}</b>
+\u{1F517} \u0622\u062F\u0631\u0633 \u067E\u0646\u0644: <code>${escapeHtml2(p5.url || "\u274C \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647")}</code>
+\u{1F464} \u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC: <code>${escapeHtml2(p5.username || "\u274C \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647")}</code>
+\u{1F511} \u0631\u0645\u0632 \u0639\u0628\u0648\u0631 \u0648\u0631\u0648\u062F: <code>${p5.password ? "******" : "\u274C \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647"}</code>
+\u{1F5DD} \u06A9\u0644\u06CC\u062F API Key: <code>${p5.apiKey ? "\u2705 \u062B\u0628\u062A \u0634\u062F\u0647 (\u0645\u062E\u0641\u06CC)" : "\u274C \u062A\u0646\u0638\u06CC\u0645 \u0646\u0634\u062F\u0647"}</code>
+\u{1F4E1} \u06AF\u0631\u0648\u0647 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 (Group ID): <code>${escapeHtml2(String(p5.inboundId || p5.inboundIds && p5.inboundIds[0] || "\u062E\u0648\u062F\u06A9\u0627\u0631 (\u0627\u0648\u0644\u06CC\u0646 \u06AF\u0631\u0648\u0647)"))}</code>
+\u{1F310} \u0622\u062F\u0631\u0633 \u067E\u0627\u06CC\u0647 \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646: <code>${escapeHtml2(p5.subUrlBase || "\u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u0633\u0631\u0648\u0631")}</code>
+
+\u062C\u0647\u062A \u0648\u06CC\u0631\u0627\u06CC\u0634 \u0647\u0631 \u0628\u062E\u0634\u060C \u062A\u0633\u062A \u0627\u062A\u0635\u0627\u0644\u060C \u0645\u0634\u0627\u0647\u062F\u0647 \u06AF\u0631\u0648\u0647\u200C\u0647\u0627 \u0648 \u0633\u0647\u0645\u06CC\u0647 \u062A\u0631\u0627\u0641\u06CC\u06A9 \u0627\u067E\u0631\u0627\u062A\u0648\u0631 \u0627\u0632 \u06AF\u0632\u06CC\u0646\u0647\u200C\u0647\u0627\u06CC \u0632\u06CC\u0631 \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0646\u0645\u0627\u06CC\u06CC\u062F:`;
+    bot.sendMessage(chatId, msg, {
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: isEnabled ? "\u{1F534} \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u06A9\u0631\u062F\u0646 \u067E\u0646\u0644 \u06F5" : "\u{1F7E2} \u0641\u0639\u0627\u0644 \u06A9\u0631\u062F\u0646 \u067E\u0646\u0644 \u06F5", callback_data: "toggle_p5_enable" }],
+          [{ text: "\u{1F517} \u062A\u063A\u06CC\u06CC\u0631 \u0622\u062F\u0631\u0633 \u067E\u0646\u0644 \u06F5", callback_data: "set_p5_url" }, { text: "\u{1F464} \u062A\u063A\u06CC\u06CC\u0631 \u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC", callback_data: "set_p5_user" }],
+          [{ text: "\u{1F511} \u062A\u063A\u06CC\u06CC\u0631 \u0631\u0645\u0632 \u0639\u0628\u0648\u0631", callback_data: "set_p5_pass" }, { text: "\u{1F5DD} \u062A\u063A\u06CC\u06CC\u0631 API Key", callback_data: "set_p5_apikey" }],
+          [{ text: "\u{1F4E1} \u062A\u063A\u06CC\u06CC\u0631 \u0634\u0646\u0627\u0633\u0647 \u06AF\u0631\u0648\u0647 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636", callback_data: "set_p5_inbound" }, { text: "\u{1F310} \u062A\u063A\u06CC\u06CC\u0631 \u0622\u062F\u0631\u0633 \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646", callback_data: "set_p5_suburl" }],
+          [{ text: "\u{1F504} \u062A\u0633\u062A \u0622\u0646\u0644\u0627\u06CC\u0646 \u0627\u062A\u0635\u0627\u0644 \u067E\u0646\u0644 \u06F5", callback_data: "test_p5_conn" }, { text: "\u{1F4E1} \u0645\u0634\u0627\u0647\u062F\u0647 \u06AF\u0631\u0648\u0647\u200C\u0647\u0627\u06CC \u067E\u0646\u0644 \u06F5", callback_data: "view_p5_inbounds" }],
+          [{ text: "\u{1F4CA} \u0622\u0645\u0627\u0631 \u0648 \u0633\u0647\u0645\u06CC\u0647 \u062A\u0631\u0627\u0641\u06CC\u06A9 \u0627\u067E\u0631\u0627\u062A\u0648\u0631 \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F", callback_data: "view_p5_stats" }],
+          [{ text: "\u{1F519} \u0628\u0627\u0632\u06AF\u0634\u062A \u0628\u0647 \u0645\u0646\u0648\u06CC \u0627\u062F\u0645\u06CC\u0646", callback_data: "admin_main" }]
+        ]
+      }
+    });
+  };
   const sendTestSettingsMenu = (chatId) => {
     const state = db.getState();
     const statusText = state.freeTestEnabled !== false ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644";
     const testPanel = state.freeTestPanel || state.activePanelMode || "sanaei";
+    const selectedTokens = panelTypeToPanels(testPanel);
     const panelName = formatPanelsLabel(testPanel);
     const activeOpts = getEffectiveFreeTestOptions(state);
-    const customOptsCount = (state.freeTestOptions || []).filter((o) => o && o.enabled !== false).length;
+    const useCatMode = state.freeTestUseProductCategories !== false;
+    const splitPanelsMode = Boolean(state.freeTestSplitPanels);
     const maxPerUser = state.freeTestMaxPerUser !== void 0 ? state.freeTestMaxPerUser : 1;
     const sellerDefaultQuota = state.freeTestDefaultSellerQuota !== void 0 ? state.freeTestDefaultSellerQuota : 0;
     const msg = `\u{1F381} <b>\u062A\u0646\u0638\u06CC\u0645\u0627\u062A \u0627\u06A9\u0627\u0646\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0648 \u067E\u0627\u062F\u0627\u0634 \u062F\u0639\u0648\u062A</b>:
 
 \u{1F518} \u0648\u0636\u0639\u06CC\u062A \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646: <b>${statusText}</b>
-\u{1F310} <b>\u0633\u0631\u0648\u0631/\u067E\u0646\u0644 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u0633\u062A:</b> <b>${escapeHtml2(panelName)}</b>
-\u{1F5C2}\uFE0F <b>\u06AF\u0631\u0648\u0647\u200C\u0647\u0627/\u067E\u0644\u0646\u200C\u0647\u0627\u06CC \u062A\u0633\u062A \u0647\u0645\u0632\u0645\u0627\u0646:</b> <b>${customOptsCount > 0 ? `${customOptsCount} \u06AF\u0631\u0648\u0647 \u0641\u0639\u0627\u0644 (${activeOpts.map((o) => o.name).join("\u060C ")})` : "\u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u06A9\u200C\u06AF\u0632\u06CC\u0646\u0647 (\u0642\u0627\u0628\u0644 \u062A\u0639\u0631\u06CC\u0641 \u0686\u0646\u062F\u06AF\u0631\u0648\u0647 \u062F\u0631 \u067E\u0646\u0644 \u0648\u0628)"}</b>
+\u{1F310} <b>\u067E\u0646\u0644\u200C\u0647\u0627\u06CC \u0641\u0639\u0627\u0644 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u0633\u062A:</b> <b>${escapeHtml2(panelName)}</b>
+\u{1F5C2}\uFE0F <b>\u0627\u0646\u062A\u062E\u0627\u0628 \u0628\u0631 \u0627\u0633\u0627\u0633 \u06AF\u0631\u0648\u0647 \u0645\u062D\u0635\u0648\u0644 \u062A\u0648\u0633\u0637 \u06A9\u0627\u0631\u0628\u0631:</b> <b>${useCatMode ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644"}</b>
+\u{1F500} <b>\u062A\u0641\u06A9\u06CC\u06A9 \u067E\u0646\u0644\u200C\u0647\u0627 \u0628\u0631\u0627\u06CC \u0627\u0646\u062A\u062E\u0627\u0628 \u062C\u062F\u0627\u06AF\u0627\u0646\u0647 \u06A9\u0627\u0631\u0628\u0631:</b> <b>${splitPanelsMode ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644"}</b>
+\u{1F4CB} <b>\u06AF\u0632\u06CC\u0646\u0647\u200C\u0647\u0627\u06CC \u0642\u0627\u0628\u0644 \u0627\u0646\u062A\u062E\u0627\u0628 \u0641\u0639\u0644\u06CC \u0628\u0631\u0627\u06CC \u06A9\u0627\u0631\u0628\u0631 (${activeOpts.length}):</b> <code>${escapeHtml2(activeOpts.map((o) => o.name).join("\u060C "))}</code>
 \u{1F464} <b>\u0633\u0642\u0641 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u0633\u062A \u06A9\u0627\u0631\u0628\u0631 \u0639\u0627\u062F\u06CC:</b> <code>${maxPerUser === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F" : maxPerUser < 0 ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644" : `${maxPerUser} \u0628\u0627\u0631`}</code>
 \u{1F91D} <b>\u0633\u0647\u0645\u06CC\u0647 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062A\u0633\u062A \u0647\u0645\u06A9\u0627\u0631\u0627\u0646:</b> <code>${sellerDefaultQuota === 0 ? "\u0646\u0627\u0645\u062D\u062F\u0648\u062F" : sellerDefaultQuota < 0 ? "\u063A\u06CC\u0631\u0641\u0639\u0627\u0644" : `${sellerDefaultQuota} \u0639\u062F\u062F`}</code>
 \u{1F4E6} \u062D\u062C\u0645 \u062A\u0633\u062A \u067E\u06CC\u0634\u200C\u0641\u0631\u0636: <code>${state.freeTestVolumeGb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A</code>
@@ -94529,18 +95834,20 @@ ${paygDetailsList.join("\n\n")}
         inline_keyboard: [
           [{ text: "\u{1F518} \u0641\u0639\u0627\u0644/\u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u06A9\u0631\u062F\u0646 \u062A\u0633\u062A", callback_data: "toggle_test_enabled" }],
           [
-            { text: `${testPanel === "sanaei" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0641\u0642\u0637 \u0633\u0646\u0627\u06CC\u06CC`, callback_data: "admin_set_test_panel_xui" },
-            { text: `${testPanel === "rebecca" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0641\u0642\u0637 \u0631\u0628\u06A9\u0627`, callback_data: "admin_set_test_panel_rebecca" },
-            { text: `${testPanel === "mrocean" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0641\u0642\u0637 \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646`, callback_data: "admin_set_test_panel_mrocean" }
+            { text: `${selectedTokens.includes("sanaei") ? "\u2705" : "\u2B1C\uFE0F"} \u0633\u0646\u0627\u06CC\u06CC`, callback_data: "admin_toggle_test_panel_sanaei" },
+            { text: `${selectedTokens.includes("rebecca") ? "\u2705" : "\u2B1C\uFE0F"} \u0631\u0628\u06A9\u0627`, callback_data: "admin_toggle_test_panel_rebecca" },
+            { text: `${selectedTokens.includes("mrocean") ? "\u2705" : "\u2B1C\uFE0F"} \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646`, callback_data: "admin_toggle_test_panel_mrocean" }
           ],
           [
-            { text: `${testPanel === "panel4" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0641\u0642\u0637 \u067E\u0646\u0644 \u06F4`, callback_data: "admin_set_test_panel_panel4" },
-            { text: `${testPanel === "sanaei_rebecca" || testPanel === "both" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0633\u0646\u0627\u06CC\u06CC + \u0631\u0628\u06A9\u0627`, callback_data: "admin_set_test_panel_sanaei_rebecca" },
-            { text: `${testPanel === "sanaei_mrocean" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0633\u0646\u0627\u06CC\u06CC + \u0627\u0648\u0634\u0646`, callback_data: "admin_set_test_panel_sanaei_mrocean" }
+            { text: `${selectedTokens.includes("panel4") ? "\u2705" : "\u2B1C\uFE0F"} \u067E\u0646\u0644 \u06F4`, callback_data: "admin_toggle_test_panel_panel4" },
+            { text: `${selectedTokens.includes("panel5") ? "\u2705" : "\u2B1C\uFE0F"} \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u06F5)`, callback_data: "admin_toggle_test_panel_panel5" },
+            { text: `${testPanel === "all" ? "\u{1F518}" : "\u{1F680}"} \u0647\u0645\u0647 \u06F5 \u067E\u0646\u0644`, callback_data: "admin_set_test_panel_all" }
           ],
           [
-            { text: `${testPanel === "rebecca_mrocean" ? "\u{1F518}" : "\u26AA\uFE0F"} \u0631\u0628\u06A9\u0627 + \u0627\u0648\u0634\u0646`, callback_data: "admin_set_test_panel_rebecca_mrocean" },
-            { text: `${testPanel === "all" ? "\u{1F518}" : "\u26AA\uFE0F"} \u{1F680} \u0647\u0645\u0647 \u06F4 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646`, callback_data: "admin_set_test_panel_all" }
+            { text: `\u{1F5C2}\uFE0F \u0627\u0646\u062A\u062E\u0627\u0628 \u06AF\u0631\u0648\u0647 \u0645\u062D\u0635\u0648\u0644: ${useCatMode ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644"}`, callback_data: "admin_toggle_test_by_categories" }
+          ],
+          [
+            { text: `\u{1F500} \u062A\u0641\u06A9\u06CC\u06A9 \u067E\u0646\u0644\u200C\u0647\u0627 \u0628\u0631\u0627\u06CC \u06A9\u0627\u0631\u0628\u0631: ${splitPanelsMode ? "\u2705 \u0641\u0639\u0627\u0644" : "\u274C \u063A\u06CC\u0631\u0641\u0639\u0627\u0644"}`, callback_data: "admin_toggle_test_split_panels" }
           ],
           [{ text: "\u{1F4E6} \u062D\u062C\u0645 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646", callback_data: "set_t_volume" }, { text: "\u23F0 \u0632\u0645\u0627\u0646 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646", callback_data: "set_t_days" }],
           [{ text: "\u{1F194} \u0627\u06CC\u0646\u0628\u0627\u0646\u062F \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u062A\u0633\u062A", callback_data: "set_t_inbound" }],
@@ -95633,6 +96940,66 @@ ${inboundText}
           sendPanel4ConnectionMenu(chatId);
           return;
         }
+        if (sessionType === "set_p5_url") {
+          state.panel5 = state.panel5 || {};
+          state.panel5.url = text.trim();
+          db.updateState({ panel5: state.panel5 });
+          panel5.invalidateCaches();
+          bot.sendMessage(chatId, `\u2705 \u0622\u062F\u0631\u0633 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0647 <code>${escapeHtml2(text.trim())}</code> \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A.`, { parse_mode: "HTML" });
+          await sendPanel5ConnectionMenu(chatId);
+          return;
+        }
+        if (sessionType === "set_p5_user") {
+          state.panel5 = state.panel5 || {};
+          state.panel5.username = text.trim();
+          db.updateState({ panel5: state.panel5 });
+          panel5.invalidateCaches();
+          bot.sendMessage(chatId, "\u2705 \u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F.");
+          await sendPanel5ConnectionMenu(chatId);
+          return;
+        }
+        if (sessionType === "set_p5_pass") {
+          state.panel5 = state.panel5 || {};
+          state.panel5.password = text.trim();
+          db.updateState({ panel5: state.panel5 });
+          panel5.invalidateCaches();
+          bot.sendMessage(chatId, "\u2705 \u0631\u0645\u0632 \u0639\u0628\u0648\u0631 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F.");
+          await sendPanel5ConnectionMenu(chatId);
+          return;
+        }
+        if (sessionType === "set_p5_apikey") {
+          state.panel5 = state.panel5 || {};
+          state.panel5.apiKey = text.trim() === "0" ? "" : text.trim();
+          db.updateState({ panel5: state.panel5 });
+          panel5.invalidateCaches();
+          bot.sendMessage(chatId, "\u2705 \u06A9\u0644\u06CC\u062F API Key \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0631\u0648\u0632\u0631\u0633\u0627\u0646\u06CC \u0634\u062F.");
+          await sendPanel5ConnectionMenu(chatId);
+          return;
+        }
+        if (sessionType === "set_p5_suburl") {
+          state.panel5 = state.panel5 || {};
+          state.panel5.subUrlBase = text.trim() === "0" ? "" : text.trim();
+          db.updateState({ panel5: state.panel5 });
+          panel5.invalidateCaches();
+          bot.sendMessage(chatId, `\u2705 \u0622\u062F\u0631\u0633 \u067E\u0627\u06CC\u0647 \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646 \u067E\u0646\u0644 \u06F5 \u0628\u0627 \u0645\u0648\u0641\u0642\u06CC\u062A \u0628\u0631\u0648\u0632\u0631\u0633\u0627\u0646\u06CC \u0634\u062F.`);
+          await sendPanel5ConnectionMenu(chatId);
+          return;
+        }
+        if (sessionType === "set_p5_inbound") {
+          const val = parseInt(text.trim());
+          if (isNaN(val) || val <= 0) {
+            bot.sendMessage(chatId, "\u274C \u0634\u0646\u0627\u0633\u0647 \u06AF\u0631\u0648\u0647 \u067E\u0646\u0644 \u06F5 \u0628\u0627\u06CC\u062F \u06CC\u06A9 \u0639\u062F\u062F \u0635\u062D\u06CC\u062D \u0645\u062B\u0628\u062A \u0628\u0627\u0634\u062F (\u0645\u062B\u0644\u0627\u064B 24).");
+            await sendPanel5ConnectionMenu(chatId);
+            return;
+          }
+          state.panel5 = state.panel5 || {};
+          state.panel5.inboundId = val;
+          state.panel5.inboundIds = [val];
+          db.updateState({ panel5: state.panel5 });
+          bot.sendMessage(chatId, `\u2705 \u0634\u0646\u0627\u0633\u0647 \u06AF\u0631\u0648\u0647 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u067E\u0646\u0644 \u06F5 \u0628\u0647 <code>${val}</code> \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F.`, { parse_mode: "HTML" });
+          await sendPanel5ConnectionMenu(chatId);
+          return;
+        }
         if (sessionType === "set_p_inbound") {
           const val = parseInt(text.trim());
           if (isNaN(val)) {
@@ -96376,6 +97743,9 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
             if ((!parsed.panel4 || !parsed.panel4.url) && currentDbState.panel4 && currentDbState.panel4.url) {
               parsed.panel4 = { ...currentDbState.panel4, ...parsed.panel4 };
             }
+            if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
+              parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
+            }
             for (const u of parsed.users) {
               if (u && u.isSeller && u.sellerBot && u.sellerBot.botToken && isValidTelegramBotToken(u.sellerBot.botToken)) {
                 if (u.sellerBot.enabled === void 0) u.sellerBot.enabled = true;
@@ -96458,6 +97828,7 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
               inboundIds: testInboundIds,
               rebeccaInboundTags: selectedOption.rebeccaInboundTags,
               panel4InboundIds: selectedOption.panel4InboundIds,
+              panel5InboundIds: selectedOption.panel5InboundIds,
               limitIp: 1
             },
             customName: clientEmail
@@ -96475,6 +97846,8 @@ _(\u0627\u06CC\u0646 \u0646\u0627\u0645 \u0647\u0646\u06AF\u0627\u0645 \u0633\u0
             mroceanPortalUrl: clientResult.mroceanPortalUrl,
             panel4SubUrl: clientResult.panel4SubUrl,
             panel4Details: clientResult.panel4Details,
+            panel5SubUrl: clientResult.panel5SubUrl,
+            panel5Details: clientResult.panel5Details,
             panelType: clientResult.panelType,
             volumeGb: volGb,
             durationDays: durDays,
@@ -96878,6 +98251,9 @@ ${refLink}
               if ((!parsed.panel4 || !parsed.panel4.url) && currentDbState.panel4 && currentDbState.panel4.url) {
                 parsed.panel4 = { ...currentDbState.panel4, ...parsed.panel4 };
               }
+              if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
+                parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
+              }
               for (const u of parsed.users) {
                 if (u && u.isSeller && u.sellerBot && u.sellerBot.botToken && isValidTelegramBotToken(u.sellerBot.botToken)) {
                   if (u.sellerBot.enabled === void 0) u.sellerBot.enabled = true;
@@ -97043,6 +98419,7 @@ ${refLink}
               inboundIds: testInboundIds,
               rebeccaInboundTags: selectedOption.rebeccaInboundTags,
               panel4InboundIds: selectedOption.panel4InboundIds,
+              panel5InboundIds: selectedOption.panel5InboundIds,
               limitIp: 1
             },
             customName: clientEmail
@@ -97060,6 +98437,8 @@ ${refLink}
             mroceanPortalUrl: clientResult.mroceanPortalUrl,
             panel4SubUrl: clientResult.panel4SubUrl,
             panel4Details: clientResult.panel4Details,
+            panel5SubUrl: clientResult.panel5SubUrl,
+            panel5Details: clientResult.panel5Details,
             panelType: clientResult.panelType,
             volumeGb: volGb,
             durationDays: durDays,
@@ -97585,6 +98964,185 @@ ${refLink}
         sendAdminMainMenu(chatId);
         return;
       }
+      if (data === "admin_set_mode_panel5") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        db.updateState({ activePanelMode: "panel5" });
+        answerQuery({ text: "\u062D\u0627\u0644\u062A \u067E\u0646\u0644 \u0641\u0639\u0627\u0644 \u0628\u0647 \u0641\u0642\u0637 \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5) \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A" });
+        sendAdminMainMenu(chatId);
+        return;
+      }
+      if (data === "admin_set_mode_sanaei_panel5") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        db.updateState({ activePanelMode: "sanaei_panel5" });
+        answerQuery({ text: "\u062D\u0627\u0644\u062A \u067E\u0646\u0644 \u0641\u0639\u0627\u0644 \u0628\u0647 \u0633\u0646\u0627\u06CC\u06CC + \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5) \u062A\u063A\u06CC\u06CC\u0631 \u06CC\u0627\u0641\u062A" });
+        sendAdminMainMenu(chatId);
+        return;
+      }
+      if (data === "admin_panel5_menu") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        await sendPanel5ConnectionMenu(chatId);
+        answerQuery();
+        return;
+      }
+      if (data === "toggle_p5_enable") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        const p5 = state.panel5 || {};
+        p5.enabled = p5.enabled === false ? true : false;
+        db.updateState({ panel5: p5 });
+        panel5.invalidateCaches();
+        answerQuery({ text: p5.enabled ? "\u067E\u0646\u0644 \u06F5 \u0641\u0639\u0627\u0644 \u0634\u062F" : "\u067E\u0646\u0644 \u06F5 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F" });
+        await sendPanel5ConnectionMenu(chatId);
+        return;
+      }
+      if (data === "set_p5_url") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        adminSession.set(chatId, "set_p5_url");
+        bot.sendMessage(chatId, "\u{1F517} \u0644\u0637\u0641\u0627\u064B \u0622\u062F\u0631\u0633 \u06A9\u0627\u0645\u0644 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u0641\u0631\u0645\u0627\u06CC\u06CC\u062F:\n\n\u0645\u062B\u0627\u0644: <code>https://example.com/dashboard/</code>", { parse_mode: "HTML" });
+        answerQuery();
+        return;
+      }
+      if (data === "set_p5_user") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        adminSession.set(chatId, "set_p5_user");
+        bot.sendMessage(chatId, "\u{1F464} \u0644\u0637\u0641\u0627\u064B \u0646\u0627\u0645 \u06A9\u0627\u0631\u0628\u0631\u06CC \u0648\u0631\u0648\u062F \u0628\u0647 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u06A9\u0646\u06CC\u062F:");
+        answerQuery();
+        return;
+      }
+      if (data === "set_p5_pass") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        adminSession.set(chatId, "set_p5_pass");
+        bot.sendMessage(chatId, "\u{1F511} \u0644\u0637\u0641\u0627\u064B \u0631\u0645\u0632 \u0639\u0628\u0648\u0631 \u0648\u0631\u0648\u062F \u0628\u0647 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u06A9\u0646\u06CC\u062F:");
+        answerQuery();
+        return;
+      }
+      if (data === "set_p5_apikey") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        adminSession.set(chatId, "set_p5_apikey");
+        bot.sendMessage(chatId, "\u{1F5DD} \u0644\u0637\u0641\u0627\u064B \u06A9\u0644\u06CC\u062F API Key \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u06A9\u0646\u06CC\u062F (\u06CC\u0627 \u0628\u0631\u0627\u06CC \u067E\u0627\u06A9 \u06A9\u0631\u062F\u0646 \u0639\u062F\u062F 0 \u0631\u0627 \u0628\u0641\u0631\u0633\u062A\u06CC\u062F):");
+        answerQuery();
+        return;
+      }
+      if (data === "set_p5_suburl") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        adminSession.set(chatId, "set_p5_suburl");
+        bot.sendMessage(chatId, "\u{1F310} \u0644\u0637\u0641\u0627\u064B \u0622\u062F\u0631\u0633 \u067E\u0627\u06CC\u0647 \u0644\u06CC\u0646\u06A9 \u0633\u0627\u0628\u0633\u06A9\u0631\u06CC\u067E\u0634\u0646 \u067E\u0646\u0644 \u06F5 \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u06A9\u0646\u06CC\u062F (\u06CC\u0627 \u0628\u0631\u0627\u06CC \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u0627\u0632 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u067E\u0646\u0644 \u0639\u062F\u062F 0 \u0631\u0627 \u0628\u0641\u0631\u0633\u062A\u06CC\u062F):");
+        answerQuery();
+        return;
+      }
+      if (data === "set_p5_inbound") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        adminSession.set(chatId, "set_p5_inbound");
+        bot.sendMessage(chatId, "\u{1F4E1} \u0644\u0637\u0641\u0627\u064B \u0634\u0646\u0627\u0633\u0647 \u0639\u062F\u062F\u06CC \u06AF\u0631\u0648\u0647 \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u062F\u0631 \u067E\u0646\u0644 \u06F5 (\u0645\u062B\u0644\u0627\u064B 24) \u0631\u0627 \u0627\u0631\u0633\u0627\u0644 \u06A9\u0646\u06CC\u062F:");
+        answerQuery();
+        return;
+      }
+      if (data === "test_p5_conn") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        bot.sendMessage(chatId, "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u062A\u0633\u062A \u0622\u0646\u0644\u0627\u06CC\u0646 \u0627\u062A\u0635\u0627\u0644 \u0648 \u0627\u062D\u0631\u0627\u0632 \u0647\u0648\u06CC\u062A \u062F\u0631 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F)...");
+        try {
+          const testRes = await panel5.testConnection();
+          if (testRes.success) {
+            bot.sendMessage(chatId, `\u2705 <b>\u0627\u062A\u0635\u0627\u0644 \u0628\u0647 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F) \u0628\u0631\u0642\u0631\u0627\u0631 \u0627\u0633\u062A!</b>
+
+\u{1F539} ${escapeHtml2(testRes.message)}`, { parse_mode: "HTML" });
+          } else {
+            bot.sendMessage(chatId, `\u274C <b>\u062E\u0637\u0627 \u062F\u0631 \u0627\u062A\u0635\u0627\u0644 \u0628\u0647 \u067E\u0646\u0644 \u06F5:</b>
+
+<code>${escapeHtml2(testRes.message || "\u0639\u062F\u0645 \u062F\u0631\u06CC\u0627\u0641\u062A \u067E\u0627\u0633\u062E")}</code>`, { parse_mode: "HTML" });
+          }
+        } catch (err) {
+          bot.sendMessage(chatId, `\u274C \u062E\u0637\u0627 \u062F\u0631 \u0628\u0631\u0631\u0633\u06CC \u0627\u062A\u0635\u0627\u0644 \u067E\u0646\u0644 \u06F5: ${escapeHtml2(err.message || String(err))}`);
+        }
+        answerQuery();
+        return;
+      }
+      if (data === "view_p5_inbounds") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        bot.sendMessage(chatId, "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0648\u0627\u06A9\u0634\u06CC \u0644\u06CC\u0633\u062A \u06AF\u0631\u0648\u0647\u200C\u0647\u0627\u06CC \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F)...");
+        try {
+          const list = await panel5.getInbounds(void 0, true);
+          if (!list || list.length === 0) {
+            bot.sendMessage(chatId, "\u26A0\uFE0F \u0647\u06CC\u0686 \u06AF\u0631\u0648\u0647 \u0641\u0639\u0627\u0644\u06CC \u06CC\u0627\u0641\u062A \u0646\u0634\u062F.");
+          } else {
+            let txt = `\u{1F4E1} <b>\u06AF\u0631\u0648\u0647\u200C\u0647\u0627\u06CC \u0641\u0639\u0627\u0644 \u062F\u0631 \u067E\u0646\u0644 \u06F5 - \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (${list.length} \u0645\u0648\u0631\u062F):</b>
+
+`;
+            list.forEach((ib) => {
+              txt += `\u{1F194} \u0634\u0646\u0627\u0633\u0647 (Group ID): <code>${escapeHtml2(String(ib.id))}</code>
+\u{1F3F7} \u0646\u0627\u0645 \u06AF\u0631\u0648\u0647: <b>${escapeHtml2(String(ib.remark || ib.name))}</b>
+------------------------
+`;
+            });
+            bot.sendMessage(chatId, txt, { parse_mode: "HTML" });
+          }
+        } catch (err) {
+          bot.sendMessage(chatId, `\u274C \u062E\u0637\u0627 \u062F\u0631 \u062F\u0631\u06CC\u0627\u0641\u062A \u06AF\u0631\u0648\u0647\u200C\u0647\u0627\u06CC \u067E\u0646\u0644 \u06F5: ${escapeHtml2(err.message || String(err))}`);
+        }
+        answerQuery();
+        return;
+      }
+      if (data === "view_p5_stats") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        bot.sendMessage(chatId, "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u062F\u0631\u06CC\u0627\u0641\u062A \u0622\u0645\u0627\u0631 \u0633\u06CC\u0633\u062A\u0645 \u0648 \u0633\u0647\u0645\u06CC\u0647 \u0627\u067E\u0631\u0627\u062A\u0648\u0631 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F)...");
+        try {
+          const [adm, sys] = await Promise.all([panel5.getAdminInfo(), panel5.getSystemStats()]);
+          const usedGb = adm?.used_traffic ? (adm.used_traffic / 1024 ** 3).toFixed(2) : "0";
+          const limitGb = adm?.data_limit ? (adm.data_limit / 1024 ** 3).toFixed(2) : null;
+          const remGb = adm?.data_limit && adm?.used_traffic !== void 0 ? Math.max(0, (adm.data_limit - adm.used_traffic) / 1024 ** 3).toFixed(2) : null;
+          const msg = `\u{1F4CA} <b>\u0648\u0636\u0639\u06CC\u062A \u0627\u067E\u0631\u0627\u062A\u0648\u0631 \u0648 \u0633\u0631\u0648\u0631 \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5)</b>:
+
+\u{1F464} <b>\u0627\u06A9\u0627\u0646\u062A \u0627\u067E\u0631\u0627\u062A\u0648\u0631:</b> <code>${escapeHtml2(adm?.username || "-")}</code>
+\u{1F4CA} <b>\u0645\u0635\u0631\u0641 \u06A9\u0644 \u0627\u067E\u0631\u0627\u062A\u0648\u0631:</b> <b>${usedGb} GB</b>${limitGb ? ` \u0627\u0632 <b>${limitGb} GB</b> (\u0628\u0627\u0642\u06CC\u0645\u0627\u0646\u062F\u0647: <b>${remGb} GB</b>)` : ""}
+\u{1F465} <b>\u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u06A9\u0644:</b> <code>${sys?.total_user ?? adm?.total_users ?? 0}</code>
+\u{1F7E2} <b>\u0622\u0646\u0644\u0627\u06CC\u0646 \u0641\u0639\u0644\u06CC:</b> <code>${sys?.online_users ?? 0}</code> | <b>\u0641\u0639\u0627\u0644:</b> <code>${sys?.active_users ?? 0}</code> | <b>\u062F\u0631 \u0627\u0646\u062A\u0638\u0627\u0631 (On-Hold):</b> <code>${sys?.on_hold_users ?? 0}</code>
+\u23F3 <b>\u0645\u0646\u0642\u0636\u06CC:</b> <code>${sys?.expired_users ?? 0}</code> | <b>\u062D\u062C\u0645 \u062A\u0645\u0627\u0645\u200C\u0634\u062F\u0647:</b> <code>${sys?.limited_users ?? 0}</code>
+\u{1F527} <b>\u0646\u0633\u062E\u0647 \u0647\u0633\u062A\u0647 \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F:</b> <code>${escapeHtml2(sys?.version || "-")}</code>`;
+          bot.sendMessage(chatId, msg, { parse_mode: "HTML" });
+        } catch (err) {
+          bot.sendMessage(chatId, `\u274C \u062E\u0637\u0627 \u062F\u0631 \u062F\u0631\u06CC\u0627\u0641\u062A \u0622\u0645\u0627\u0631 \u067E\u0646\u0644 \u06F5: ${escapeHtml2(err.message || String(err))}`);
+        }
+        answerQuery();
+        return;
+      }
       if (data === "admin_panel4_menu") {
         if (!isAdmin) {
           answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
@@ -97925,6 +99483,24 @@ ${refLink}
         }
         answerQuery({ text: "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0648\u0627\u06A9\u0634\u06CC \u0622\u0645\u0627\u0631 \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646..." });
         await sendOnlineUsersMenu(chatId, "mrocean", query.message?.message_id);
+        return;
+      }
+      if (data === "admin_online_panel4") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        answerQuery({ text: "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0648\u0627\u06A9\u0634\u06CC \u0622\u0645\u0627\u0631 \u067E\u0646\u0644 \u06F4..." });
+        await sendOnlineUsersMenu(chatId, "panel4", query.message?.message_id);
+        return;
+      }
+      if (data === "admin_online_panel5") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        answerQuery({ text: "\u23F3 \u062F\u0631 \u062D\u0627\u0644 \u0648\u0627\u06A9\u0634\u06CC \u0622\u0645\u0627\u0631 \u067E\u0646\u0644 \u06F5 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F)..." });
+        await sendOnlineUsersMenu(chatId, "panel5", query.message?.message_id);
         return;
       }
       if (data === "seller_open_cvol") {
@@ -98313,6 +99889,20 @@ ${refLink}
         answerQuery();
         return;
       }
+      if (data === "admin_online_panel4") {
+        if (isAdmin) {
+          await sendOnlineUsersMenu(chatId, "panel4", query.message?.message_id);
+        }
+        answerQuery();
+        return;
+      }
+      if (data === "admin_online_panel5") {
+        if (isAdmin) {
+          await sendOnlineUsersMenu(chatId, "panel5", query.message?.message_id);
+        }
+        answerQuery();
+        return;
+      }
       if (data === "seller_detailed_report") {
         const userObj = db.getUser(chatId);
         if (userObj && userObj.isSeller) {
@@ -98542,6 +100132,16 @@ ${refLink}
         sendTestSettingsMenu(chatId);
         return;
       }
+      if (data === "admin_set_test_panel_panel5") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        db.updateState({ freeTestPanel: "panel5" });
+        answerQuery({ text: "\u0633\u0631\u0648\u0631 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0647 \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5) \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F" });
+        sendTestSettingsMenu(chatId);
+        return;
+      }
       if (data === "admin_set_test_panel_sanaei_rebecca") {
         if (!isAdmin) {
           answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
@@ -98578,7 +100178,44 @@ ${refLink}
           return;
         }
         db.updateState({ freeTestPanel: "all" });
-        answerQuery({ text: "\u0633\u0631\u0648\u0631 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0647 \u0647\u0645\u0647 \u06F4 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646 \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F" });
+        answerQuery({ text: "\u0633\u0631\u0648\u0631 \u062A\u0633\u062A \u0631\u0627\u06CC\u06AF\u0627\u0646 \u0628\u0647 \u0647\u0645\u0647 \u06F5 \u067E\u0646\u0644 \u0647\u0645\u0632\u0645\u0627\u0646 \u062A\u0646\u0638\u06CC\u0645 \u0634\u062F" });
+        sendTestSettingsMenu(chatId);
+        return;
+      }
+      if (data && data.startsWith("admin_toggle_test_panel_")) {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        const pKey = data.replace("admin_toggle_test_panel_", "");
+        const curTokens = panelTypeToPanels(state.freeTestPanel || "sanaei");
+        let nextTokens = curTokens.includes(pKey) ? curTokens.filter((t) => t !== pKey) : [...curTokens, pKey];
+        if (nextTokens.length === 0) nextTokens = [pKey];
+        const nextPanelType = panelsToPanelType(nextTokens);
+        db.updateState({ freeTestPanel: nextPanelType });
+        answerQuery({ text: `\u067E\u0646\u0644\u200C\u0647\u0627\u06CC \u062A\u0633\u062A: ${formatPanelsLabel(nextPanelType)}` });
+        sendTestSettingsMenu(chatId);
+        return;
+      }
+      if (data === "admin_toggle_test_by_categories") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        const nextVal = !(state.freeTestUseProductCategories !== false);
+        db.updateState({ freeTestUseProductCategories: nextVal });
+        answerQuery({ text: nextVal ? "\u2705 \u0627\u0646\u062A\u062E\u0627\u0628 \u06AF\u0631\u0648\u0647 \u0645\u062D\u0635\u0648\u0644 \u062F\u0631 \u062A\u0633\u062A \u0641\u0639\u0627\u0644 \u0634\u062F" : "\u274C \u0627\u0646\u062A\u062E\u0627\u0628 \u062E\u0648\u062F\u06A9\u0627\u0631 \u06AF\u0631\u0648\u0647 \u0645\u062D\u0635\u0648\u0644 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F" });
+        sendTestSettingsMenu(chatId);
+        return;
+      }
+      if (data === "admin_toggle_test_split_panels") {
+        if (!isAdmin) {
+          answerQuery({ text: "\u26D4\uFE0F \u0634\u0645\u0627 \u062F\u0633\u062A\u0631\u0633\u06CC \u0645\u062F\u06CC\u0631\u06CC\u062A \u0646\u062F\u0627\u0631\u06CC\u062F.", show_alert: true });
+          return;
+        }
+        const nextVal = !Boolean(state.freeTestSplitPanels);
+        db.updateState({ freeTestSplitPanels: nextVal });
+        answerQuery({ text: nextVal ? "\u2705 \u0646\u0645\u0627\u06CC\u0634 \u0645\u062C\u0632\u0627\u06CC \u0647\u0631 \u067E\u0646\u0644 \u062F\u0631 \u062A\u0633\u062A \u0641\u0639\u0627\u0644 \u0634\u062F" : "\u274C \u062A\u0641\u06A9\u06CC\u06A9 \u067E\u0646\u0644\u200C\u0647\u0627 \u063A\u06CC\u0631\u0641\u0639\u0627\u0644 \u0634\u062F" });
         sendTestSettingsMenu(chatId);
         return;
       }
@@ -98900,7 +100537,7 @@ ${refLink}
             }
           }
         }
-        const effectiveSubUrl = purchase.rebeccaSubUrl || purchase.subUrl;
+        const effectiveSubUrl = purchase?.rebeccaSubUrl || purchase?.panel5SubUrl || purchase?.panel4SubUrl || purchase?.subUrl;
         if (!purchase || !effectiveSubUrl) {
           answerQuery({ text: "\u274C \u0633\u0631\u0648\u06CC\u0633 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F" });
           bot.sendMessage(chatId, "\u274C \u0644\u06CC\u0646\u06A9 \u0633\u0627\u0628 \u0628\u0631\u0627\u06CC \u0627\u06CC\u0646 \u0633\u0631\u0648\u06CC\u0633 \u06CC\u0627\u0641\u062A \u0646\u0634\u062F.");
@@ -100144,6 +101781,7 @@ var init_bot = __esm({
     init_rebecca();
     init_mrocean();
     init_panel4();
+    init_panel5();
     init_multiPanel();
     init_crypto();
     import_fs3 = __toESM(require("fs"), 1);
@@ -100205,6 +101843,7 @@ init_xui();
 init_rebecca();
 init_mrocean();
 init_panel4();
+init_panel5();
 init_multiPanel();
 init_crypto();
 init_resellerBotManager();
@@ -100403,6 +102042,11 @@ async function startServer() {
           ...state.panel4,
           password: state.panel4.password ? "********" : ""
         } : void 0,
+        panel5: state.panel5 ? {
+          ...state.panel5,
+          password: state.panel5.password ? "********" : "",
+          apiKey: state.panel5.apiKey ? "********" : ""
+        } : void 0,
         customVolumePanelSettings: getNormalizedCustomVolumePanelSettings(state)
       };
       if (isSlim) {
@@ -100458,7 +102102,10 @@ async function startServer() {
       freeTestRebeccaInbounds,
       freeTestRebeccaTags,
       freeTestPanel4InboundIds,
+      freeTestPanel5InboundIds,
       freeTestOptions,
+      freeTestUseProductCategories,
+      freeTestSplitPanels,
       freeTestMaxPerUser,
       freeTestDefaultSellerQuota,
       referralRewardToman,
@@ -100514,6 +102161,15 @@ async function startServer() {
     if (freeTestPanel4InboundIds !== void 0) {
       updates.freeTestPanel4InboundIds = parseInboundIds(freeTestPanel4InboundIds);
     }
+    if (freeTestPanel5InboundIds !== void 0) {
+      updates.freeTestPanel5InboundIds = parseInboundIds(freeTestPanel5InboundIds);
+    }
+    if (freeTestUseProductCategories !== void 0) {
+      updates.freeTestUseProductCategories = Boolean(freeTestUseProductCategories);
+    }
+    if (freeTestSplitPanels !== void 0) {
+      updates.freeTestSplitPanels = Boolean(freeTestSplitPanels);
+    }
     if (freeTestMaxPerUser !== void 0 && freeTestMaxPerUser !== "") {
       updates.freeTestMaxPerUser = Math.max(-1, Math.floor(Number(freeTestMaxPerUser) || 0));
     }
@@ -100531,6 +102187,7 @@ async function startServer() {
         inboundIds: Array.isArray(opt.inboundIds) ? parseInboundIds(opt.inboundIds) : void 0,
         rebeccaInboundTags: Array.isArray(opt.rebeccaInboundTags) ? opt.rebeccaInboundTags.map((t) => String(t).trim()).filter(Boolean) : void 0,
         panel4InboundIds: Array.isArray(opt.panel4InboundIds) ? parseInboundIds(opt.panel4InboundIds) : void 0,
+        panel5InboundIds: Array.isArray(opt.panel5InboundIds) ? parseInboundIds(opt.panel5InboundIds) : void 0,
         enabled: opt.enabled !== false
       }));
     }
@@ -100771,6 +102428,88 @@ async function startServer() {
       res.status(400).json({ success: false, message: e.message });
     }
   });
+  api.post("/update-panel5", async (req, res) => {
+    const { url: url2, username, password, apiKey, inboundId, inboundIds, subUrlBase, enabled } = req.body;
+    const currentState = db.getState();
+    const newPanel5 = { ...currentState.panel5 || {} };
+    if (url2 !== void 0) newPanel5.url = String(url2).trim();
+    if (username !== void 0) newPanel5.username = String(username).trim();
+    if (password && password !== "********") newPanel5.password = String(password).trim();
+    if (apiKey !== void 0 && apiKey !== "********") newPanel5.apiKey = String(apiKey).trim();
+    if (subUrlBase !== void 0) newPanel5.subUrlBase = String(subUrlBase).trim();
+    if (enabled !== void 0) newPanel5.enabled = Boolean(enabled);
+    if (inboundId !== void 0) newPanel5.inboundId = parseInboundId(inboundId);
+    if (inboundIds !== void 0) newPanel5.inboundIds = parseInboundIds(inboundIds);
+    db.updateState({ panel5: newPanel5 });
+    panel5.invalidateCaches();
+    res.json({ success: true });
+  });
+  api.post("/test-panel5-connection", async (req, res) => {
+    try {
+      const { url: url2, username, password, apiKey, subUrlBase } = req.body || {};
+      const savedP5 = db.getState().panel5 || {};
+      const resolvedPassword = !password || password === "********" ? savedP5.password : password;
+      const resolvedApiKey = !apiKey || apiKey === "********" ? savedP5.apiKey : apiKey;
+      let result;
+      if (url2 && (username || resolvedApiKey)) {
+        result = await panel5.testConnection({
+          url: url2,
+          username,
+          password: resolvedPassword,
+          apiKey: resolvedApiKey,
+          subUrlBase: subUrlBase !== void 0 ? subUrlBase : savedP5.subUrlBase
+        });
+      } else {
+        result = await panel5.testConnection();
+      }
+      res.json(result);
+    } catch (e) {
+      res.json({ success: false, message: e.message });
+    }
+  });
+  api.get("/panel5-inbounds", async (req, res) => {
+    try {
+      const inbounds = await panel5.getInbounds();
+      res.json({ success: true, inbounds: inbounds || [] });
+    } catch (e) {
+      res.json({ success: false, message: e.message, inbounds: [] });
+    }
+  });
+  api.get("/panel5-online", async (req, res) => {
+    try {
+      const stats = await panel5.getOnlineUsers();
+      res.json({ success: true, ...stats });
+    } catch (e) {
+      res.json({ success: false, message: e.message, onlineCount: 0, totalUsers: 0, users: [] });
+    }
+  });
+  api.get("/panel5-info", async (req, res) => {
+    try {
+      const [adminInfo, systemStats] = await Promise.all([
+        panel5.getAdminInfo(),
+        panel5.getSystemStats()
+      ]);
+      res.json({ success: true, adminInfo, systemStats });
+    } catch (e) {
+      res.status(400).json({ success: false, message: e.message });
+    }
+  });
+  api.post("/panel5/revoke/:username", async (req, res) => {
+    try {
+      const result = await panel5.revokeSub(req.params.username);
+      res.json(result);
+    } catch (e) {
+      res.status(400).json({ success: false, message: e.message });
+    }
+  });
+  api.post("/panel5/reset/:username", async (req, res) => {
+    try {
+      await panel5.resetUsage(req.params.username);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(400).json({ success: false, message: e.message });
+    }
+  });
   api.post("/broadcast", async (req, res) => {
     const { message } = req.body;
     if (!message) {
@@ -100915,6 +102654,9 @@ async function startServer() {
       if ((!parsed.panel4 || !parsed.panel4.url) && currentDbState.panel4 && currentDbState.panel4.url) {
         parsed.panel4 = { ...currentDbState.panel4, ...parsed.panel4 };
       }
+      if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
+        parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
+      }
       if (Array.isArray(parsed.users)) {
         for (const u of parsed.users) {
           if (u && u.isSeller && u.sellerBot && u.sellerBot.botToken && isValidTelegramBotToken(u.sellerBot.botToken)) {
@@ -100994,6 +102736,9 @@ async function startServer() {
       const currentDbState = db.getState();
       if ((!parsed.panel4 || !parsed.panel4.url) && currentDbState.panel4 && currentDbState.panel4.url) {
         parsed.panel4 = { ...currentDbState.panel4, ...parsed.panel4 };
+      }
+      if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
+        parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
       }
       if (Array.isArray(parsed.users)) {
         for (const u of parsed.users) {
@@ -101081,6 +102826,18 @@ async function startServer() {
     if (product.inboundIds !== void 0) {
       product.inboundIds = parseInboundIds(product.inboundIds);
     }
+    if (product.panel4InboundId !== void 0) {
+      product.panel4InboundId = parseInboundId(product.panel4InboundId);
+    }
+    if (product.panel4InboundIds !== void 0) {
+      product.panel4InboundIds = parseInboundIds(product.panel4InboundIds);
+    }
+    if (product.panel5InboundId !== void 0) {
+      product.panel5InboundId = parseInboundId(product.panel5InboundId);
+    }
+    if (product.panel5InboundIds !== void 0) {
+      product.panel5InboundIds = parseInboundIds(product.panel5InboundIds);
+    }
     if (product.rebeccaInboundTags !== void 0) {
       product.rebeccaInboundTags = Array.isArray(product.rebeccaInboundTags) ? product.rebeccaInboundTags : [];
     }
@@ -101099,12 +102856,14 @@ async function startServer() {
     res.json({ success: true, products: newProducts });
   });
   api.post("/products/bulk-update-inbounds", (req, res) => {
-    const { productIds, inboundIds, inboundId, panelType, rebeccaInboundTags } = req.body;
+    const { productIds, inboundIds, inboundId, panelType, rebeccaInboundTags, panel4InboundIds, panel5InboundIds } = req.body;
     if (!Array.isArray(productIds) || productIds.length === 0) {
       return res.status(400).json({ success: false, message: "\u0644\u06CC\u0633\u062A \u0645\u062D\u0635\u0648\u0644\u0627\u062A \u062C\u0647\u062A \u0648\u06CC\u0631\u0627\u06CC\u0634 \u06AF\u0631\u0648\u0647\u06CC \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A." });
     }
     const parsedInboundId = inboundId !== void 0 ? parseInboundId(inboundId) : void 0;
     const parsedInboundIds = inboundIds !== void 0 ? parseInboundIds(inboundIds) : void 0;
+    const parsedPanel4Inbounds = panel4InboundIds !== void 0 ? parseInboundIds(panel4InboundIds) : void 0;
+    const parsedPanel5Inbounds = panel5InboundIds !== void 0 ? parseInboundIds(panel5InboundIds) : void 0;
     const parsedRebeccaInbounds = rebeccaInboundTags !== void 0 ? Array.isArray(rebeccaInboundTags) ? rebeccaInboundTags : [] : void 0;
     const state = db.getState();
     const newProducts = state.products.map((p) => {
@@ -101112,6 +102871,8 @@ async function startServer() {
         const updated = { ...p };
         if (parsedInboundId !== void 0) updated.inboundId = parsedInboundId;
         if (parsedInboundIds !== void 0) updated.inboundIds = parsedInboundIds;
+        if (parsedPanel4Inbounds !== void 0) updated.panel4InboundIds = parsedPanel4Inbounds;
+        if (parsedPanel5Inbounds !== void 0) updated.panel5InboundIds = parsedPanel5Inbounds;
         if (parsedRebeccaInbounds !== void 0) updated.rebeccaInboundTags = parsedRebeccaInbounds;
         if (panelType !== void 0) updated.panelType = panelType;
         return updated;
@@ -101602,7 +103363,7 @@ async function startServer() {
         if (ord.deliveredSubUrl) botOrdersBySubUrl.set(ord.deliveredSubUrl, ord);
       }
       const enrichedPurchases = (user.purchases || []).filter((p) => !p.isDeleted).map((p) => {
-        const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl;
+        const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl;
         const matchedOrd = botOrdersByPurchaseId.get(p.id) || (pSub ? botOrdersBySubUrl.get(pSub) : void 0);
         return {
           ...p,
@@ -101818,7 +103579,7 @@ async function startServer() {
       }
       const purchase = await executeSellerPortalPurchase(chatId, productId, customName);
       let qrCodeDataUrl = "";
-      const mainSub = purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || "";
+      const mainSub = purchase.subUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || "";
       if (mainSub) {
         try {
           qrCodeDataUrl = await import_qrcode3.default.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -101834,9 +103595,21 @@ async function startServer() {
 \u23F3 <b>\u0645\u062F\u062A \u0627\u0639\u062A\u0628\u0627\u0631:</b> ${durStr}
 
 `;
+      if (purchase.panel5SubUrl) {
+        cleanMessage += `\u{1F6E1}\uFE0F <b>\u0644\u06CC\u0646\u06A9 \u0627\u062A\u0635\u0627\u0644 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F - \u067E\u0646\u0644 \u06F5):</b>
+<code>${purchase.panel5SubUrl}</code>
+
+`;
+      }
       if (purchase.panel4SubUrl) {
         cleanMessage += `\u{1F517} <b>\u0644\u06CC\u0646\u06A9 \u0627\u062A\u0635\u0627\u0644 (\u067E\u0646\u0644 \u06F4):</b>
 <code>${purchase.panel4SubUrl}</code>
+
+`;
+      }
+      if (purchase.mroceanSubUrl) {
+        cleanMessage += `\u{1F517} <b>\u0644\u06CC\u0646\u06A9 \u0627\u062A\u0635\u0627\u0644 (\u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646):</b>
+<code>${purchase.mroceanSubUrl}</code>
 
 `;
       }
@@ -101852,7 +103625,7 @@ async function startServer() {
 
 `;
       }
-      if (!purchase.sanaeiSubUrl && !purchase.rebeccaSubUrl && purchase.subUrl) {
+      if (!purchase.sanaeiSubUrl && !purchase.rebeccaSubUrl && !purchase.mroceanSubUrl && !purchase.panel4SubUrl && !purchase.panel5SubUrl && purchase.subUrl) {
         cleanMessage += `\u{1F517} <b>\u0644\u06CC\u0646\u06A9 \u0627\u062A\u0635\u0627\u0644:</b>
 <code>${purchase.subUrl}</code>
 
@@ -101888,7 +103661,7 @@ async function startServer() {
         categoryId: categoryId ? String(categoryId) : void 0
       });
       let qrCodeDataUrl = "";
-      const mainSub = purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || "";
+      const mainSub = purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || "";
       if (mainSub) {
         try {
           qrCodeDataUrl = await import_qrcode3.default.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -101904,7 +103677,12 @@ async function startServer() {
 \u23F3 <b>\u0645\u062F\u062A \u0627\u0639\u062A\u0628\u0627\u0631:</b> ${durStr}
 
 `;
-      if (purchase.panel4SubUrl) {
+      if (purchase.panel5SubUrl) {
+        cleanMessage += `\u{1F6E1}\uFE0F <b>\u0644\u06CC\u0646\u06A9 \u0627\u062A\u0635\u0627\u0644 (\u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F - \u067E\u0646\u0644 \u06F5):</b>
+<code>${purchase.panel5SubUrl}</code>
+
+`;
+      } else if (purchase.panel4SubUrl) {
         cleanMessage += `\u{1F517} <b>\u0644\u06CC\u0646\u06A9 \u0627\u062A\u0635\u0627\u0644 (\u067E\u0646\u0644 \u06F4):</b>
 <code>${purchase.panel4SubUrl}</code>
 
@@ -102161,6 +103939,7 @@ async function startServer() {
           inboundIds: testInboundIds,
           rebeccaInboundTags: selectedOption.rebeccaInboundTags,
           panel4InboundIds: selectedOption.panel4InboundIds,
+          panel5InboundIds: selectedOption.panel5InboundIds,
           limitIp: 1
         },
         customName: cleanCustom
@@ -102177,6 +103956,8 @@ async function startServer() {
         mroceanPortalUrl: clientResult.mroceanPortalUrl,
         panel4SubUrl: clientResult.panel4SubUrl,
         panel4Details: clientResult.panel4Details,
+        panel5SubUrl: clientResult.panel5SubUrl,
+        panel5Details: clientResult.panel5Details,
         panelType: clientResult.panelType,
         volumeGb: volGb,
         durationDays: durDays,
@@ -102187,7 +103968,7 @@ async function startServer() {
       incrementUserTestCount(user, state);
       db.saveUser(user);
       let qrCodeDataUrl = "";
-      const mainSub = newPurchase.subUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || newPurchase.mroceanSubUrl || newPurchase.panel4SubUrl || "";
+      const mainSub = newPurchase.subUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || newPurchase.mroceanSubUrl || newPurchase.panel4SubUrl || newPurchase.panel5SubUrl || "";
       if (mainSub) {
         try {
           qrCodeDataUrl = await import_qrcode3.default.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -102211,6 +103992,8 @@ async function startServer() {
 <code>${newPurchase.mroceanSubUrl}</code>`);
       if (newPurchase.panel4SubUrl) multiLinks.push(`\u{1F538} <b>\u0644\u06CC\u0646\u06A9 \u067E\u0646\u0644 \u06F4:</b>
 <code>${newPurchase.panel4SubUrl}</code>`);
+      if (newPurchase.panel5SubUrl) multiLinks.push(`\u{1F6E1}\uFE0F <b>\u0644\u06CC\u0646\u06A9 \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5):</b>
+<code>${newPurchase.panel5SubUrl}</code>`);
       if (multiLinks.length > 0) {
         cleanMessage += multiLinks.join("\n\n") + "\n\n";
       } else if (newPurchase.subUrl) {
@@ -102657,7 +104440,7 @@ async function startServer() {
       const matchedPurchases = (user.purchases || []).filter((p) => {
         if (!p || p.isDeleted) return false;
         if (linkedPurchaseIds.has(p.id)) return false;
-        const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl;
+        const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl;
         if (pSub && linkedSubUrls.has(pSub)) return false;
         const hay = `${p.customName || ""} ${p.name || ""} ${p.id || ""}`;
         return hay.includes(String(buyerChatId));
@@ -102931,7 +104714,7 @@ async function startServer() {
       const categoryName = p.categoryId ? categoryMap.get(String(p.categoryId)) || "\u0633\u0631\u0648\u06CC\u0633 \u0627\u062E\u062A\u0635\u0627\u0635\u06CC" : "\u0633\u0631\u0648\u06CC\u0633 \u0627\u062E\u062A\u0635\u0627\u0635\u06CC";
       const volumeGb = Number(p.volumeGb || 0);
       const durationDays = Number(p.durationDays || 0);
-      const panelLabel = p.panelType === "mrocean" ? "\u0633\u0631\u0648\u0631 \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (Mr Ocean)" : p.panelType === "rebecca" ? "\u0633\u0631\u0648\u0631 \u0631\u0628\u06A9\u0627 (Rebecca)" : p.panelType === "panel4" ? "\u0633\u0631\u0648\u0631 \u067E\u0646\u0644 \u06F4" : p.panelType === "multi" ? "\u0645\u0648\u0644\u062A\u06CC \u0633\u0631\u0648\u0631 (\u062A\u0631\u06A9\u06CC\u0628\u06CC)" : "\u0633\u0631\u0648\u0631 \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u0633\u0646\u0627\u06CC\u06CC (X-UI)";
+      const panelLabel = p.panelType === "mrocean" ? "\u0633\u0631\u0648\u0631 \u0645\u0633\u062A\u0631 \u0627\u0648\u0634\u0646 (Mr Ocean)" : p.panelType === "rebecca" ? "\u0633\u0631\u0648\u0631 \u0631\u0628\u06A9\u0627 (Rebecca)" : p.panelType === "panel4" ? "\u0633\u0631\u0648\u0631 \u067E\u0646\u0644 \u06F4" : p.panelType === "panel5" ? "\u0633\u0631\u0648\u0631 \u067E\u0627\u0633\u0627\u0631\u06AF\u0627\u062F (\u067E\u0646\u0644 \u06F5)" : p.panelType === "multi" ? "\u0645\u0648\u0644\u062A\u06CC \u0633\u0631\u0648\u0631 (\u062A\u0631\u06A9\u06CC\u0628\u06CC)" : "\u0633\u0631\u0648\u0631 \u0627\u062E\u062A\u0635\u0627\u0635\u06CC \u0633\u0646\u0627\u06CC\u06CC (X-UI)";
       const autoDescription = isPAYG ? `\u0627\u0634\u062A\u0631\u0627\u06A9 \u067E\u0633\u200C\u067E\u0631\u062F\u0627\u062E\u062A (PAYG) | \u062F\u0633\u062A\u0647: ${categoryName} | \u0645\u062D\u0627\u0633\u0628\u0647 \u0645\u0635\u0631\u0641\u06CC | ${panelLabel}` : `\u062D\u062C\u0645: ${volumeGb} \u06AF\u06CC\u06AF\u0627\u0628\u0627\u06CC\u062A | \u0645\u062F\u062A \u0627\u0639\u062A\u0628\u0627\u0631: ${durationDays} \u0631\u0648\u0632 | \u062F\u0633\u062A\u0647\u200C\u0628\u0646\u062F\u06CC: ${categoryName} | \u0642\u06CC\u0645\u062A \u0647\u0645\u06A9\u0627\u0631: ${wholesalePrice.toLocaleString()} \u062A\u0648\u0645\u0627\u0646 | ${panelLabel}`;
       const finalDescription = p.description ? String(p.description) : autoDescription;
       return {
@@ -103166,7 +104949,7 @@ async function startServer() {
       const currentDebt = updatedSeller.debt || 0;
       const debtLimit = updatedSeller.debtLimit || 0;
       const remainingCredit = isUnlimited ? 999999999 : Math.max(0, debtLimit - currentDebt);
-      const configLink = purchase.subUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || (Array.isArray(purchase.links) ? purchase.links[0] : "") || "";
+      const configLink = purchase.subUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || (Array.isArray(purchase.links) ? purchase.links[0] : "") || "";
       const clientUsername = purchase.email || purchase.username || purchase.id || purchase.clientEmail || purchase.customName || "client";
       return res.json({
         success: true,

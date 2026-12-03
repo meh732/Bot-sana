@@ -1,1 +1,186 @@
-{"botToken":"123456789:ABCdefGHIjklMNOpqrSTUvwxYZ123456789","panel":{"url":"https://test-xui.com:2053","username":"admin","password":"password","inboundId":1},"rebeccaPanel":{"url":"https://test-rebecca.com:8000","username":"reb_admin","password":"reb_password","apiKey":"api-123"},"mroceanPanel":{"url":"https://panel.mrocean.ir","username":"mo_78_347_misieoig7k-6","password":"Mo!RgElMrGlPlNIKFIQX8xN9MopPeuIcVZ9","apiKey":"rk_-itJXBc5_vWntoQxC9QflcAQ8jRIF9H6zULsm3KHJpI","serviceId":347,"enabled":true,"_sessionCookie":"__Host-mrocean_reseller=eyJwdXJwb3NlIjoicmVzZWxsZXJfYnJvd3NlciIsInVzZXJfaWQiOjc4LCJzZXJ2aWNlX2lkIjozNDcsImNyZWRlbnRpYWxfZmluZ2VycHJpbnQiOiJlYmExNzUyNDQ2Mzk1OTIwZGU2MWI0MmNiYzExM2FmNGE3NTE3ZjJhMzk1NjM2MWEwMDJjYzU2ZjQ3YmIyYzRhIiwiY3NyZl90b2tlbiI6IjZ4bGR0TlZOTUpaS2tLWlh1bldRbTFHRWZsN3dKRE1IIiwiaXNzdWVkX2F0IjoxNzk1ODc0MDM0LCJleHBpcmVzX2F0IjoxNzk1OTAyODM0LCJub25jZSI6InM4WFNWeGdScE95WGhiaHVVQ1NyQmp3USJ9.LN4kJjrpDgPEfAIFmFR4LTfZXpHNqKncjazK_v8QXZ0","_csrfToken":"6xldtNVNMJZKkKZXunWQm1GEfl7wJDMH","_sessionExpiryTime":1795899235026,"_serviceId":347,"_apiBase":"https://panel.mrocean.ir/api/reseller-panel/service/347"},"panel4":{"url":"https://app.solidlayerco.com","username":"meh7375","password":"X7k2jPCj5z#FH6","apiKey":"df34a8861140b16669963f4d9c95c8502beb01379dca16413d6b984cfc11ac51","inboundId":4,"inboundIds":[4],"enabled":true},"products":[{"id":"p1","name":"سرویس ۱ ماهه ۲۰ گیگ","price":100000,"categoryId":"1","disabled":false,"volumeGb":20,"durationDays":30,"panelType":"sanaei"},{"id":"p2","name":"سرویس پاریس ۳۰ گیگ","price":150000,"categoryId":"2","disabled":false,"volumeGb":30,"durationDays":0,"panelType":"sanaei"}],"users":[{"chatId":92218108,"username":"mohammadeh7","testUsed":false,"registeredAt":"2026-09-24T07:18:45.754Z","balance":0,"debt":0,"purchases":[],"testCount":0},{"chatId":99999999,"username":"testuser","testUsed":false,"registeredAt":"2026-09-24T07:25:32.917Z","balance":0,"debt":0,"purchases":[],"testCount":0},{"chatId":99990001,"username":"test_seller_calc","isSeller":true,"debt":90000,"debtVolume":40,"totalSales":60000,"balance":0,"purchases":[{"id":"cfg_under_1gb","name":"پکیج تست زیر ۱ گیگ","price":30000,"volumeGb":10,"durationDays":30,"ratePerGb":3000,"lastUsedBytes":524288000,"createdAt":"2026-10-24T11:44:08.034Z","isDeleted":true,"isCancelled":true,"disabled":true,"cancelledAt":"2026-10-24T11:44:08.738Z","cancellationUsedBytes":524288000,"cancellationUsedGb":0.49,"cancellationCost":0,"refundAmount":30000},{"id":"cfg_over_1gb","name":"پکیج تست بالای ۱ گیگ","price":60000,"volumeGb":20,"durationDays":30,"ratePerGb":3000,"lastUsedBytes":2684354560,"createdAt":"2026-10-24T11:44:08.034Z"}],"transactions":[{"id":"tx_1792842248738_mpm79","type":"refund","amount":30000,"direction":"credit","description":"ابطال و توقف سرویس پکیج تست زیر ۱ گیگ (مصرف زیر ۱ گیگابایت (500.0 MB) - بدون اعمال هزینه در صورتحساب - عودت کامل وجه)","configName":"پکیج تست زیر ۱ گیگ","volumeGb":10,"balanceAfter":0,"debtAfter":70000,"createdAt":"2026-10-24T11:44:08.738Z"}],"testUsed":false,"registeredAt":"2026-10-31T20:55:34.916Z","totalPayments":0,"testCount":0,"apiKey":"sk_seller_99990001_33l3QC9k037iVSl8Djsl6hJC","apiEnabled":true}],"freeTestVolumeGb":1,"freeTestDurationDays":3,"freeTestEnabled":true,"freeTestPanel":"sanaei","freeTestOptions":[],"freeTestMaxPerUser":1,"freeTestDefaultSellerQuota":0,"adminIds":[92218108],"referralRewardToman":0,"cardNumber":"۶۰۳۷۹۹۷۹۱۲۳۴۵۶۷۸","cardHolder":"نام مدیر حساب","supportUsername":"","coupons":[],"customVolumePricePerGb":3000,"customVolumeMinGb":1,"customVolumeDefaultDays":30,"customVolumePanelType":"mrocean","customVolumeEnabled":true,"activePanelMode":"both","categories":[{"id":"1","name":"مولتی لوکیشن vip"},{"id":"2","name":"پاریس"}],"freeTestInboundIds":[],"lastAutoBackupSent":0,"pendingPayments":[],"lastDailyReportSent":1792828880965,"lastDailyReportDate":"۱۴۰۵/۸/۲"}
+{
+  "botToken": "123456789:ABCdefGHIjklMNOpqrSTUvwxYZ123456789",
+  "panel": {
+    "url": "https://test-xui.com:2053",
+    "username": "admin",
+    "password": "password",
+    "inboundId": 1
+  },
+  "rebeccaPanel": {
+    "url": "https://test-rebecca.com:8000",
+    "username": "reb_admin",
+    "password": "reb_password",
+    "apiKey": "api-123"
+  },
+  "mroceanPanel": {
+    "url": "https://panel.mrocean.ir",
+    "username": "mo_78_347_misieoig7k-6",
+    "password": "Mo!RgElMrGlPlNIKFIQX8xN9MopPeuIcVZ9",
+    "apiKey": "rk_-itJXBc5_vWntoQxC9QflcAQ8jRIF9H6zULsm3KHJpI",
+    "serviceId": 347,
+    "enabled": true,
+    "_sessionCookie": "__Host-mrocean_reseller=eyJwdXJwb3NlIjoicmVzZWxsZXJfYnJvd3NlciIsInVzZXJfaWQiOjc4LCJzZXJ2aWNlX2lkIjozNDcsImNyZWRlbnRpYWxfZmluZ2VycHJpbnQiOiJlYmExNzUyNDQ2Mzk1OTIwZGU2MWI0MmNiYzExM2FmNGE3NTE3ZjJhMzk1NjM2MWEwMDJjYzU2ZjQ3YmIyYzRhIiwiY3NyZl90b2tlbiI6IjhRa0ZZVnJmaHNtbW4td3JvZC00RjdFczRUOHNHSWlQIiwiaXNzdWVkX2F0IjoxNzk2MzAxODU4LCJleHBpcmVzX2F0IjoxNzk2MzMwNjU4LCJub25jZSI6ImluRUhDdXZQWDlFMmloUGRDTmQzTHkzaiJ9.bk-FHptvzcn7Kxtrdd04rzOywUzz3Fx74STuJ1CVMHM",
+    "_csrfToken": "8QkFYVrfhsmmn-wrod-4F7Es4T8sGIiP",
+    "_sessionExpiryTime": 1796327058407,
+    "_serviceId": 347,
+    "_apiBase": "https://panel.mrocean.ir/api/reseller-panel/service/347"
+  },
+  "panel4": {
+    "url": "https://app.solidlayerco.com",
+    "username": "meh7375",
+    "password": "X7k2jPCj5z#FH6",
+    "apiKey": "df34a8861140b16669963f4d9c95c8502beb01379dca16413d6b984cfc11ac51",
+    "inboundId": 4,
+    "inboundIds": [
+      4
+    ],
+    "enabled": true
+  },
+  "products": [
+    {
+      "id": "p1",
+      "name": "سرویس ۱ ماهه ۲۰ گیگ",
+      "price": 100000,
+      "categoryId": "1",
+      "disabled": false,
+      "volumeGb": 20,
+      "durationDays": 30,
+      "panelType": "sanaei"
+    },
+    {
+      "id": "p2",
+      "name": "سرویس پاریس ۳۰ گیگ",
+      "price": 150000,
+      "categoryId": "2",
+      "disabled": false,
+      "volumeGb": 30,
+      "durationDays": 0,
+      "panelType": "sanaei"
+    }
+  ],
+  "users": [
+    {
+      "chatId": 92218108,
+      "username": "mohammadeh7",
+      "testUsed": false,
+      "registeredAt": "2026-09-24T07:18:45.754Z",
+      "balance": 0,
+      "debt": 0,
+      "purchases": [],
+      "testCount": 0
+    },
+    {
+      "chatId": 99999999,
+      "username": "testuser",
+      "testUsed": false,
+      "registeredAt": "2026-09-24T07:25:32.917Z",
+      "balance": 0,
+      "debt": 0,
+      "purchases": [],
+      "testCount": 0
+    },
+    {
+      "chatId": 99990001,
+      "username": "test_seller_calc",
+      "isSeller": true,
+      "debt": 90000,
+      "debtVolume": 40,
+      "totalSales": 60000,
+      "balance": 0,
+      "purchases": [
+        {
+          "id": "cfg_under_1gb",
+          "name": "پکیج تست زیر ۱ گیگ",
+          "price": 30000,
+          "volumeGb": 10,
+          "durationDays": 30,
+          "ratePerGb": 3000,
+          "lastUsedBytes": 524288000,
+          "createdAt": "2026-10-24T11:44:08.034Z",
+          "isDeleted": true,
+          "isCancelled": true,
+          "disabled": true,
+          "cancelledAt": "2026-10-24T11:44:08.738Z",
+          "cancellationUsedBytes": 524288000,
+          "cancellationUsedGb": 0.49,
+          "cancellationCost": 0,
+          "refundAmount": 30000
+        },
+        {
+          "id": "cfg_over_1gb",
+          "name": "پکیج تست بالای ۱ گیگ",
+          "price": 60000,
+          "volumeGb": 20,
+          "durationDays": 30,
+          "ratePerGb": 3000,
+          "lastUsedBytes": 2684354560,
+          "createdAt": "2026-10-24T11:44:08.034Z"
+        }
+      ],
+      "transactions": [
+        {
+          "id": "tx_1792842248738_mpm79",
+          "type": "refund",
+          "amount": 30000,
+          "direction": "credit",
+          "description": "ابطال و توقف سرویس پکیج تست زیر ۱ گیگ (مصرف زیر ۱ گیگابایت (500.0 MB) - بدون اعمال هزینه در صورتحساب - عودت کامل وجه)",
+          "configName": "پکیج تست زیر ۱ گیگ",
+          "volumeGb": 10,
+          "balanceAfter": 0,
+          "debtAfter": 70000,
+          "createdAt": "2026-10-24T11:44:08.738Z"
+        }
+      ],
+      "testUsed": false,
+      "registeredAt": "2026-10-31T20:55:34.916Z",
+      "totalPayments": 0,
+      "testCount": 0,
+      "apiKey": "sk_seller_99990001_33l3QC9k037iVSl8Djsl6hJC",
+      "apiEnabled": true
+    }
+  ],
+  "freeTestVolumeGb": 1,
+  "freeTestDurationDays": 3,
+  "freeTestEnabled": true,
+  "freeTestPanel": "sanaei",
+  "freeTestOptions": [],
+  "freeTestMaxPerUser": 1,
+  "freeTestDefaultSellerQuota": 0,
+  "adminIds": [
+    92218108
+  ],
+  "referralRewardToman": 0,
+  "cardNumber": "۶۰۳۷۹۹۷۹۱۲۳۴۵۶۷۸",
+  "cardHolder": "نام مدیر حساب",
+  "supportUsername": "",
+  "coupons": [],
+  "customVolumePricePerGb": 3000,
+  "customVolumeMinGb": 1,
+  "customVolumeDefaultDays": 30,
+  "customVolumePanelType": "mrocean",
+  "customVolumeEnabled": true,
+  "activePanelMode": "both",
+  "categories": [
+    {
+      "id": "1",
+      "name": "مولتی لوکیشن vip"
+    },
+    {
+      "id": "2",
+      "name": "پاریس"
+    }
+  ],
+  "freeTestInboundIds": [],
+  "lastAutoBackupSent": 0,
+  "pendingPayments": [],
+  "lastDailyReportSent": 1792828880965,
+  "lastDailyReportDate": "۱۴۰۵/۸/۲",
+  "panel5": {
+    "url": "https://zerofee.ok-exor.ir/dashboard/",
+    "username": "mehh26",
+    "password": "t?fyR47%5DeH3!_vv8Qj",
+    "apiKey": "pg_key_8d0c5cd6-6a1e-4c3a-bb5e-2f93ebf57921",
+    "enabled": true
+  },
+  "freeTestUseProductCategories": true
+}

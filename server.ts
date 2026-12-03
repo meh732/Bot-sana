@@ -15,6 +15,7 @@ import { xui } from "./server/xui.js";
 import { rebecca } from "./server/rebecca.js";
 import { mrocean } from "./server/mrocean.js";
 import { panel4 } from "./server/panel4.js";
+import { panel5 } from "./server/panel5.js";
 import { multiPanel } from "./server/multiPanel.js";
 import { encryptData, decryptData } from "./server/crypto.js";
 import { resellerBotManager } from "./server/resellerBotManager.js";
@@ -276,6 +277,11 @@ async function startServer() {
           ...state.panel4,
           password: state.panel4.password ? '********' : ''
         } : undefined,
+        panel5: state.panel5 ? {
+          ...state.panel5,
+          password: state.panel5.password ? '********' : '',
+          apiKey: state.panel5.apiKey ? '********' : ''
+        } : undefined,
         customVolumePanelSettings: getNormalizedCustomVolumePanelSettings(state)
       };
 
@@ -337,7 +343,10 @@ async function startServer() {
       freeTestRebeccaInbounds,
       freeTestRebeccaTags,
       freeTestPanel4InboundIds,
+      freeTestPanel5InboundIds,
       freeTestOptions,
+      freeTestUseProductCategories,
+      freeTestSplitPanels,
       freeTestMaxPerUser,
       freeTestDefaultSellerQuota,
       referralRewardToman, 
@@ -397,6 +406,15 @@ async function startServer() {
     if (freeTestPanel4InboundIds !== undefined) {
       updates.freeTestPanel4InboundIds = parseInboundIds(freeTestPanel4InboundIds);
     }
+    if (freeTestPanel5InboundIds !== undefined) {
+      updates.freeTestPanel5InboundIds = parseInboundIds(freeTestPanel5InboundIds);
+    }
+    if (freeTestUseProductCategories !== undefined) {
+      updates.freeTestUseProductCategories = Boolean(freeTestUseProductCategories);
+    }
+    if (freeTestSplitPanels !== undefined) {
+      updates.freeTestSplitPanels = Boolean(freeTestSplitPanels);
+    }
     if (freeTestMaxPerUser !== undefined && freeTestMaxPerUser !== '') {
       updates.freeTestMaxPerUser = Math.max(-1, Math.floor(Number(freeTestMaxPerUser) || 0));
     }
@@ -418,6 +436,7 @@ async function startServer() {
             ? opt.rebeccaInboundTags.map((t: any) => String(t).trim()).filter(Boolean)
             : undefined,
           panel4InboundIds: Array.isArray(opt.panel4InboundIds) ? parseInboundIds(opt.panel4InboundIds) : undefined,
+          panel5InboundIds: Array.isArray(opt.panel5InboundIds) ? parseInboundIds(opt.panel5InboundIds) : undefined,
           enabled: opt.enabled !== false,
         }));
     }
@@ -690,6 +709,97 @@ async function startServer() {
     }
   });
 
+  // ----- Panel 5 (PasarGuard) Endpoints ----- //
+  api.post("/update-panel5", async (req, res) => {
+    const { url, username, password, apiKey, inboundId, inboundIds, subUrlBase, enabled } = req.body;
+    const currentState = db.getState();
+    const newPanel5 = { ...(currentState.panel5 || {}) };
+    if (url !== undefined) newPanel5.url = String(url).trim();
+    if (username !== undefined) newPanel5.username = String(username).trim();
+    if (password && password !== '********') newPanel5.password = String(password).trim();
+    if (apiKey !== undefined && apiKey !== '********') newPanel5.apiKey = String(apiKey).trim();
+    if (subUrlBase !== undefined) newPanel5.subUrlBase = String(subUrlBase).trim();
+    if (enabled !== undefined) newPanel5.enabled = Boolean(enabled);
+    if (inboundId !== undefined) newPanel5.inboundId = parseInboundId(inboundId);
+    if (inboundIds !== undefined) newPanel5.inboundIds = parseInboundIds(inboundIds);
+
+    db.updateState({ panel5: newPanel5 });
+    panel5.invalidateCaches();
+    res.json({ success: true });
+  });
+
+  api.post("/test-panel5-connection", async (req, res) => {
+    try {
+      const { url, username, password, apiKey, subUrlBase } = req.body || {};
+      const savedP5 = db.getState().panel5 || {};
+      const resolvedPassword = (!password || password === '********') ? savedP5.password : password;
+      const resolvedApiKey = (!apiKey || apiKey === '********') ? savedP5.apiKey : apiKey;
+      let result;
+      if (url && (username || resolvedApiKey)) {
+        result = await panel5.testConnection({
+          url,
+          username,
+          password: resolvedPassword,
+          apiKey: resolvedApiKey,
+          subUrlBase: subUrlBase !== undefined ? subUrlBase : savedP5.subUrlBase
+        });
+      } else {
+        result = await panel5.testConnection();
+      }
+      res.json(result);
+    } catch (e: any) {
+      res.json({ success: false, message: e.message });
+    }
+  });
+
+  api.get("/panel5-inbounds", async (req, res) => {
+    try {
+      const inbounds = await panel5.getInbounds();
+      res.json({ success: true, inbounds: inbounds || [] });
+    } catch (e: any) {
+      res.json({ success: false, message: e.message, inbounds: [] });
+    }
+  });
+
+  api.get("/panel5-online", async (req, res) => {
+    try {
+      const stats = await panel5.getOnlineUsers();
+      res.json({ success: true, ...stats });
+    } catch (e: any) {
+      res.json({ success: false, message: e.message, onlineCount: 0, totalUsers: 0, users: [] });
+    }
+  });
+
+  api.get("/panel5-info", async (req, res) => {
+    try {
+      const [adminInfo, systemStats] = await Promise.all([
+        panel5.getAdminInfo(),
+        panel5.getSystemStats()
+      ]);
+      res.json({ success: true, adminInfo, systemStats });
+    } catch (e: any) {
+      res.status(400).json({ success: false, message: e.message });
+    }
+  });
+
+  api.post("/panel5/revoke/:username", async (req, res) => {
+    try {
+      const result = await panel5.revokeSub(req.params.username);
+      res.json(result);
+    } catch (e: any) {
+      res.status(400).json({ success: false, message: e.message });
+    }
+  });
+
+  api.post("/panel5/reset/:username", async (req, res) => {
+    try {
+      await panel5.resetUsage(req.params.username);
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(400).json({ success: false, message: e.message });
+    }
+  });
+
   api.post("/broadcast", async (req, res) => {
     const { message } = req.body;
     if (!message) {
@@ -862,6 +972,10 @@ async function startServer() {
       if ((!parsed.panel4 || !parsed.panel4.url) && currentDbState.panel4 && currentDbState.panel4.url) {
         parsed.panel4 = { ...currentDbState.panel4, ...parsed.panel4 };
       }
+
+      if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
+        parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
+      }
       
       if (Array.isArray(parsed.users)) {
         for (const u of parsed.users) {
@@ -963,6 +1077,9 @@ async function startServer() {
       const currentDbState = db.getState();
       if ((!parsed.panel4 || !parsed.panel4.url) && currentDbState.panel4 && currentDbState.panel4.url) {
         parsed.panel4 = { ...currentDbState.panel4, ...parsed.panel4 };
+      }
+      if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
+        parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
       }
 
       if (Array.isArray(parsed.users)) {
@@ -1069,6 +1186,22 @@ async function startServer() {
       product.inboundIds = parseInboundIds(product.inboundIds);
     }
 
+    if (product.panel4InboundId !== undefined) {
+      product.panel4InboundId = parseInboundId(product.panel4InboundId);
+    }
+
+    if (product.panel4InboundIds !== undefined) {
+      product.panel4InboundIds = parseInboundIds(product.panel4InboundIds);
+    }
+
+    if (product.panel5InboundId !== undefined) {
+      product.panel5InboundId = parseInboundId(product.panel5InboundId);
+    }
+
+    if (product.panel5InboundIds !== undefined) {
+      product.panel5InboundIds = parseInboundIds(product.panel5InboundIds);
+    }
+
     if (product.rebeccaInboundTags !== undefined) {
       product.rebeccaInboundTags = Array.isArray(product.rebeccaInboundTags) ? product.rebeccaInboundTags : [];
     }
@@ -1090,13 +1223,15 @@ async function startServer() {
   });
 
   api.post("/products/bulk-update-inbounds", (req, res) => {
-    const { productIds, inboundIds, inboundId, panelType, rebeccaInboundTags } = req.body;
+    const { productIds, inboundIds, inboundId, panelType, rebeccaInboundTags, panel4InboundIds, panel5InboundIds } = req.body;
     if (!Array.isArray(productIds) || productIds.length === 0) {
       return res.status(400).json({ success: false, message: 'لیست محصولات جهت ویرایش گروهی الزامی است.' });
     }
 
     const parsedInboundId = inboundId !== undefined ? parseInboundId(inboundId) : undefined;
     const parsedInboundIds = inboundIds !== undefined ? parseInboundIds(inboundIds) : undefined;
+    const parsedPanel4Inbounds = panel4InboundIds !== undefined ? parseInboundIds(panel4InboundIds) : undefined;
+    const parsedPanel5Inbounds = panel5InboundIds !== undefined ? parseInboundIds(panel5InboundIds) : undefined;
     const parsedRebeccaInbounds = rebeccaInboundTags !== undefined ? (Array.isArray(rebeccaInboundTags) ? rebeccaInboundTags : []) : undefined;
 
     const state = db.getState();
@@ -1105,6 +1240,8 @@ async function startServer() {
         const updated: any = { ...p };
         if (parsedInboundId !== undefined) updated.inboundId = parsedInboundId;
         if (parsedInboundIds !== undefined) updated.inboundIds = parsedInboundIds;
+        if (parsedPanel4Inbounds !== undefined) updated.panel4InboundIds = parsedPanel4Inbounds;
+        if (parsedPanel5Inbounds !== undefined) updated.panel5InboundIds = parsedPanel5Inbounds;
         if (parsedRebeccaInbounds !== undefined) updated.rebeccaInboundTags = parsedRebeccaInbounds;
         if (panelType !== undefined) updated.panelType = panelType;
         return updated;
@@ -1672,7 +1809,7 @@ async function startServer() {
       const enrichedPurchases = (user.purchases || [])
         .filter((p: any) => !p.isDeleted)
         .map((p: any) => {
-          const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl;
+          const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl;
           const matchedOrd = botOrdersByPurchaseId.get(p.id) || (pSub ? botOrdersBySubUrl.get(pSub) : undefined);
           return {
             ...p,
@@ -1908,7 +2045,7 @@ async function startServer() {
       const purchase = await executeSellerPortalPurchase(chatId, productId, customName);
 
       let qrCodeDataUrl = '';
-      const mainSub = purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '';
+      const mainSub = purchase.subUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '';
       if (mainSub) {
         try {
           qrCodeDataUrl = await QRCode.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -1923,8 +2060,14 @@ async function startServer() {
         `📊 <b>حجم کل:</b> ${volStr}\n` +
         `⏳ <b>مدت اعتبار:</b> ${durStr}\n\n`;
 
+      if (purchase.panel5SubUrl) {
+        cleanMessage += `🛡️ <b>لینک اتصال (پاسارگاد - پنل ۵):</b>\n<code>${purchase.panel5SubUrl}</code>\n\n`;
+      }
       if (purchase.panel4SubUrl) {
         cleanMessage += `🔗 <b>لینک اتصال (پنل ۴):</b>\n<code>${purchase.panel4SubUrl}</code>\n\n`;
+      }
+      if (purchase.mroceanSubUrl) {
+        cleanMessage += `🔗 <b>لینک اتصال (مستر اوشن):</b>\n<code>${purchase.mroceanSubUrl}</code>\n\n`;
       }
       if (purchase.sanaeiSubUrl) {
         cleanMessage += `🔗 <b>لینک اتصال (سرور ۱):</b>\n<code>${purchase.sanaeiSubUrl}</code>\n\n`;
@@ -1932,7 +2075,7 @@ async function startServer() {
       if (purchase.rebeccaSubUrl) {
         cleanMessage += `🔗 <b>لینک اتصال (سرور ۲):</b>\n<code>${purchase.rebeccaSubUrl}</code>\n\n`;
       }
-      if (!purchase.sanaeiSubUrl && !purchase.rebeccaSubUrl && purchase.subUrl) {
+      if (!purchase.sanaeiSubUrl && !purchase.rebeccaSubUrl && !purchase.mroceanSubUrl && !purchase.panel4SubUrl && !purchase.panel5SubUrl && purchase.subUrl) {
         cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${purchase.subUrl}</code>\n\n`;
       }
 
@@ -1970,7 +2113,7 @@ async function startServer() {
       });
 
       let qrCodeDataUrl = '';
-      const mainSub = purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '';
+      const mainSub = purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '';
       if (mainSub) {
         try {
           qrCodeDataUrl = await QRCode.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -1985,7 +2128,9 @@ async function startServer() {
         `📊 <b>حجم کل:</b> ${volStr}\n` +
         `⏳ <b>مدت اعتبار:</b> ${durStr}\n\n`;
 
-      if (purchase.panel4SubUrl) {
+      if (purchase.panel5SubUrl) {
+        cleanMessage += `🛡️ <b>لینک اتصال (پاسارگاد - پنل ۵):</b>\n<code>${purchase.panel5SubUrl}</code>\n\n`;
+      } else if (purchase.panel4SubUrl) {
         cleanMessage += `🔗 <b>لینک اتصال (پنل ۴):</b>\n<code>${purchase.panel4SubUrl}</code>\n\n`;
       } else if (purchase.mroceanSubUrl) {
         cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${purchase.mroceanSubUrl}</code>\n\n`;
@@ -2282,6 +2427,7 @@ async function startServer() {
           inboundIds: testInboundIds,
           rebeccaInboundTags: selectedOption.rebeccaInboundTags,
           panel4InboundIds: selectedOption.panel4InboundIds,
+          panel5InboundIds: selectedOption.panel5InboundIds,
           limitIp: 1
         },
         customName: cleanCustom
@@ -2299,6 +2445,8 @@ async function startServer() {
         mroceanPortalUrl: clientResult.mroceanPortalUrl,
         panel4SubUrl: clientResult.panel4SubUrl,
         panel4Details: clientResult.panel4Details,
+        panel5SubUrl: clientResult.panel5SubUrl,
+        panel5Details: clientResult.panel5Details,
         panelType: clientResult.panelType,
         volumeGb: volGb,
         durationDays: durDays,
@@ -2311,7 +2459,7 @@ async function startServer() {
       db.saveUser(user);
 
       let qrCodeDataUrl = '';
-      const mainSub = newPurchase.subUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || newPurchase.mroceanSubUrl || newPurchase.panel4SubUrl || '';
+      const mainSub = newPurchase.subUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || newPurchase.mroceanSubUrl || newPurchase.panel4SubUrl || newPurchase.panel5SubUrl || '';
       if (mainSub) {
         try {
           qrCodeDataUrl = await QRCode.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -2329,6 +2477,7 @@ async function startServer() {
       if (newPurchase.rebeccaSubUrl) multiLinks.push(`🟣 <b>لینک ربکا:</b>\n<code>${newPurchase.rebeccaSubUrl}</code>`);
       if (newPurchase.mroceanSubUrl) multiLinks.push(`🌊 <b>لینک مستر اوشن:</b>\n<code>${newPurchase.mroceanSubUrl}</code>`);
       if (newPurchase.panel4SubUrl) multiLinks.push(`🔸 <b>لینک پنل ۴:</b>\n<code>${newPurchase.panel4SubUrl}</code>`);
+      if (newPurchase.panel5SubUrl) multiLinks.push(`🛡️ <b>لینک پاسارگاد (پنل ۵):</b>\n<code>${newPurchase.panel5SubUrl}</code>`);
       if (multiLinks.length > 0) {
         cleanMessage += multiLinks.join('\n\n') + '\n\n';
       } else if (newPurchase.subUrl) {
@@ -2858,7 +3007,7 @@ async function startServer() {
         .filter((p: any) => {
           if (!p || p.isDeleted) return false;
           if (linkedPurchaseIds.has(p.id)) return false;
-          const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl;
+          const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl;
           if (pSub && linkedSubUrls.has(pSub)) return false;
           const hay = `${p.customName || ''} ${p.name || ''} ${p.id || ''}`;
           return hay.includes(String(buyerChatId));
@@ -3203,6 +3352,7 @@ async function startServer() {
           p.panelType === 'mrocean' ? 'سرور مستر اوشن (Mr Ocean)' :
           p.panelType === 'rebecca' ? 'سرور ربکا (Rebecca)' :
           p.panelType === 'panel4' ? 'سرور پنل ۴' :
+          p.panelType === 'panel5' ? 'سرور پاسارگاد (پنل ۵)' :
           p.panelType === 'multi' ? 'مولتی سرور (ترکیبی)' :
           'سرور اختصاصی سنایی (X-UI)';
 
@@ -3487,7 +3637,7 @@ async function startServer() {
       const currentDebt = updatedSeller.debt || 0;
       const debtLimit = updatedSeller.debtLimit || 0;
       const remainingCredit = isUnlimited ? 999999999 : Math.max(0, debtLimit - currentDebt);
-      const configLink = purchase.subUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || (Array.isArray(purchase.links) ? purchase.links[0] : '') || '';
+      const configLink = purchase.subUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || (Array.isArray(purchase.links) ? purchase.links[0] : '') || '';
       const clientUsername = purchase.email || purchase.username || purchase.id || purchase.clientEmail || purchase.customName || 'client';
 
       return res.json({

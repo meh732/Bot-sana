@@ -119,15 +119,20 @@ function getPanelBadgeAndLabel(panelType?: string): { badge: string; label: stri
     case 'rebecca': return { badge: '🟣', label: 'ربکا (Rebecca)' };
     case 'mrocean': return { badge: '🌊', label: 'مستر اوشن (MR OCEAN)' };
     case 'panel4': return { badge: '🔸', label: 'پنل ۴ (Panel 4)' };
+    case 'panel5': return { badge: '🛡️', label: 'پاسارگاد (پنل ۵)' };
     case 'sanaei_rebecca':
     case 'both': return { badge: '⚡️', label: 'سنایی + ربکا' };
     case 'sanaei_mrocean': return { badge: '⚡️', label: 'سنایی + مستر اوشن' };
     case 'rebecca_mrocean': return { badge: '⚡️', label: 'ربکا + مستر اوشن' };
     case 'sanaei_panel4': return { badge: '⚡️', label: 'سنایی + پنل ۴' };
+    case 'sanaei_panel5': return { badge: '⚡️', label: 'سنایی + پنل ۵' };
     case 'rebecca_panel4': return { badge: '⚡️', label: 'ربکا + پنل ۴' };
+    case 'rebecca_panel5': return { badge: '⚡️', label: 'ربکا + پنل ۵' };
     case 'mrocean_panel4': return { badge: '⚡️', label: 'مستر اوشن + پنل ۴' };
-    case 'all': return { badge: '🚀', label: 'همه ۴ پنل همزمان' };
-    default: return { badge: '🔵', label: 'سنایی' };
+    case 'mrocean_panel5': return { badge: '⚡️', label: 'مستر اوشن + پنل ۵' };
+    case 'panel4_panel5': return { badge: '⚡️', label: 'پنل ۴ + پنل ۵' };
+    case 'all': return { badge: '🚀', label: 'همه ۵ پنل همزمان' };
+    default: return panelType && String(panelType).includes('panel5') ? { badge: '🛡️', label: 'پاسارگاد + ترکیبی' } : { badge: '🔵', label: 'سنایی' };
   }
 }
 

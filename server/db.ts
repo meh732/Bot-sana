@@ -51,6 +51,17 @@ export interface Panel4Config {
   panelType?: 'xui' | 'rebecca' | 'mrocean' | 'custom' | string;
 }
 
+export interface Panel5Config {
+  url?: string;
+  username?: string;
+  password?: string;
+  inboundId?: number | string;
+  inboundIds?: (number | string)[];
+  apiKey?: string;
+  subUrlBase?: string;
+  enabled?: boolean;
+}
+
 export interface Category {
   id: string;
   name: string;
@@ -62,21 +73,32 @@ export type PanelType =
   | 'rebecca' 
   | 'mrocean' 
   | 'panel4'
+  | 'panel5'
   | 'sanaei_rebecca' 
   | 'sanaei_mrocean' 
   | 'sanaei_panel4'
+  | 'sanaei_panel5'
   | 'rebecca_mrocean' 
   | 'rebecca_panel4'
+  | 'rebecca_panel5'
   | 'mrocean_panel4'
+  | 'mrocean_panel5'
+  | 'panel4_panel5'
   | 'sanaei_rebecca_mrocean'
   | 'sanaei_rebecca_panel4'
+  | 'sanaei_rebecca_panel5'
   | 'sanaei_mrocean_panel4'
+  | 'sanaei_mrocean_panel5'
+  | 'sanaei_panel4_panel5'
   | 'rebecca_mrocean_panel4'
+  | 'rebecca_mrocean_panel5'
+  | 'rebecca_panel4_panel5'
+  | 'mrocean_panel4_panel5'
   | 'all' 
   | 'both'
   | (string & {});
 
-export type CustomVolumePanelKey = 'sanaei' | 'rebecca' | 'mrocean' | 'panel4';
+export type CustomVolumePanelKey = 'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5';
 
 export interface CustomVolumePanelSetting {
   enabled: boolean;
@@ -94,6 +116,7 @@ export interface FreeTestOption {
   inboundIds?: (number | string)[];
   rebeccaInboundTags?: string[];
   panel4InboundIds?: (number | string)[];
+  panel5InboundIds?: (number | string)[];
   enabled?: boolean;
 }
 
@@ -111,6 +134,8 @@ export interface Product {
   rebeccaServiceId?: number | string;
   panel4InboundId?: number | string;
   panel4InboundIds?: (number | string)[];
+  panel5InboundId?: number | string;
+  panel5InboundIds?: (number | string)[];
   limitIp?: number;
   disabled?: boolean;
   isPayAsYouGo?: boolean;
@@ -136,6 +161,8 @@ export interface Purchase {
   mroceanPortalUrl?: string;
   panel4SubUrl?: string;
   panel4Details?: any;
+  panel5SubUrl?: string;
+  panel5Details?: any;
   panelType?: PanelType | string;
   volumeGb: number;
   durationDays: number;
@@ -327,6 +354,7 @@ export interface AppState {
   rebeccaPanel?: RebeccaPanelConfig;
   mroceanPanel?: MrOceanPanelConfig;
   panel4?: Panel4Config;
+  panel5?: Panel5Config;
   categories?: Category[];
   products: Product[];
   users: User[];
@@ -340,7 +368,10 @@ export interface AppState {
   freeTestRebeccaInbounds?: string[];
   freeTestRebeccaTags?: string[];
   freeTestPanel4InboundIds?: (number | string)[];
+  freeTestPanel5InboundIds?: (number | string)[];
   freeTestOptions?: FreeTestOption[];
+  freeTestUseProductCategories?: boolean; // Automatically offer active product categories as free test choices
+  freeTestSplitPanels?: boolean; // Offer each enabled test panel as an individual selectable test option
   freeTestMaxPerUser?: number; // Default max tests per regular user (default 1; 0 = unlimited)
   freeTestDefaultSellerQuota?: number; // Default total free tests per reseller (0 = unlimited, -1 = disabled, >0 = max)
   forceJoinEnabled?: boolean;
@@ -419,6 +450,16 @@ const defaultState: AppState = {
     inboundIds: [4],
     enabled: true
   },
+  panel5: {
+    url: process.env.PANEL5_URL || '',
+    username: process.env.PANEL5_USERNAME || '',
+    password: process.env.PANEL5_PASSWORD || '',
+    apiKey: process.env.PANEL5_API_KEY || '',
+    subUrlBase: process.env.PANEL5_SUB_URL_BASE || '',
+    inboundId: undefined,
+    inboundIds: [],
+    enabled: true
+  },
   products: [],
   users: [],
   freeTestVolumeGb: 1,
@@ -426,6 +467,8 @@ const defaultState: AppState = {
   freeTestEnabled: true,
   freeTestPanel: 'sanaei',
   freeTestOptions: [],
+  freeTestUseProductCategories: true,
+  freeTestSplitPanels: false,
   freeTestMaxPerUser: 1,
   freeTestDefaultSellerQuota: 0,
   adminIds: [],
@@ -520,7 +563,8 @@ class Database {
           }
           let pType = p.panelType;
           if (!pType) {
-            if (p.panel4InboundIds && p.panel4InboundIds.length > 0) pType = "panel4";
+            if (p.panel5InboundIds && p.panel5InboundIds.length > 0) pType = "panel5";
+            else if (p.panel4InboundIds && p.panel4InboundIds.length > 0) pType = "panel4";
             else if (sanitized.activePanelMode && sanitized.activePanelMode !== "xui") pType = sanitized.activePanelMode;
             else pType = "sanaei";
           }
@@ -577,9 +621,16 @@ class Database {
           inboundIds: Array.isArray(opt.inboundIds) ? opt.inboundIds : undefined,
           rebeccaInboundTags: Array.isArray(opt.rebeccaInboundTags) ? opt.rebeccaInboundTags : undefined,
           panel4InboundIds: Array.isArray(opt.panel4InboundIds) ? opt.panel4InboundIds : undefined,
+          panel5InboundIds: Array.isArray(opt.panel5InboundIds) ? opt.panel5InboundIds : undefined,
           enabled: opt.enabled !== false,
         }));
     }
+    if (sanitized.freeTestUseProductCategories === undefined) {
+      sanitized.freeTestUseProductCategories = true;
+    } else {
+      sanitized.freeTestUseProductCategories = Boolean(sanitized.freeTestUseProductCategories);
+    }
+    sanitized.freeTestSplitPanels = Boolean(sanitized.freeTestSplitPanels);
     if (sanitized.freeTestMaxPerUser === undefined || isNaN(Number(sanitized.freeTestMaxPerUser))) {
       sanitized.freeTestMaxPerUser = 1;
     } else {
@@ -638,9 +689,25 @@ class Database {
       enabled: rawP4.enabled !== undefined ? Boolean(rawP4.enabled) : true
     };
 
+    // Sanitize panel5 to prevent losing credentials or storing masked secrets
+    const rawP5 = (rawState && typeof rawState.panel5 === 'object' && rawState.panel5 !== null) ? rawState.panel5 : {};
+    const defP5 = defaultState.panel5 || {};
+    sanitized.panel5 = {
+      ...defP5,
+      ...rawP5,
+      url: (rawP5.url && String(rawP5.url).trim() !== '') ? String(rawP5.url).trim() : (defP5.url || ''),
+      username: (rawP5.username && String(rawP5.username).trim() !== '') ? String(rawP5.username).trim() : (defP5.username || ''),
+      password: (rawP5.password && String(rawP5.password).trim() !== '' && rawP5.password !== '********') ? String(rawP5.password).trim() : (defP5.password || ''),
+      apiKey: (rawP5.apiKey && String(rawP5.apiKey).trim() !== '' && rawP5.apiKey !== '********') ? String(rawP5.apiKey).trim() : (defP5.apiKey || ''),
+      subUrlBase: (rawP5.subUrlBase && String(rawP5.subUrlBase).trim() !== '') ? String(rawP5.subUrlBase).trim() : (defP5.subUrlBase || ''),
+      inboundId: rawP5.inboundId !== undefined && rawP5.inboundId !== '' ? rawP5.inboundId : defP5.inboundId,
+      inboundIds: Array.isArray(rawP5.inboundIds) && rawP5.inboundIds.length > 0 ? rawP5.inboundIds : defP5.inboundIds,
+      enabled: rawP5.enabled !== undefined ? Boolean(rawP5.enabled) : true
+    };
+
     // Preserve and sanitize per-panel custom volume pricing settings if defined
     if (rawState && typeof rawState.customVolumePanelSettings === 'object' && rawState.customVolumePanelSettings !== null) {
-      const validKeys: CustomVolumePanelKey[] = ['sanaei', 'rebecca', 'mrocean', 'panel4'];
+      const validKeys: CustomVolumePanelKey[] = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'];
       const cleanedPanelSettings: Partial<Record<CustomVolumePanelKey, CustomVolumePanelSetting>> = {};
       for (const k of validKeys) {
         const entry = rawState.customVolumePanelSettings[k];

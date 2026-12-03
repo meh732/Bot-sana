@@ -4,6 +4,7 @@ import { xui } from './xui.js';
 import { rebecca } from './rebecca.js';
 import { mrocean } from './mrocean.js';
 import { panel4 } from './panel4.js';
+import { panel5 } from './panel5.js';
 import { multiPanel } from './multiPanel.js';
 import { encryptData, decryptData } from './crypto.js';
 import fs from 'fs';
@@ -18,7 +19,10 @@ import {
   getUserTestQuotaInfo,
   incrementUserTestCount,
   formatPanelsLabel,
-  formatQuotaSummaryFa
+  formatQuotaSummaryFa,
+  panelTypeToPanels,
+  panelsToPanelType,
+  SinglePanelKey
 } from './freeTestHelper.js';
 import {
   getEnabledCustomVolumePanels,
@@ -313,7 +317,7 @@ export async function executeSellerPortalPurchase(sellerChatId: number, productI
     user.totalSales = (user.totalSales || 0) + finalPrice;
   }
 
-  const finalSubUrl = clientResult.subUrl || clientResult.panel4SubUrl || clientResult.mroceanSubUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || '';
+  const finalSubUrl = clientResult.subUrl || clientResult.panel5SubUrl || clientResult.panel4SubUrl || clientResult.mroceanSubUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || '';
 
   const newPurchase: any = {
     id: clientEmail,
@@ -333,6 +337,8 @@ export async function executeSellerPortalPurchase(sellerChatId: number, productI
     mroceanPortalUrl: clientResult.mroceanPortalUrl,
     panel4SubUrl: clientResult.panel4SubUrl,
     panel4Details: clientResult.panel4Details,
+    panel5SubUrl: clientResult.panel5SubUrl,
+    panel5Details: clientResult.panel5Details,
     panelType: clientResult.panelType,
     volumeGb: volGb,
     durationDays: durDays,
@@ -371,7 +377,7 @@ export async function executeSellerPortalPurchase(sellerChatId: number, productI
 
   if (bot) {
     const titleLabel = source === 'api' ? '🔌 <b>سفارش جدید از طریق وب‌سرویس API (ربات متصل همکار)</b>' : '🛍 <b>سفارش جدید از پورتال اختصاصی بی‌نام همکار</b>';
-    const mainLink = newPurchase.subUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || '';
+    const mainLink = newPurchase.subUrl || newPurchase.panel5SubUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || '';
     const notifyMsg = `${titleLabel}\n\n` +
       `📦 <b>پکیج:</b> ${newPurchase.name}\n` +
       `👤 <b>عنوان کانفیگ:</b> <code>${escapeHtml(customName || clientEmail)}</code>\n` +
@@ -468,6 +474,8 @@ export async function executeSellerCustomVolumePurchase(params: {
     mroceanPortalUrl: clientResult.mroceanPortalUrl,
     panel4SubUrl: clientResult.panel4SubUrl,
     panel4Details: clientResult.panel4Details,
+    panel5SubUrl: clientResult.panel5SubUrl,
+    panel5Details: clientResult.panel5Details,
     panelType: clientResult.panelType,
     volumeGb: vol,
     durationDays: dur,
@@ -500,7 +508,7 @@ export async function executeSellerCustomVolumePurchase(params: {
     const headerMsg = source === 'api' 
       ? `🔌 <b>سفارش حجم دلخواه از طریق وب‌سرویس API (ربات متصل همکار)</b>`
       : `⚡ <b>سفارش حجم دلخواه همکار ثبت شد</b>`;
-    const mainLink = newPurchase.subUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || '';
+    const mainLink = newPurchase.subUrl || newPurchase.panel5SubUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || '';
     const notifyMsg = `${headerMsg}\n\n` +
       `📦 <b>سرویس:</b> ${escapeHtml(newPurchase.name)}\n` +
       `📊 <b>حجم:</b> ${vol} گیگابایت (${dur} روز)\n` +
@@ -633,7 +641,8 @@ function getProductButtonText(user: any, p: any): string {
     if (p.panelType === 'all') badge = '🚀 ';
     else if (p.panelType === 'both' || p.panelType === 'sanaei_rebecca') badge = '⚡️ ';
     else if (p.panelType === 'sanaei_mrocean' || p.panelType === 'rebecca_mrocean') badge = '⚡️ ';
-    else if (p.panelType === 'sanaei_panel4' || p.panelType === 'rebecca_panel4' || p.panelType === 'mrocean_panel4') badge = '⚡️ ';
+    else if (p.panelType === 'sanaei_panel4' || p.panelType === 'rebecca_panel4' || p.panelType === 'mrocean_panel4' || String(p.panelType || '').includes('_panel5') || String(p.panelType || '').includes('panel5_')) badge = '⚡️ ';
+    else if (p.panelType === 'panel5') badge = '🛡️ ';
     else if (p.panelType === 'panel4') badge = '🔸 ';
     else if (p.panelType === 'mrocean') badge = '🌊 ';
     else if (p.panelType === 'rebecca') badge = '🟣 ';
@@ -828,7 +837,7 @@ export async function getPurchaseLiveUsedBytes(purchase: any): Promise<number> {
   let liveUsed = 0;
 
   // 1. Try querying live subscription URL if present
-  let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '').trim();
+  let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || '').trim();
   if (effectiveSubUrl) {
     if (effectiveSubUrl.includes('/sub/sub/')) {
       effectiveSubUrl = effectiveSubUrl.replace(/\/sub\/sub\//g, '/sub/');
@@ -837,6 +846,16 @@ export async function getPurchaseLiveUsedBytes(purchase: any): Promise<number> {
       const liveSub = await fetchSubscriptionLiveInfo(effectiveSubUrl);
       if (liveSub && typeof liveSub.totalUsed === 'number' && liveSub.totalUsed > 0) {
         liveUsed = liveSub.totalUsed;
+      }
+    } catch {}
+  }
+
+  // Direct Panel 5 lookup fallback if liveSub missed
+  if (liveUsed <= 0 && (purchase.panelType === 'panel5' || purchase.panel5SubUrl) && purchase.id) {
+    try {
+      const p5User = await panel5.getClient(purchase.id);
+      if (p5User && typeof p5User.totalUsed === 'number' && p5User.totalUsed > 0) {
+        liveUsed = p5User.totalUsed;
       }
     } catch {}
   }
@@ -1059,7 +1078,7 @@ async function sendServiceInfo(chatId: number, purchase: any) {
                         rebecca.extractSubToken(purchase.sanaeiSubUrl) || 
                         rebecca.extractSubToken(purchase.rebeccaSubUrl);
 
-    let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '').trim();
+    let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || '').trim();
     if (effectiveSubUrl.includes('/sub/sub/')) {
       effectiveSubUrl = effectiveSubUrl.replace(/\/sub\/sub\//g, '/sub/');
     }
@@ -1121,7 +1140,7 @@ async function sendServiceInfo(chatId: number, purchase: any) {
         });
       }
 
-      // 3. Third priority: If Rebecca panel, query Rebecca API directly by username or token
+      // 3. Third priority: Direct API lookups for Rebecca & Panel 5 (PasarGuard)
       if (!clientObj && (purchase.panelType === 'rebecca' || purchase.rebeccaSubUrl)) {
         try {
           const rebUser = await rebecca.getClient(purchase.id || targetSubId);
@@ -1142,6 +1161,15 @@ async function sendServiceInfo(chatId: number, purchase: any) {
               enable: rebUser.status ? (rebUser.status === 'active' || rebUser.status === 'enabled') : true,
               panel: 'rebecca'
             };
+          }
+        } catch (e) {}
+      }
+
+      if (!clientObj && (purchase.panelType === 'panel5' || purchase.panel5SubUrl) && purchase.id) {
+        try {
+          const p5User = await panel5.getClient(purchase.id);
+          if (p5User) {
+            clientObj = p5User;
           }
         } catch (e) {}
       }
@@ -1243,6 +1271,8 @@ async function sendServiceInfo(chatId: number, purchase: any) {
           pItem.subUrl = purchase.subUrl;
           pItem.sanaeiSubUrl = purchase.sanaeiSubUrl;
           pItem.rebeccaSubUrl = purchase.rebeccaSubUrl;
+          if (purchase.panel4SubUrl) pItem.panel4SubUrl = purchase.panel4SubUrl;
+          if (purchase.panel5SubUrl) pItem.panel5SubUrl = purchase.panel5SubUrl;
           if (purchase.lastUsedBytes !== undefined) pItem.lastUsedBytes = purchase.lastUsedBytes;
           db.saveUser(currentUser);
         }
@@ -1432,6 +1462,9 @@ async function sendServiceInfo(chatId: number, purchase: any) {
     if (purchase.panel4SubUrl) {
       linksText += `🔸 <b>لینک سابسکریپشن پنل ۴:</b>\n<code>${escapeHtml(purchase.panel4SubUrl)}</code>\n\n`;
     }
+    if (purchase.panel5SubUrl) {
+      linksText += `🛡️ <b>لینک سابسکریپشن پاسارگاد (پنل ۵):</b>\n<code>${escapeHtml(purchase.panel5SubUrl)}</code>\n\n`;
+    }
 
     if (!linksText && subUrl) {
       linksText = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(subUrl)}</code>\n\n`;
@@ -1540,6 +1573,9 @@ export async function sendCleanCustomerConfigMessage(chatId: number, purchase: a
     if (purchase.panel4SubUrl) {
       subLinks += `🔸 <b>لینک اتصال سرور ۴ (پنل ۴):</b>\n<code>${escapeHtml(purchase.panel4SubUrl)}</code>\n\n`;
     }
+    if (purchase.panel5SubUrl) {
+      subLinks += `🛡️ <b>لینک اتصال سرور ۵ (پاسارگاد):</b>\n<code>${escapeHtml(purchase.panel5SubUrl)}</code>\n\n`;
+    }
 
     if (!subLinks && purchase.subUrl) {
       subLinks = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(purchase.subUrl)}</code>\n\n`;
@@ -1557,7 +1593,7 @@ export async function sendCleanCustomerConfigMessage(chatId: number, purchase: a
       `💡 <i>(این پیام فاقد هرگونه نام ربات یا ادمین است و می‌توانید آن را مستقیماً برای مشتری ارسال فرمایید.)</i>`;
 
     let photoSent = false;
-    const primarySubUrl = purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.mroceanSubUrl || purchase.panel4SubUrl;
+    const primarySubUrl = purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.mroceanSubUrl || purchase.panel4SubUrl || purchase.panel5SubUrl;
     if (primarySubUrl) {
       try {
         const buffer = await QRCode.toBuffer(primarySubUrl, { width: 450, margin: 2 });
@@ -2227,6 +2263,8 @@ async function _runInitBotInternal() {
         mroceanPortalUrl: clientResult.mroceanPortalUrl,
         panel4SubUrl: clientResult.panel4SubUrl,
         panel4Details: clientResult.panel4Details,
+        panel5SubUrl: clientResult.panel5SubUrl,
+        panel5Details: clientResult.panel5Details,
         panelType: clientResult.panelType,
         volumeGb: volGb,
         durationDays: durDays,
@@ -3079,15 +3117,20 @@ async function _runInitBotInternal() {
       case 'rebecca': return '🟣 فقط ربکا (Rebecca)';
       case 'mrocean': return '🌊 فقط مستر اوشن (MR OCEAN)';
       case 'panel4': return '🔸 فقط پنل ۴ (Panel 4)';
+      case 'panel5': return '🛡️ فقط پاسارگاد (پنل ۵)';
       case 'sanaei_rebecca':
       case 'both': return '🌐 سنایی + ربکا (دوگانه)';
       case 'sanaei_mrocean': return '🌐 سنایی + مستر اوشن';
       case 'rebecca_mrocean': return '🌐 ربکا + مستر اوشن';
       case 'sanaei_panel4': return '🌐 سنایی + پنل ۴';
+      case 'sanaei_panel5': return '🌐 سنایی + پاسارگاد (پنل ۵)';
       case 'rebecca_panel4': return '🌐 ربکا + پنل ۴';
+      case 'rebecca_panel5': return '🌐 ربکا + پاسارگاد (پنل ۵)';
       case 'mrocean_panel4': return '🌐 مستر اوشن + پنل ۴';
-      case 'all': return '🚀 همه ۴ پنل همزمان (سنایی + ربکا + مستر اوشن + پنل ۴)';
-      default: return '🔵 فقط سنایی (X-UI)';
+      case 'mrocean_panel5': return '🌐 مستر اوشن + پاسارگاد (پنل ۵)';
+      case 'panel4_panel5': return '🌐 پنل ۴ + پاسارگاد (پنل ۵)';
+      case 'all': return '🚀 همه ۵ پنل همزمان (سنایی + ربکا + مستر اوشن + پنل ۴ + پنل ۵)';
+      default: return mode && String(mode).includes('panel5') ? '🛡️ پاسارگاد (پنل ۵) + ترکیبی' : '🔵 فقط سنایی (X-UI)';
     }
   };
 
@@ -3107,12 +3150,13 @@ async function _runInitBotInternal() {
           ],
           [
             { text: `${currentMode === 'panel4' ? '🔘' : '⚪️'} فقط پنل ۴`, callback_data: 'admin_set_mode_panel4' },
-            { text: `${currentMode === 'sanaei_rebecca' || currentMode === 'both' ? '🔘' : '⚪️'} سنایی + ربکا`, callback_data: 'admin_set_mode_sanaei_rebecca' },
-            { text: `${currentMode === 'sanaei_mrocean' ? '🔘' : '⚪️'} سنایی + اوشن`, callback_data: 'admin_set_mode_sanaei_mrocean' }
+            { text: `${currentMode === 'panel5' ? '🔘' : '⚪️'} فقط پاسارگاد (پنل ۵)`, callback_data: 'admin_set_mode_panel5' },
+            { text: `${currentMode === 'sanaei_rebecca' || currentMode === 'both' ? '🔘' : '⚪️'} سنایی + ربکا`, callback_data: 'admin_set_mode_sanaei_rebecca' }
           ],
           [
             { text: `${currentMode === 'sanaei_panel4' ? '🔘' : '⚪️'} سنایی + پنل ۴`, callback_data: 'admin_set_mode_sanaei_panel4' },
-            { text: `${currentMode === 'all' ? '🔘' : '⚪️'} 🚀 همه ۴ پنل همزمان (All Panels)`, callback_data: 'admin_set_mode_all' }
+            { text: `${currentMode === 'sanaei_panel5' ? '🔘' : '⚪️'} سنایی + پنل ۵`, callback_data: 'admin_set_mode_sanaei_panel5' },
+            { text: `${currentMode === 'all' ? '🔘' : '⚪️'} 🚀 همه ۵ پنل همزمان`, callback_data: 'admin_set_mode_all' }
           ],
           [
             { text: '🔵 تنظیمات سنایی (X-UI)', callback_data: 'admin_panel_menu' },
@@ -3122,10 +3166,13 @@ async function _runInitBotInternal() {
             { text: '🌊 تنظیمات مستر اوشن (MR OCEAN)', callback_data: 'admin_mrocean_menu' },
             { text: '🔸 تنظیمات پنل ۴ (Panel 4)', callback_data: 'admin_panel4_menu' }
           ],
+          [
+            { text: '🛡️ تنظیمات پاسارگاد (Panel 5)', callback_data: 'admin_panel5_menu' }
+          ],
           [{ text: '🎁 هدیه/تست رایگان', callback_data: 'admin_test_menu' }, { text: '💳 شماره کارت پرداخت', callback_data: 'admin_card_menu' }],
           [{ text: '📦 مدیریت محصولات', callback_data: 'admin_products_menu' }, { text: '🎟 کدهای تخفیف', callback_data: 'admin_coupons_menu' }],
           [{ text: '👥 مدیریت جامع کاربران و همکاران', callback_data: 'admin_users_menu' }],
-          [{ text: '🌐 آمار کاربران آنلاین پنل‌ها (سنایی / ربکا / مستر اوشن / پنل ۴)', callback_data: 'admin_online_users_all' }],
+          [{ text: '🌐 آمار کاربران آنلاین پنل‌ها (۵ پنل)', callback_data: 'admin_online_users_all' }],
           [{ text: '📊 گزارش فروش و کاربران (امروز)', callback_data: 'admin_daily_report' }],
           [{ text: '📢 ارسال پیام همگانی', callback_data: 'admin_broadcast' }, { text: '📞 پشتیبانی', callback_data: 'admin_set_support_id' }],
           [{ text: '⚙️ تنظیمات بکاپ خودکار', callback_data: 'admin_auto_backup_menu' }],
@@ -3135,7 +3182,7 @@ async function _runInitBotInternal() {
     });
   };
 
-  const sendOnlineUsersMenu = async (chatId: number, targetPanel: 'all' | 'sanaei' | 'rebecca' | 'mrocean' | 'panel4' = 'all', editMessageId?: number) => {
+  const sendOnlineUsersMenu = async (chatId: number, targetPanel: 'all' | 'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5' = 'all', editMessageId?: number) => {
     try {
       const waitMsg = editMessageId ? null : await bot!.sendMessage(chatId, '⏳ در حال واکشی آمار زنده و وضعیت آنلاین کاربران از سرورها...');
       const targetMsgId = editMessageId || waitMsg?.message_id;
@@ -3160,6 +3207,9 @@ async function _runInitBotInternal() {
           `🔸 <b>پنل ۴ (Panel 4):</b>\n` +
           `▫️ آنلاین: <b>${onlineStats.panel4.onlineCount}</b> نفر\n` +
           `▫️ کل کاربران: ${onlineStats.panel4.totalUsers} اکانت\n\n` +
+          `🛡️ <b>پنل ۵ (پاسارگاد / PasarGuard):</b>\n` +
+          `▫️ آنلاین: <b>${onlineStats.panel5.onlineCount}</b> نفر\n` +
+          `▫️ کل کاربران: ${onlineStats.panel5.totalUsers} اکانت\n\n` +
           `💡 <i>جهت مشاهده لیست نام و جزئیات افراد آنلاین در هر سرور، از دکمه‌های زیر استفاده فرمایید:</i>`;
 
         inline_keyboard = [
@@ -3174,6 +3224,9 @@ async function _runInitBotInternal() {
           ],
           [
             { text: `🔸 لیست آنلاین‌های پنل ۴ (${onlineStats.panel4.onlineCount} نفر)`, callback_data: 'admin_online_panel4' }
+          ],
+          [
+            { text: `🛡️ لیست آنلاین‌های پاسارگاد (${onlineStats.panel5.onlineCount} نفر)`, callback_data: 'admin_online_panel5' }
           ],
           [
             { text: '🔄 بروزرسانی زنده', callback_data: 'admin_online_users_all' },
@@ -3268,6 +3321,28 @@ async function _runInitBotInternal() {
         inline_keyboard = [
           [
             { text: '🔄 بروزرسانی پنل ۴', callback_data: 'admin_online_panel4' },
+            { text: '🔙 بازگشت به آمار کل پنل‌ها', callback_data: 'admin_online_users_all' }
+          ]
+        ];
+      } else if (targetPanel === 'panel5') {
+        const users = onlineStats.panel5.users || [];
+        text = `🛡️ <b>لیست کاربران آنلاین در پنل ۵ (پاسارگاد / PasarGuard)</b>:\n\n` +
+          `▫️ تعداد آنلاین فعلی: <b>${onlineStats.panel5.onlineCount}</b> نفر\n` +
+          `▫️ کل کاربران ثبت‌شده: <b>${onlineStats.panel5.totalUsers}</b> اکانت\n\n`;
+
+        if (users.length === 0) {
+          text += `❌ در حال حاضر هیچ کاربری در پنل ۵ آنلاین نیست یا اتصالی ثبت نشده است.\n`;
+        } else {
+          users.forEach((u: any, idx: number) => {
+            const email = u.email || u.username || 'کاربر';
+            const lastOnStr = u.lastOnline ? ` (آخرین اتصال: ${escapeHtml(u.lastOnline)})` : '';
+            text += `<b>${idx + 1}-</b> 👤 <code>${escapeHtml(email)}</code>${lastOnStr}\n`;
+          });
+        }
+
+        inline_keyboard = [
+          [
+            { text: '🔄 بروزرسانی پنل ۵', callback_data: 'admin_online_panel5' },
             { text: '🔙 بازگشت به آمار کل پنل‌ها', callback_data: 'admin_online_users_all' }
           ]
         ];
@@ -3424,20 +3499,54 @@ async function _runInitBotInternal() {
     });
   };
 
+  const sendPanel5ConnectionMenu = async (chatId: number) => {
+    const state = db.getState();
+    const p5 = state.panel5 || {};
+    const isEnabled = p5.enabled !== false;
+    const msg = `🛡️ <b>اطلاعات و تنظیمات پنل ۵ (پاسارگاد / PasarGuard)</b>:\n\n` +
+      `🔘 وضعیت پنل: <b>${isEnabled ? "✅ فعال" : "❌ غیرفعال"}</b>\n` +
+      `🔗 آدرس پنل: <code>${escapeHtml(p5.url || "❌ تنظیم نشده")}</code>\n` +
+      `👤 نام کاربری: <code>${escapeHtml(p5.username || "❌ تنظیم نشده")}</code>\n` +
+      `🔑 رمز عبور ورود: <code>${p5.password ? "******" : "❌ تنظیم نشده"}</code>\n` +
+      `🗝 کلید API Key: <code>${p5.apiKey ? "✅ ثبت شده (مخفی)" : "❌ تنظیم نشده"}</code>\n` +
+      `📡 گروه پیش‌فرض (Group ID): <code>${escapeHtml(String(p5.inboundId || (p5.inboundIds && p5.inboundIds[0]) || "خودکار (اولین گروه)"))}</code>\n` +
+      `🌐 آدرس پایه سابسکریپشن: <code>${escapeHtml(p5.subUrlBase || "پیش‌فرض سرور")}</code>\n\n` +
+      `جهت ویرایش هر بخش، تست اتصال، مشاهده گروه‌ها و سهمیه ترافیک اپراتور از گزینه‌های زیر استفاده نمایید:`;
+
+    bot!.sendMessage(chatId, msg, {
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: isEnabled ? "🔴 غیرفعال کردن پنل ۵" : "🟢 فعال کردن پنل ۵", callback_data: "toggle_p5_enable" }],
+          [{ text: "🔗 تغییر آدرس پنل ۵", callback_data: "set_p5_url" }, { text: "👤 تغییر نام کاربری", callback_data: "set_p5_user" }],
+          [{ text: "🔑 تغییر رمز عبور", callback_data: "set_p5_pass" }, { text: "🗝 تغییر API Key", callback_data: "set_p5_apikey" }],
+          [{ text: "📡 تغییر شناسه گروه پیش‌فرض", callback_data: "set_p5_inbound" }, { text: "🌐 تغییر آدرس سابسکریپشن", callback_data: "set_p5_suburl" }],
+          [{ text: "🔄 تست آنلاین اتصال پنل ۵", callback_data: "test_p5_conn" }, { text: "📡 مشاهده گروه‌های پنل ۵", callback_data: "view_p5_inbounds" }],
+          [{ text: "📊 آمار و سهمیه ترافیک اپراتور پاسارگاد", callback_data: "view_p5_stats" }],
+          [{ text: "🔙 بازگشت به منوی ادمین", callback_data: "admin_main" }]
+        ]
+      }
+    });
+  };
+
   const sendTestSettingsMenu = (chatId: number) => {
     const state = db.getState();
     const statusText = state.freeTestEnabled !== false ? '✅ فعال' : '❌ غیرفعال';
     const testPanel = state.freeTestPanel || state.activePanelMode || 'sanaei';
+    const selectedTokens = panelTypeToPanels(testPanel);
     const panelName = formatPanelsLabel(testPanel);
     const activeOpts = getEffectiveFreeTestOptions(state);
-    const customOptsCount = (state.freeTestOptions || []).filter(o => o && o.enabled !== false).length;
+    const useCatMode = state.freeTestUseProductCategories !== false;
+    const splitPanelsMode = Boolean(state.freeTestSplitPanels);
     const maxPerUser = state.freeTestMaxPerUser !== undefined ? state.freeTestMaxPerUser : 1;
     const sellerDefaultQuota = state.freeTestDefaultSellerQuota !== undefined ? state.freeTestDefaultSellerQuota : 0;
 
     const msg = `🎁 <b>تنظیمات اکانت تست رایگان و پاداش دعوت</b>:\n\n` +
       `🔘 وضعیت تست رایگان: <b>${statusText}</b>\n` +
-      `🌐 <b>سرور/پنل پیش‌فرض تست:</b> <b>${escapeHtml(panelName)}</b>\n` +
-      `🗂️ <b>گروه‌ها/پلن‌های تست همزمان:</b> <b>${customOptsCount > 0 ? `${customOptsCount} گروه فعال (${activeOpts.map(o => o.name).join('، ')})` : 'پیش‌فرض تک‌گزینه (قابل تعریف چندگروه در پنل وب)'}</b>\n` +
+      `🌐 <b>پنل‌های فعال پیش‌فرض تست:</b> <b>${escapeHtml(panelName)}</b>\n` +
+      `🗂️ <b>انتخاب بر اساس گروه محصول توسط کاربر:</b> <b>${useCatMode ? '✅ فعال' : '❌ غیرفعال'}</b>\n` +
+      `🔀 <b>تفکیک پنل‌ها برای انتخاب جداگانه کاربر:</b> <b>${splitPanelsMode ? '✅ فعال' : '❌ غیرفعال'}</b>\n` +
+      `📋 <b>گزینه‌های قابل انتخاب فعلی برای کاربر (${activeOpts.length}):</b> <code>${escapeHtml(activeOpts.map(o => o.name).join('، '))}</code>\n` +
       `👤 <b>سقف پیش‌فرض تست کاربر عادی:</b> <code>${maxPerUser === 0 ? 'نامحدود' : maxPerUser < 0 ? 'غیرفعال' : `${maxPerUser} بار`}</code>\n` +
       `🤝 <b>سهمیه پیش‌فرض تست همکاران:</b> <code>${sellerDefaultQuota === 0 ? 'نامحدود' : sellerDefaultQuota < 0 ? 'غیرفعال' : `${sellerDefaultQuota} عدد`}</code>\n` +
       `📦 حجم تست پیش‌فرض: <code>${state.freeTestVolumeGb} گیگابایت</code>\n` +
@@ -3451,18 +3560,20 @@ async function _runInitBotInternal() {
         inline_keyboard: [
           [{ text: '🔘 فعال/غیرفعال کردن تست', callback_data: 'toggle_test_enabled' }],
           [
-            { text: `${testPanel === 'sanaei' ? '🔘' : '⚪️'} فقط سنایی`, callback_data: 'admin_set_test_panel_xui' },
-            { text: `${testPanel === 'rebecca' ? '🔘' : '⚪️'} فقط ربکا`, callback_data: 'admin_set_test_panel_rebecca' },
-            { text: `${testPanel === 'mrocean' ? '🔘' : '⚪️'} فقط مستر اوشن`, callback_data: 'admin_set_test_panel_mrocean' }
+            { text: `${selectedTokens.includes('sanaei') ? '✅' : '⬜️'} سنایی`, callback_data: 'admin_toggle_test_panel_sanaei' },
+            { text: `${selectedTokens.includes('rebecca') ? '✅' : '⬜️'} ربکا`, callback_data: 'admin_toggle_test_panel_rebecca' },
+            { text: `${selectedTokens.includes('mrocean') ? '✅' : '⬜️'} مستر اوشن`, callback_data: 'admin_toggle_test_panel_mrocean' }
           ],
           [
-            { text: `${testPanel === 'panel4' ? '🔘' : '⚪️'} فقط پنل ۴`, callback_data: 'admin_set_test_panel_panel4' },
-            { text: `${testPanel === 'sanaei_rebecca' || testPanel === 'both' ? '🔘' : '⚪️'} سنایی + ربکا`, callback_data: 'admin_set_test_panel_sanaei_rebecca' },
-            { text: `${testPanel === 'sanaei_mrocean' ? '🔘' : '⚪️'} سنایی + اوشن`, callback_data: 'admin_set_test_panel_sanaei_mrocean' }
+            { text: `${selectedTokens.includes('panel4') ? '✅' : '⬜️'} پنل ۴`, callback_data: 'admin_toggle_test_panel_panel4' },
+            { text: `${selectedTokens.includes('panel5') ? '✅' : '⬜️'} پاسارگاد (۵)`, callback_data: 'admin_toggle_test_panel_panel5' },
+            { text: `${testPanel === 'all' ? '🔘' : '🚀'} همه ۵ پنل`, callback_data: 'admin_set_test_panel_all' }
           ],
           [
-            { text: `${testPanel === 'rebecca_mrocean' ? '🔘' : '⚪️'} ربکا + اوشن`, callback_data: 'admin_set_test_panel_rebecca_mrocean' },
-            { text: `${testPanel === 'all' ? '🔘' : '⚪️'} 🚀 همه ۴ پنل همزمان`, callback_data: 'admin_set_test_panel_all' }
+            { text: `🗂️ انتخاب گروه محصول: ${useCatMode ? '✅ فعال' : '❌ غیرفعال'}`, callback_data: 'admin_toggle_test_by_categories' }
+          ],
+          [
+            { text: `🔀 تفکیک پنل‌ها برای کاربر: ${splitPanelsMode ? '✅ فعال' : '❌ غیرفعال'}`, callback_data: 'admin_toggle_test_split_panels' }
           ],
           [{ text: '📦 حجم تست رایگان', callback_data: 'set_t_volume' }, { text: '⏰ زمان تست رایگان', callback_data: 'set_t_days' }],
           [{ text: '🆔 اینباند اختصاصی تست', callback_data: 'set_t_inbound' }],
@@ -4553,6 +4664,66 @@ async function _runInitBotInternal() {
         sendPanel4ConnectionMenu(chatId);
         return;
       }
+      if (sessionType === 'set_p5_url') {
+        state.panel5 = state.panel5 || {};
+        state.panel5.url = text.trim();
+        db.updateState({ panel5: state.panel5 });
+        panel5.invalidateCaches();
+        bot!.sendMessage(chatId, `✅ آدرس پنل ۵ (پاسارگاد) با موفقیت به <code>${escapeHtml(text.trim())}</code> تغییر یافت.`, { parse_mode: 'HTML' });
+        await sendPanel5ConnectionMenu(chatId);
+        return;
+      }
+      if (sessionType === 'set_p5_user') {
+        state.panel5 = state.panel5 || {};
+        state.panel5.username = text.trim();
+        db.updateState({ panel5: state.panel5 });
+        panel5.invalidateCaches();
+        bot!.sendMessage(chatId, '✅ نام کاربری پنل ۵ (پاسارگاد) با موفقیت ذخیره شد.');
+        await sendPanel5ConnectionMenu(chatId);
+        return;
+      }
+      if (sessionType === 'set_p5_pass') {
+        state.panel5 = state.panel5 || {};
+        state.panel5.password = text.trim();
+        db.updateState({ panel5: state.panel5 });
+        panel5.invalidateCaches();
+        bot!.sendMessage(chatId, '✅ رمز عبور پنل ۵ (پاسارگاد) با موفقیت ذخیره شد.');
+        await sendPanel5ConnectionMenu(chatId);
+        return;
+      }
+      if (sessionType === 'set_p5_apikey') {
+        state.panel5 = state.panel5 || {};
+        state.panel5.apiKey = text.trim() === '0' ? '' : text.trim();
+        db.updateState({ panel5: state.panel5 });
+        panel5.invalidateCaches();
+        bot!.sendMessage(chatId, '✅ کلید API Key پنل ۵ (پاسارگاد) با موفقیت بروزرسانی شد.');
+        await sendPanel5ConnectionMenu(chatId);
+        return;
+      }
+      if (sessionType === 'set_p5_suburl') {
+        state.panel5 = state.panel5 || {};
+        state.panel5.subUrlBase = text.trim() === '0' ? '' : text.trim();
+        db.updateState({ panel5: state.panel5 });
+        panel5.invalidateCaches();
+        bot!.sendMessage(chatId, `✅ آدرس پایه سابسکریپشن پنل ۵ با موفقیت بروزرسانی شد.`);
+        await sendPanel5ConnectionMenu(chatId);
+        return;
+      }
+      if (sessionType === 'set_p5_inbound') {
+        const val = parseInt(text.trim());
+        if (isNaN(val) || val <= 0) {
+          bot!.sendMessage(chatId, '❌ شناسه گروه پنل ۵ باید یک عدد صحیح مثبت باشد (مثلاً 24).');
+          await sendPanel5ConnectionMenu(chatId);
+          return;
+        }
+        state.panel5 = state.panel5 || {};
+        state.panel5.inboundId = val;
+        state.panel5.inboundIds = [val];
+        db.updateState({ panel5: state.panel5 });
+        bot!.sendMessage(chatId, `✅ شناسه گروه پیش‌فرض پنل ۵ به <code>${val}</code> تنظیم شد.`, { parse_mode: 'HTML' });
+        await sendPanel5ConnectionMenu(chatId);
+        return;
+      }
       if (sessionType === 'set_p_inbound') {
         const val = parseInt(text.trim());
         if (isNaN(val)) {
@@ -5296,6 +5467,9 @@ async function _runInitBotInternal() {
           if ((!parsed.panel4 || !parsed.panel4.url) && currentDbState.panel4 && currentDbState.panel4.url) {
             parsed.panel4 = { ...currentDbState.panel4, ...parsed.panel4 };
           }
+          if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
+            parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
+          }
           
           for (const u of parsed.users) {
             if (u && u.isSeller && u.sellerBot && u.sellerBot.botToken && isValidTelegramBotToken(u.sellerBot.botToken)) {
@@ -5393,6 +5567,7 @@ async function _runInitBotInternal() {
             inboundIds: testInboundIds,
             rebeccaInboundTags: selectedOption.rebeccaInboundTags,
             panel4InboundIds: selectedOption.panel4InboundIds,
+            panel5InboundIds: selectedOption.panel5InboundIds,
             limitIp: 1
           },
           customName: clientEmail
@@ -5413,6 +5588,8 @@ async function _runInitBotInternal() {
           mroceanPortalUrl: clientResult.mroceanPortalUrl,
           panel4SubUrl: clientResult.panel4SubUrl,
           panel4Details: clientResult.panel4Details,
+          panel5SubUrl: clientResult.panel5SubUrl,
+          panel5Details: clientResult.panel5Details,
           panelType: clientResult.panelType,
           volumeGb: volGb,
           durationDays: durDays,
@@ -5846,6 +6023,9 @@ async function _runInitBotInternal() {
             if ((!parsed.panel4 || !parsed.panel4.url) && currentDbState.panel4 && currentDbState.panel4.url) {
               parsed.panel4 = { ...currentDbState.panel4, ...parsed.panel4 };
             }
+            if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
+              parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
+            }
 
             for (const u of parsed.users) {
               if (u && u.isSeller && u.sellerBot && u.sellerBot.botToken && isValidTelegramBotToken(u.sellerBot.botToken)) {
@@ -6035,6 +6215,7 @@ async function _runInitBotInternal() {
             inboundIds: testInboundIds,
             rebeccaInboundTags: selectedOption.rebeccaInboundTags,
             panel4InboundIds: selectedOption.panel4InboundIds,
+            panel5InboundIds: selectedOption.panel5InboundIds,
             limitIp: 1
           },
           customName: clientEmail
@@ -6053,6 +6234,8 @@ async function _runInitBotInternal() {
           mroceanPortalUrl: clientResult.mroceanPortalUrl,
           panel4SubUrl: clientResult.panel4SubUrl,
           panel4Details: clientResult.panel4Details,
+          panel5SubUrl: clientResult.panel5SubUrl,
+          panel5Details: clientResult.panel5Details,
           panelType: clientResult.panelType,
           volumeGb: volGb,
           durationDays: durDays,
@@ -6596,6 +6779,190 @@ async function _runInitBotInternal() {
       return;
     }
 
+    if (data === 'admin_set_mode_panel5') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      db.updateState({ activePanelMode: 'panel5' });
+      answerQuery({ text: 'حالت پنل فعال به فقط پاسارگاد (پنل ۵) تغییر یافت' });
+      sendAdminMainMenu(chatId);
+      return;
+    }
+
+    if (data === 'admin_set_mode_sanaei_panel5') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      db.updateState({ activePanelMode: 'sanaei_panel5' });
+      answerQuery({ text: 'حالت پنل فعال به سنایی + پاسارگاد (پنل ۵) تغییر یافت' });
+      sendAdminMainMenu(chatId);
+      return;
+    }
+
+    if (data === 'admin_panel5_menu') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      await sendPanel5ConnectionMenu(chatId);
+      answerQuery();
+      return;
+    }
+
+    if (data === 'toggle_p5_enable') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      const p5 = state.panel5 || {};
+      p5.enabled = p5.enabled === false ? true : false;
+      db.updateState({ panel5: p5 });
+      panel5.invalidateCaches();
+      answerQuery({ text: p5.enabled ? 'پنل ۵ فعال شد' : 'پنل ۵ غیرفعال شد' });
+      await sendPanel5ConnectionMenu(chatId);
+      return;
+    }
+
+    if (data === 'set_p5_url') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p5_url');
+      bot!.sendMessage(chatId, '🔗 لطفاً آدرس کامل پنل ۵ (پاسارگاد) را ارسال فرمایید:\n\nمثال: <code>https://example.com/dashboard/</code>', { parse_mode: 'HTML' });
+      answerQuery();
+      return;
+    }
+
+    if (data === 'set_p5_user') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p5_user');
+      bot!.sendMessage(chatId, '👤 لطفاً نام کاربری ورود به پنل ۵ (پاسارگاد) را ارسال کنید:');
+      answerQuery();
+      return;
+    }
+
+    if (data === 'set_p5_pass') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p5_pass');
+      bot!.sendMessage(chatId, '🔑 لطفاً رمز عبور ورود به پنل ۵ (پاسارگاد) را ارسال کنید:');
+      answerQuery();
+      return;
+    }
+
+    if (data === 'set_p5_apikey') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p5_apikey');
+      bot!.sendMessage(chatId, '🗝 لطفاً کلید API Key پنل ۵ (پاسارگاد) را ارسال کنید (یا برای پاک کردن عدد 0 را بفرستید):');
+      answerQuery();
+      return;
+    }
+
+    if (data === 'set_p5_suburl') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p5_suburl');
+      bot!.sendMessage(chatId, '🌐 لطفاً آدرس پایه لینک سابسکریپشن پنل ۵ را ارسال کنید (یا برای استفاده از پیش‌فرض پنل عدد 0 را بفرستید):');
+      answerQuery();
+      return;
+    }
+
+    if (data === 'set_p5_inbound') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p5_inbound');
+      bot!.sendMessage(chatId, '📡 لطفاً شناسه عددی گروه پیش‌فرض در پنل ۵ (مثلاً 24) را ارسال کنید:');
+      answerQuery();
+      return;
+    }
+
+    if (data === 'test_p5_conn') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      bot!.sendMessage(chatId, '⏳ در حال تست آنلاین اتصال و احراز هویت در پنل ۵ (پاسارگاد)...');
+      try {
+        const testRes = await panel5.testConnection();
+        if (testRes.success) {
+          bot!.sendMessage(chatId, `✅ <b>اتصال به پنل ۵ (پاسارگاد) برقرار است!</b>\n\n🔹 ${escapeHtml(testRes.message)}`, { parse_mode: 'HTML' });
+        } else {
+          bot!.sendMessage(chatId, `❌ <b>خطا در اتصال به پنل ۵:</b>\n\n<code>${escapeHtml(testRes.message || 'عدم دریافت پاسخ')}</code>`, { parse_mode: 'HTML' });
+        }
+      } catch (err: any) {
+        bot!.sendMessage(chatId, `❌ خطا در بررسی اتصال پنل ۵: ${escapeHtml(err.message || String(err))}`);
+      }
+      answerQuery();
+      return;
+    }
+
+    if (data === 'view_p5_inbounds') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      bot!.sendMessage(chatId, '⏳ در حال واکشی لیست گروه‌های پنل ۵ (پاسارگاد)...');
+      try {
+        const list = await panel5.getInbounds(undefined, true);
+        if (!list || list.length === 0) {
+          bot!.sendMessage(chatId, '⚠️ هیچ گروه فعالی یافت نشد.');
+        } else {
+          let txt = `📡 <b>گروه‌های فعال در پنل ۵ - پاسارگاد (${list.length} مورد):</b>\n\n`;
+          list.forEach((ib: any) => {
+            txt += `🆔 شناسه (Group ID): <code>${escapeHtml(String(ib.id))}</code>\n🏷 نام گروه: <b>${escapeHtml(String(ib.remark || ib.name))}</b>\n------------------------\n`;
+          });
+          bot!.sendMessage(chatId, txt, { parse_mode: 'HTML' });
+        }
+      } catch (err: any) {
+        bot!.sendMessage(chatId, `❌ خطا در دریافت گروه‌های پنل ۵: ${escapeHtml(err.message || String(err))}`);
+      }
+      answerQuery();
+      return;
+    }
+
+    if (data === 'view_p5_stats') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      bot!.sendMessage(chatId, '⏳ در حال دریافت آمار سیستم و سهمیه اپراتور پنل ۵ (پاسارگاد)...');
+      try {
+        const [adm, sys] = await Promise.all([panel5.getAdminInfo(), panel5.getSystemStats()]);
+        const usedGb = adm?.used_traffic ? (adm.used_traffic / (1024 ** 3)).toFixed(2) : '0';
+        const limitGb = adm?.data_limit ? (adm.data_limit / (1024 ** 3)).toFixed(2) : null;
+        const remGb = (adm?.data_limit && adm?.used_traffic !== undefined)
+          ? Math.max(0, (adm.data_limit - adm.used_traffic) / (1024 ** 3)).toFixed(2)
+          : null;
+        const msg = `📊 <b>وضعیت اپراتور و سرور پاسارگاد (پنل ۵)</b>:\n\n` +
+          `👤 <b>اکانت اپراتور:</b> <code>${escapeHtml(adm?.username || '-')}</code>\n` +
+          `📊 <b>مصرف کل اپراتور:</b> <b>${usedGb} GB</b>${limitGb ? ` از <b>${limitGb} GB</b> (باقیمانده: <b>${remGb} GB</b>)` : ''}\n` +
+          `👥 <b>کاربران کل:</b> <code>${sys?.total_user ?? adm?.total_users ?? 0}</code>\n` +
+          `🟢 <b>آنلاین فعلی:</b> <code>${sys?.online_users ?? 0}</code> | <b>فعال:</b> <code>${sys?.active_users ?? 0}</code> | <b>در انتظار (On-Hold):</b> <code>${sys?.on_hold_users ?? 0}</code>\n` +
+          `⏳ <b>منقضی:</b> <code>${sys?.expired_users ?? 0}</code> | <b>حجم تمام‌شده:</b> <code>${sys?.limited_users ?? 0}</code>\n` +
+          `🔧 <b>نسخه هسته پاسارگاد:</b> <code>${escapeHtml(sys?.version || '-')}</code>`;
+        bot!.sendMessage(chatId, msg, { parse_mode: 'HTML' });
+      } catch (err: any) {
+        bot!.sendMessage(chatId, `❌ خطا در دریافت آمار پنل ۵: ${escapeHtml(err.message || String(err))}`);
+      }
+      answerQuery();
+      return;
+    }
+
     if (data === 'admin_panel4_menu') {
       if (!isAdmin) {
         answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
@@ -6950,6 +7317,26 @@ async function _runInitBotInternal() {
       }
       answerQuery({ text: '⏳ در حال واکشی آمار مستر اوشن...' });
       await sendOnlineUsersMenu(chatId, 'mrocean', query.message?.message_id);
+      return;
+    }
+
+    if (data === 'admin_online_panel4') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      answerQuery({ text: '⏳ در حال واکشی آمار پنل ۴...' });
+      await sendOnlineUsersMenu(chatId, 'panel4', query.message?.message_id);
+      return;
+    }
+
+    if (data === 'admin_online_panel5') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      answerQuery({ text: '⏳ در حال واکشی آمار پنل ۵ (پاسارگاد)...' });
+      await sendOnlineUsersMenu(chatId, 'panel5', query.message?.message_id);
       return;
     }
 
@@ -7350,6 +7737,22 @@ async function _runInitBotInternal() {
       return;
     }
 
+    if (data === 'admin_online_panel4') {
+      if (isAdmin) {
+        await sendOnlineUsersMenu(chatId, 'panel4', query.message?.message_id);
+      }
+      answerQuery();
+      return;
+    }
+
+    if (data === 'admin_online_panel5') {
+      if (isAdmin) {
+        await sendOnlineUsersMenu(chatId, 'panel5', query.message?.message_id);
+      }
+      answerQuery();
+      return;
+    }
+
     if (data === 'seller_detailed_report') {
       const userObj = db.getUser(chatId);
       if (userObj && userObj.isSeller) {
@@ -7589,6 +7992,17 @@ async function _runInitBotInternal() {
       return;
     }
 
+    if (data === 'admin_set_test_panel_panel5') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      db.updateState({ freeTestPanel: 'panel5' });
+      answerQuery({ text: 'سرور تست رایگان به پاسارگاد (پنل ۵) تنظیم شد' });
+      sendTestSettingsMenu(chatId);
+      return;
+    }
+
     if (data === 'admin_set_test_panel_sanaei_rebecca') {
       if (!isAdmin) {
         answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
@@ -7628,7 +8042,49 @@ async function _runInitBotInternal() {
         return;
       }
       db.updateState({ freeTestPanel: 'all' });
-      answerQuery({ text: 'سرور تست رایگان به همه ۴ پنل همزمان تنظیم شد' });
+      answerQuery({ text: 'سرور تست رایگان به همه ۵ پنل همزمان تنظیم شد' });
+      sendTestSettingsMenu(chatId);
+      return;
+    }
+
+    if (data && data.startsWith('admin_toggle_test_panel_')) {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      const pKey = data.replace('admin_toggle_test_panel_', '') as SinglePanelKey;
+      const curTokens = panelTypeToPanels(state.freeTestPanel || 'sanaei');
+      let nextTokens = curTokens.includes(pKey)
+        ? curTokens.filter(t => t !== pKey)
+        : [...curTokens, pKey];
+      if (nextTokens.length === 0) nextTokens = [pKey];
+      const nextPanelType = panelsToPanelType(nextTokens);
+      db.updateState({ freeTestPanel: nextPanelType });
+      answerQuery({ text: `پنل‌های تست: ${formatPanelsLabel(nextPanelType)}` });
+      sendTestSettingsMenu(chatId);
+      return;
+    }
+
+    if (data === 'admin_toggle_test_by_categories') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      const nextVal = !(state.freeTestUseProductCategories !== false);
+      db.updateState({ freeTestUseProductCategories: nextVal });
+      answerQuery({ text: nextVal ? '✅ انتخاب گروه محصول در تست فعال شد' : '❌ انتخاب خودکار گروه محصول غیرفعال شد' });
+      sendTestSettingsMenu(chatId);
+      return;
+    }
+
+    if (data === 'admin_toggle_test_split_panels') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      const nextVal = !Boolean(state.freeTestSplitPanels);
+      db.updateState({ freeTestSplitPanels: nextVal });
+      answerQuery({ text: nextVal ? '✅ نمایش مجزای هر پنل در تست فعال شد' : '❌ تفکیک پنل‌ها غیرفعال شد' });
       sendTestSettingsMenu(chatId);
       return;
     }
@@ -8011,7 +8467,7 @@ async function _runInitBotInternal() {
         }
       }
 
-      const effectiveSubUrl = purchase.rebeccaSubUrl || purchase.subUrl;
+      const effectiveSubUrl = purchase?.rebeccaSubUrl || purchase?.panel5SubUrl || purchase?.panel4SubUrl || purchase?.subUrl;
       if (!purchase || !effectiveSubUrl) {
         answerQuery({ text: '❌ سرویس یافت نشد' });
         bot!.sendMessage(chatId, '❌ لینک ساب برای این سرویس یافت نشد.');

@@ -462,7 +462,8 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
       { id: 'sanaei', name: 'سنایی (X-UI) 🔵', basePricePerGb: 3000, finalPricePerGb: 3000 },
       { id: 'rebecca', name: 'ربکا (Rebecca) 🟣', basePricePerGb: 3000, finalPricePerGb: 3000 },
       { id: 'mrocean', name: 'مستر اوشن (Mr Ocean) 🌊', basePricePerGb: 3000, finalPricePerGb: 3000 },
-      { id: 'panel4', name: 'پنل ۴ (Panel 4) 🔸', basePricePerGb: 3000, finalPricePerGb: 3000 }
+      { id: 'panel4', name: 'پنل ۴ (Panel 4) 🔸', basePricePerGb: 3000, finalPricePerGb: 3000 },
+      { id: 'panel5', name: 'پاسارگاد (پنل ۵) 🛡️', basePricePerGb: 3000, finalPricePerGb: 3000 }
     ]
   });
 
@@ -1060,13 +1061,16 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
     if (p.panel4SubUrl) {
       txt += `🔗 لینک اتصال (پنل ۴):\n${p.panel4SubUrl}\n\n`;
     }
+    if (p.panel5SubUrl) {
+      txt += `🔗 لینک اتصال (پنل ۵ - پاسارگاد):\n${p.panel5SubUrl}\n\n`;
+    }
     if (p.sanaeiSubUrl) {
       txt += `🔗 لینک اتصال (سرور ۱):\n${p.sanaeiSubUrl}\n\n`;
     }
     if (p.rebeccaSubUrl) {
       txt += `🔗 لینک اتصال (سرور ۲):\n${p.rebeccaSubUrl}\n\n`;
     }
-    if (!p.sanaeiSubUrl && !p.rebeccaSubUrl && p.subUrl) {
+    if (!p.sanaeiSubUrl && !p.rebeccaSubUrl && !p.panel4SubUrl && !p.panel5SubUrl && p.subUrl) {
       txt += `🔗 لینک اتصال:\n${p.subUrl}\n\n`;
     }
     txt += `⚡ راهنمای استفاده: لینک بالا را کپی کرده و در اپلیکیشن‌های V2RayNG / MahsaNG / Shadowrocket / Nekobox با لمس علامت + یا Update Subscription اضافه نمایید.`;
@@ -2110,7 +2114,7 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                           <button
                             onClick={() => {
                               setViewingPurchase(p);
-                              const mainSub = p.panel4SubUrl || p.mroceanSubUrl || p.subUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || '';
+                              const mainSub = p.panel5SubUrl || p.panel4SubUrl || p.mroceanSubUrl || p.subUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || '';
                               if (mainSub) {
                                 import('qrcode').then(QRCode => {
                                   QRCode.toDataURL(mainSub, { width: 350, margin: 2 }).then(setViewingQrCode).catch(() => {});
@@ -3994,7 +3998,7 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                                 </tr>
                               ))}
                               {(buyerLookupResult.matchedPurchases || []).map((p: any) => {
-                                const subLink = p.panel4SubUrl || p.mroceanSubUrl || p.subUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || '';
+                                const subLink = p.panel5SubUrl || p.panel4SubUrl || p.mroceanSubUrl || p.subUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || '';
                                 return (
                                   <tr key={p.id} className="hover:bg-slate-800/40 transition">
                                     <td className="py-2.5 px-3">
@@ -4068,7 +4072,7 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
                             </div>
                           ))}
                           {(buyerLookupResult.matchedPurchases || []).map((p: any) => {
-                            const subLink = p.panel4SubUrl || p.mroceanSubUrl || p.subUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || '';
+                            const subLink = p.panel5SubUrl || p.panel4SubUrl || p.mroceanSubUrl || p.subUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || '';
                             return (
                               <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2 text-xs">
                                 <div className="flex justify-between items-start gap-2">
@@ -4973,7 +4977,7 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
             <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 text-xs text-slate-300 space-y-2">
               <p className="font-bold text-slate-100 border-b border-slate-800/80 pb-2">🔗 لینک اتصال سابسکریپشن:</p>
               <pre className="whitespace-pre-wrap font-mono text-[11px] text-emerald-400 bg-slate-900/80 p-3 rounded-xl border border-slate-800 overflow-x-auto" dir="ltr">
-                {viewingPurchase.panel4SubUrl || viewingPurchase.mroceanSubUrl || viewingPurchase.subUrl || viewingPurchase.sanaeiSubUrl || viewingPurchase.rebeccaSubUrl || 'لینک ساب موجود نیست'}
+                {viewingPurchase.panel5SubUrl || viewingPurchase.panel4SubUrl || viewingPurchase.mroceanSubUrl || viewingPurchase.subUrl || viewingPurchase.sanaeiSubUrl || viewingPurchase.rebeccaSubUrl || 'لینک ساب موجود نیست'}
               </pre>
             </div>
 
@@ -5002,7 +5006,7 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
             <div className="space-y-2">
               <button
                 onClick={() => {
-                  const mainSub = viewingPurchase.panel4SubUrl || viewingPurchase.mroceanSubUrl || viewingPurchase.subUrl || viewingPurchase.sanaeiSubUrl || viewingPurchase.rebeccaSubUrl || '';
+                  const mainSub = viewingPurchase.panel5SubUrl || viewingPurchase.panel4SubUrl || viewingPurchase.mroceanSubUrl || viewingPurchase.subUrl || viewingPurchase.sanaeiSubUrl || viewingPurchase.rebeccaSubUrl || '';
                   navigator.clipboard.writeText(mainSub);
                   setCopiedText(true);
                   setTimeout(() => setCopiedText(false), 2500);
