@@ -1151,119 +1151,153 @@ async function startServer() {
   });
 
   api.post("/categories", (req, res) => {
-    const category = req.body;
-    if (!category.id) {
-      category.id = uuidv4();
+    try {
+      const category = req.body && typeof req.body === 'object' ? { ...req.body } : null;
+      if (!category || !String(category.name || '').trim()) {
+        return res.status(400).json({ success: false, message: 'نام دسته‌بندی الزامی است.' });
+      }
+      category.name = String(category.name).trim();
+      if (!category.id) {
+        category.id = uuidv4();
+      } else {
+        category.id = String(category.id);
+      }
+      const state = db.getState();
+      const existingIndex = (state.categories || []).findIndex(c => String(c.id) === category.id);
+      const newCategories = [...(state.categories || [])];
+      if (existingIndex >= 0) {
+        newCategories[existingIndex] = { ...newCategories[existingIndex], ...category };
+      } else {
+        newCategories.push(category);
+      }
+      db.updateState({ categories: newCategories });
+      res.json({ success: true, categories: newCategories });
+    } catch (e: any) {
+      res.status(500).json({ success: false, message: e?.message || 'خطا در ذخیره دسته‌بندی' });
     }
-    const state = db.getState();
-    const existingIndex = (state.categories || []).findIndex(c => c.id === category.id);
-    const newCategories = [...(state.categories || [])];
-    if (existingIndex >= 0) {
-      newCategories[existingIndex] = category;
-    } else {
-      newCategories.push(category);
-    }
-    db.updateState({ categories: newCategories });
-    res.json({ success: true, categories: newCategories });
   });
 
   api.delete("/categories/:id", (req, res) => {
-    const state = db.getState();
-    const newCategories = (state.categories || []).filter(c => c.id !== req.params.id);
-    db.updateState({ categories: newCategories });
-    res.json({ success: true });
+    try {
+      const state = db.getState();
+      const targetId = String(req.params.id);
+      const newCategories = (state.categories || []).filter(c => String(c.id) !== targetId);
+      db.updateState({ categories: newCategories });
+      res.json({ success: true, categories: newCategories });
+    } catch (e: any) {
+      res.status(500).json({ success: false, message: e?.message || 'خطا در حذف دسته‌بندی' });
+    }
   });
 
   api.post("/products", (req, res) => {
-    const product = req.body;
-    if (!product.id) {
-      product.id = uuidv4();
-    }
+    try {
+      const product = req.body && typeof req.body === 'object' ? { ...req.body } : null;
+      if (!product || !String(product.name || '').trim()) {
+        return res.status(400).json({ success: false, message: 'نام محصول الزامی است.' });
+      }
+      product.name = String(product.name).trim();
+      if (!product.id) {
+        product.id = uuidv4();
+      } else {
+        product.id = String(product.id);
+      }
 
-    if (product.inboundId !== undefined) {
-      product.inboundId = parseInboundId(product.inboundId);
-    }
+      if (product.inboundId !== undefined) {
+        product.inboundId = parseInboundId(product.inboundId);
+      }
 
-    if (product.limitIp !== undefined) {
-      product.limitIp = parseInt(product.limitIp) || 0;
-    }
+      if (product.limitIp !== undefined) {
+        product.limitIp = parseInt(product.limitIp) || 0;
+      }
 
-    if (product.inboundIds !== undefined) {
-      product.inboundIds = parseInboundIds(product.inboundIds);
-    }
+      if (product.inboundIds !== undefined) {
+        product.inboundIds = parseInboundIds(product.inboundIds);
+      }
 
-    if (product.panel4InboundId !== undefined) {
-      product.panel4InboundId = parseInboundId(product.panel4InboundId);
-    }
+      if (product.panel4InboundId !== undefined) {
+        product.panel4InboundId = parseInboundId(product.panel4InboundId);
+      }
 
-    if (product.panel4InboundIds !== undefined) {
-      product.panel4InboundIds = parseInboundIds(product.panel4InboundIds);
-    }
+      if (product.panel4InboundIds !== undefined) {
+        product.panel4InboundIds = parseInboundIds(product.panel4InboundIds);
+      }
 
-    if (product.panel5InboundId !== undefined) {
-      product.panel5InboundId = parseInboundId(product.panel5InboundId);
-    }
+      if (product.panel5InboundId !== undefined) {
+        product.panel5InboundId = parseInboundId(product.panel5InboundId);
+      }
 
-    if (product.panel5InboundIds !== undefined) {
-      product.panel5InboundIds = parseInboundIds(product.panel5InboundIds);
-    }
+      if (product.panel5InboundIds !== undefined) {
+        product.panel5InboundIds = parseInboundIds(product.panel5InboundIds);
+      }
 
-    if (product.rebeccaInboundTags !== undefined) {
-      product.rebeccaInboundTags = Array.isArray(product.rebeccaInboundTags) ? product.rebeccaInboundTags : [];
-    }
+      if (product.rebeccaInboundTags !== undefined) {
+        product.rebeccaInboundTags = Array.isArray(product.rebeccaInboundTags) ? product.rebeccaInboundTags : [];
+      }
 
-    if (!product.panelType) {
-      product.panelType = 'sanaei';
-    }
+      if (!product.panelType) {
+        product.panelType = 'sanaei';
+      }
 
-    const state = db.getState();
-    const existingIndex = state.products.findIndex(p => p.id === product.id);
-    const newProducts = [...state.products];
-    if (existingIndex >= 0) {
-      newProducts[existingIndex] = product;
-    } else {
-      newProducts.push(product);
+      const state = db.getState();
+      const existingIndex = (state.products || []).findIndex(p => String(p.id) === product.id);
+      const newProducts = [...(state.products || [])];
+      if (existingIndex >= 0) {
+        newProducts[existingIndex] = { ...newProducts[existingIndex], ...product };
+      } else {
+        newProducts.push(product);
+      }
+      db.updateState({ products: newProducts });
+      res.json({ success: true, products: newProducts });
+    } catch (e: any) {
+      res.status(500).json({ success: false, message: e?.message || 'خطا در ذخیره محصول' });
     }
-    db.updateState({ products: newProducts });
-    res.json({ success: true, products: newProducts });
   });
 
   api.post("/products/bulk-update-inbounds", (req, res) => {
-    const { productIds, inboundIds, inboundId, panelType, rebeccaInboundTags, panel4InboundIds, panel5InboundIds } = req.body;
-    if (!Array.isArray(productIds) || productIds.length === 0) {
-      return res.status(400).json({ success: false, message: 'لیست محصولات جهت ویرایش گروهی الزامی است.' });
-    }
-
-    const parsedInboundId = inboundId !== undefined ? parseInboundId(inboundId) : undefined;
-    const parsedInboundIds = inboundIds !== undefined ? parseInboundIds(inboundIds) : undefined;
-    const parsedPanel4Inbounds = panel4InboundIds !== undefined ? parseInboundIds(panel4InboundIds) : undefined;
-    const parsedPanel5Inbounds = panel5InboundIds !== undefined ? parseInboundIds(panel5InboundIds) : undefined;
-    const parsedRebeccaInbounds = rebeccaInboundTags !== undefined ? (Array.isArray(rebeccaInboundTags) ? rebeccaInboundTags : []) : undefined;
-
-    const state = db.getState();
-    const newProducts = state.products.map(p => {
-      if (productIds.includes(p.id)) {
-        const updated: any = { ...p };
-        if (parsedInboundId !== undefined) updated.inboundId = parsedInboundId;
-        if (parsedInboundIds !== undefined) updated.inboundIds = parsedInboundIds;
-        if (parsedPanel4Inbounds !== undefined) updated.panel4InboundIds = parsedPanel4Inbounds;
-        if (parsedPanel5Inbounds !== undefined) updated.panel5InboundIds = parsedPanel5Inbounds;
-        if (parsedRebeccaInbounds !== undefined) updated.rebeccaInboundTags = parsedRebeccaInbounds;
-        if (panelType !== undefined) updated.panelType = panelType;
-        return updated;
+    try {
+      const { productIds, inboundIds, inboundId, panelType, rebeccaInboundTags, panel4InboundIds, panel5InboundIds } = req.body || {};
+      if (!Array.isArray(productIds) || productIds.length === 0) {
+        return res.status(400).json({ success: false, message: 'لیست محصولات جهت ویرایش گروهی الزامی است.' });
       }
-      return p;
-    });
 
-    db.updateState({ products: newProducts });
-    res.json({ success: true, products: newProducts });
+      const parsedInboundId = inboundId !== undefined ? parseInboundId(inboundId) : undefined;
+      const parsedInboundIds = inboundIds !== undefined ? parseInboundIds(inboundIds) : undefined;
+      const parsedPanel4Inbounds = panel4InboundIds !== undefined ? parseInboundIds(panel4InboundIds) : undefined;
+      const parsedPanel5Inbounds = panel5InboundIds !== undefined ? parseInboundIds(panel5InboundIds) : undefined;
+      const parsedRebeccaInbounds = rebeccaInboundTags !== undefined ? (Array.isArray(rebeccaInboundTags) ? rebeccaInboundTags : []) : undefined;
+
+      const state = db.getState();
+      const newProducts = (state.products || []).map(p => {
+        if (productIds.includes(p.id)) {
+          const updated: any = { ...p };
+          if (parsedInboundId !== undefined) updated.inboundId = parsedInboundId;
+          if (parsedInboundIds !== undefined) updated.inboundIds = parsedInboundIds;
+          if (parsedPanel4Inbounds !== undefined) updated.panel4InboundIds = parsedPanel4Inbounds;
+          if (parsedPanel5Inbounds !== undefined) updated.panel5InboundIds = parsedPanel5Inbounds;
+          if (parsedRebeccaInbounds !== undefined) updated.rebeccaInboundTags = parsedRebeccaInbounds;
+          if (panelType !== undefined) updated.panelType = panelType;
+          return updated;
+        }
+        return p;
+      });
+
+      db.updateState({ products: newProducts });
+      res.json({ success: true, products: newProducts });
+    } catch (e: any) {
+      res.status(500).json({ success: false, message: e?.message || 'خطا در ویرایش گروهی محصولات' });
+    }
   });
 
   api.delete("/products/:id", (req, res) => {
-    const state = db.getState();
-    const newProducts = state.products.filter(p => p.id !== req.params.id);
-    db.updateState({ products: newProducts });
-    res.json({ success: true });
+    try {
+      const state = db.getState();
+      const targetId = String(req.params.id);
+      const newProducts = (state.products || []).filter(p => String(p.id) !== targetId);
+      db.updateState({ products: newProducts });
+      res.json({ success: true, products: newProducts });
+    } catch (e: any) {
+      res.status(500).json({ success: false, message: e?.message || 'خطا در حذف محصول' });
+    }
   });
 
   api.post("/users/:chatId/charge", (req, res) => {
@@ -4192,6 +4226,15 @@ async function startServer() {
   process.once('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
   process.once('SIGINT', () => handleGracefulShutdown('SIGINT'));
 
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    console.error('[Express Unhandled Error]:', err?.message || err);
+    if (res.headersSent) return next(err);
+    res.status(err?.status || 500).json({
+      success: false,
+      message: err?.message || 'خطای داخلی سرور'
+    });
+  });
+
   function startListening() {
     const httpServer = app.listen(currentPort, "0.0.0.0", () => {
       activeHttpServer = httpServer;
@@ -4208,9 +4251,9 @@ async function startServer() {
       }, 6000);
     });
 
-    // Prevent Node's 5s default keepAliveTimeout from causing intermittent 502/503 connection resets behind VPNs & proxies
-    httpServer.keepAliveTimeout = 65000;
-    httpServer.headersTimeout = 66000;
+    // Tune keepAliveTimeout below typical mobile VPN NAT idle timeouts so Chrome doesn't reuse half-open sockets
+    httpServer.keepAliveTimeout = 15000;
+    httpServer.headersTimeout = 16000;
     httpServer.requestTimeout = 120000;
 
     httpServer.on('error', (err: any) => {

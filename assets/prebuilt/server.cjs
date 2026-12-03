@@ -102797,102 +102797,136 @@ async function startServer() {
     }
   });
   api.post("/categories", (req, res) => {
-    const category = req.body;
-    if (!category.id) {
-      category.id = v4_default();
+    try {
+      const category = req.body && typeof req.body === "object" ? { ...req.body } : null;
+      if (!category || !String(category.name || "").trim()) {
+        return res.status(400).json({ success: false, message: "\u0646\u0627\u0645 \u062F\u0633\u062A\u0647\u200C\u0628\u0646\u062F\u06CC \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A." });
+      }
+      category.name = String(category.name).trim();
+      if (!category.id) {
+        category.id = v4_default();
+      } else {
+        category.id = String(category.id);
+      }
+      const state = db.getState();
+      const existingIndex = (state.categories || []).findIndex((c) => String(c.id) === category.id);
+      const newCategories = [...state.categories || []];
+      if (existingIndex >= 0) {
+        newCategories[existingIndex] = { ...newCategories[existingIndex], ...category };
+      } else {
+        newCategories.push(category);
+      }
+      db.updateState({ categories: newCategories });
+      res.json({ success: true, categories: newCategories });
+    } catch (e) {
+      res.status(500).json({ success: false, message: e?.message || "\u062E\u0637\u0627 \u062F\u0631 \u0630\u062E\u06CC\u0631\u0647 \u062F\u0633\u062A\u0647\u200C\u0628\u0646\u062F\u06CC" });
     }
-    const state = db.getState();
-    const existingIndex = (state.categories || []).findIndex((c) => c.id === category.id);
-    const newCategories = [...state.categories || []];
-    if (existingIndex >= 0) {
-      newCategories[existingIndex] = category;
-    } else {
-      newCategories.push(category);
-    }
-    db.updateState({ categories: newCategories });
-    res.json({ success: true, categories: newCategories });
   });
   api.delete("/categories/:id", (req, res) => {
-    const state = db.getState();
-    const newCategories = (state.categories || []).filter((c) => c.id !== req.params.id);
-    db.updateState({ categories: newCategories });
-    res.json({ success: true });
+    try {
+      const state = db.getState();
+      const targetId = String(req.params.id);
+      const newCategories = (state.categories || []).filter((c) => String(c.id) !== targetId);
+      db.updateState({ categories: newCategories });
+      res.json({ success: true, categories: newCategories });
+    } catch (e) {
+      res.status(500).json({ success: false, message: e?.message || "\u062E\u0637\u0627 \u062F\u0631 \u062D\u0630\u0641 \u062F\u0633\u062A\u0647\u200C\u0628\u0646\u062F\u06CC" });
+    }
   });
   api.post("/products", (req, res) => {
-    const product = req.body;
-    if (!product.id) {
-      product.id = v4_default();
+    try {
+      const product = req.body && typeof req.body === "object" ? { ...req.body } : null;
+      if (!product || !String(product.name || "").trim()) {
+        return res.status(400).json({ success: false, message: "\u0646\u0627\u0645 \u0645\u062D\u0635\u0648\u0644 \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A." });
+      }
+      product.name = String(product.name).trim();
+      if (!product.id) {
+        product.id = v4_default();
+      } else {
+        product.id = String(product.id);
+      }
+      if (product.inboundId !== void 0) {
+        product.inboundId = parseInboundId(product.inboundId);
+      }
+      if (product.limitIp !== void 0) {
+        product.limitIp = parseInt(product.limitIp) || 0;
+      }
+      if (product.inboundIds !== void 0) {
+        product.inboundIds = parseInboundIds(product.inboundIds);
+      }
+      if (product.panel4InboundId !== void 0) {
+        product.panel4InboundId = parseInboundId(product.panel4InboundId);
+      }
+      if (product.panel4InboundIds !== void 0) {
+        product.panel4InboundIds = parseInboundIds(product.panel4InboundIds);
+      }
+      if (product.panel5InboundId !== void 0) {
+        product.panel5InboundId = parseInboundId(product.panel5InboundId);
+      }
+      if (product.panel5InboundIds !== void 0) {
+        product.panel5InboundIds = parseInboundIds(product.panel5InboundIds);
+      }
+      if (product.rebeccaInboundTags !== void 0) {
+        product.rebeccaInboundTags = Array.isArray(product.rebeccaInboundTags) ? product.rebeccaInboundTags : [];
+      }
+      if (!product.panelType) {
+        product.panelType = "sanaei";
+      }
+      const state = db.getState();
+      const existingIndex = (state.products || []).findIndex((p) => String(p.id) === product.id);
+      const newProducts = [...state.products || []];
+      if (existingIndex >= 0) {
+        newProducts[existingIndex] = { ...newProducts[existingIndex], ...product };
+      } else {
+        newProducts.push(product);
+      }
+      db.updateState({ products: newProducts });
+      res.json({ success: true, products: newProducts });
+    } catch (e) {
+      res.status(500).json({ success: false, message: e?.message || "\u062E\u0637\u0627 \u062F\u0631 \u0630\u062E\u06CC\u0631\u0647 \u0645\u062D\u0635\u0648\u0644" });
     }
-    if (product.inboundId !== void 0) {
-      product.inboundId = parseInboundId(product.inboundId);
-    }
-    if (product.limitIp !== void 0) {
-      product.limitIp = parseInt(product.limitIp) || 0;
-    }
-    if (product.inboundIds !== void 0) {
-      product.inboundIds = parseInboundIds(product.inboundIds);
-    }
-    if (product.panel4InboundId !== void 0) {
-      product.panel4InboundId = parseInboundId(product.panel4InboundId);
-    }
-    if (product.panel4InboundIds !== void 0) {
-      product.panel4InboundIds = parseInboundIds(product.panel4InboundIds);
-    }
-    if (product.panel5InboundId !== void 0) {
-      product.panel5InboundId = parseInboundId(product.panel5InboundId);
-    }
-    if (product.panel5InboundIds !== void 0) {
-      product.panel5InboundIds = parseInboundIds(product.panel5InboundIds);
-    }
-    if (product.rebeccaInboundTags !== void 0) {
-      product.rebeccaInboundTags = Array.isArray(product.rebeccaInboundTags) ? product.rebeccaInboundTags : [];
-    }
-    if (!product.panelType) {
-      product.panelType = "sanaei";
-    }
-    const state = db.getState();
-    const existingIndex = state.products.findIndex((p) => p.id === product.id);
-    const newProducts = [...state.products];
-    if (existingIndex >= 0) {
-      newProducts[existingIndex] = product;
-    } else {
-      newProducts.push(product);
-    }
-    db.updateState({ products: newProducts });
-    res.json({ success: true, products: newProducts });
   });
   api.post("/products/bulk-update-inbounds", (req, res) => {
-    const { productIds, inboundIds, inboundId, panelType, rebeccaInboundTags, panel4InboundIds, panel5InboundIds } = req.body;
-    if (!Array.isArray(productIds) || productIds.length === 0) {
-      return res.status(400).json({ success: false, message: "\u0644\u06CC\u0633\u062A \u0645\u062D\u0635\u0648\u0644\u0627\u062A \u062C\u0647\u062A \u0648\u06CC\u0631\u0627\u06CC\u0634 \u06AF\u0631\u0648\u0647\u06CC \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A." });
-    }
-    const parsedInboundId = inboundId !== void 0 ? parseInboundId(inboundId) : void 0;
-    const parsedInboundIds = inboundIds !== void 0 ? parseInboundIds(inboundIds) : void 0;
-    const parsedPanel4Inbounds = panel4InboundIds !== void 0 ? parseInboundIds(panel4InboundIds) : void 0;
-    const parsedPanel5Inbounds = panel5InboundIds !== void 0 ? parseInboundIds(panel5InboundIds) : void 0;
-    const parsedRebeccaInbounds = rebeccaInboundTags !== void 0 ? Array.isArray(rebeccaInboundTags) ? rebeccaInboundTags : [] : void 0;
-    const state = db.getState();
-    const newProducts = state.products.map((p) => {
-      if (productIds.includes(p.id)) {
-        const updated = { ...p };
-        if (parsedInboundId !== void 0) updated.inboundId = parsedInboundId;
-        if (parsedInboundIds !== void 0) updated.inboundIds = parsedInboundIds;
-        if (parsedPanel4Inbounds !== void 0) updated.panel4InboundIds = parsedPanel4Inbounds;
-        if (parsedPanel5Inbounds !== void 0) updated.panel5InboundIds = parsedPanel5Inbounds;
-        if (parsedRebeccaInbounds !== void 0) updated.rebeccaInboundTags = parsedRebeccaInbounds;
-        if (panelType !== void 0) updated.panelType = panelType;
-        return updated;
+    try {
+      const { productIds, inboundIds, inboundId, panelType, rebeccaInboundTags, panel4InboundIds, panel5InboundIds } = req.body || {};
+      if (!Array.isArray(productIds) || productIds.length === 0) {
+        return res.status(400).json({ success: false, message: "\u0644\u06CC\u0633\u062A \u0645\u062D\u0635\u0648\u0644\u0627\u062A \u062C\u0647\u062A \u0648\u06CC\u0631\u0627\u06CC\u0634 \u06AF\u0631\u0648\u0647\u06CC \u0627\u0644\u0632\u0627\u0645\u06CC \u0627\u0633\u062A." });
       }
-      return p;
-    });
-    db.updateState({ products: newProducts });
-    res.json({ success: true, products: newProducts });
+      const parsedInboundId = inboundId !== void 0 ? parseInboundId(inboundId) : void 0;
+      const parsedInboundIds = inboundIds !== void 0 ? parseInboundIds(inboundIds) : void 0;
+      const parsedPanel4Inbounds = panel4InboundIds !== void 0 ? parseInboundIds(panel4InboundIds) : void 0;
+      const parsedPanel5Inbounds = panel5InboundIds !== void 0 ? parseInboundIds(panel5InboundIds) : void 0;
+      const parsedRebeccaInbounds = rebeccaInboundTags !== void 0 ? Array.isArray(rebeccaInboundTags) ? rebeccaInboundTags : [] : void 0;
+      const state = db.getState();
+      const newProducts = (state.products || []).map((p) => {
+        if (productIds.includes(p.id)) {
+          const updated = { ...p };
+          if (parsedInboundId !== void 0) updated.inboundId = parsedInboundId;
+          if (parsedInboundIds !== void 0) updated.inboundIds = parsedInboundIds;
+          if (parsedPanel4Inbounds !== void 0) updated.panel4InboundIds = parsedPanel4Inbounds;
+          if (parsedPanel5Inbounds !== void 0) updated.panel5InboundIds = parsedPanel5Inbounds;
+          if (parsedRebeccaInbounds !== void 0) updated.rebeccaInboundTags = parsedRebeccaInbounds;
+          if (panelType !== void 0) updated.panelType = panelType;
+          return updated;
+        }
+        return p;
+      });
+      db.updateState({ products: newProducts });
+      res.json({ success: true, products: newProducts });
+    } catch (e) {
+      res.status(500).json({ success: false, message: e?.message || "\u062E\u0637\u0627 \u062F\u0631 \u0648\u06CC\u0631\u0627\u06CC\u0634 \u06AF\u0631\u0648\u0647\u06CC \u0645\u062D\u0635\u0648\u0644\u0627\u062A" });
+    }
   });
   api.delete("/products/:id", (req, res) => {
-    const state = db.getState();
-    const newProducts = state.products.filter((p) => p.id !== req.params.id);
-    db.updateState({ products: newProducts });
-    res.json({ success: true });
+    try {
+      const state = db.getState();
+      const targetId = String(req.params.id);
+      const newProducts = (state.products || []).filter((p) => String(p.id) !== targetId);
+      db.updateState({ products: newProducts });
+      res.json({ success: true, products: newProducts });
+    } catch (e) {
+      res.status(500).json({ success: false, message: e?.message || "\u062E\u0637\u0627 \u062F\u0631 \u062D\u0630\u0641 \u0645\u062D\u0635\u0648\u0644" });
+    }
   });
   api.post("/users/:chatId/charge", (req, res) => {
     const { amount } = req.body;
@@ -105450,6 +105484,14 @@ async function startServer() {
   };
   process.once("SIGTERM", () => handleGracefulShutdown("SIGTERM"));
   process.once("SIGINT", () => handleGracefulShutdown("SIGINT"));
+  app.use((err, req, res, next) => {
+    console.error("[Express Unhandled Error]:", err?.message || err);
+    if (res.headersSent) return next(err);
+    res.status(err?.status || 500).json({
+      success: false,
+      message: err?.message || "\u062E\u0637\u0627\u06CC \u062F\u0627\u062E\u0644\u06CC \u0633\u0631\u0648\u0631"
+    });
+  });
   function startListening() {
     const httpServer = app.listen(currentPort, "0.0.0.0", () => {
       activeHttpServer = httpServer;
@@ -105464,8 +105506,8 @@ async function startServer() {
         });
       }, 6e3);
     });
-    httpServer.keepAliveTimeout = 65e3;
-    httpServer.headersTimeout = 66e3;
+    httpServer.keepAliveTimeout = 15e3;
+    httpServer.headersTimeout = 16e3;
     httpServer.requestTimeout = 12e4;
     httpServer.on("error", (err) => {
       if (err && err.code === "EADDRINUSE") {
