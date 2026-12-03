@@ -310,15 +310,15 @@ do_fresh_install() {
     pm2 delete "sanaei-bot" 2>/dev/null || true
     PORT=$PANEL_PORT NODE_ENV=production pm2 start "$APP_DIR/dist/server.cjs" \
       --name "sanaei-bot" -f --cwd "$APP_DIR" \
-      --node-args="--max-old-space-size=512" \
-      --max-memory-restart 460M \
+      --node-args="--max-old-space-size=448" \
+      --max-memory-restart 750M \
       --restart-delay 2000 \
       --max-restarts 50 || \
     PORT=$PANEL_PORT NODE_ENV=production pm2 start "$APP_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$APP_DIR"
     pm2 save 2>/dev/null || true
     pm2 startup 2>/dev/null || true
   else
-    PORT=$PANEL_PORT NODE_ENV=production nohup node --max-old-space-size=512 "$APP_DIR/dist/server.cjs" > bot_output.log 2>&1 &
+    PORT=$PANEL_PORT NODE_ENV=production nohup node --max-old-space-size=448 "$APP_DIR/dist/server.cjs" > bot_output.log 2>&1 &
   fi
 
   sleep 3
@@ -326,7 +326,7 @@ do_fresh_install() {
   pm2 status sanaei-bot 2>/dev/null || true
   pm2 logs sanaei-bot --lines 15 --nostream 2>/dev/null || true
 
-  SERVER_IP=$(curl -s4 ifconfig.me || curl -s4 icanhazip.com || echo "YOUR_SERVER_IP")
+  SERVER_IP=$(curl -s4 --max-time 3 ifconfig.me || curl -s4 --max-time 3 icanhazip.com || echo "YOUR_SERVER_IP")
 
   echo -e "\n${GREEN}=============================================${NC}"
   echo -e "${GREEN}🎉 Fresh installation completed successfully!${NC}"
@@ -492,14 +492,14 @@ do_update() {
     pm2 delete "sanaei-bot" 2>/dev/null || true
     PORT=$PORT_VAL NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" \
       --name "sanaei-bot" -f --cwd "$TARGET_DIR" \
-      --node-args="--max-old-space-size=512" \
-      --max-memory-restart 460M \
+      --node-args="--max-old-space-size=448" \
+      --max-memory-restart 750M \
       --restart-delay 2000 \
       --max-restarts 50 || \
     PORT=$PORT_VAL NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$TARGET_DIR"
     pm2 save 2>/dev/null || true
     HEALTH_OK=0
-    for i in 1 2 3 4 5 6 7 8 9 10; do
+    for i in $(seq 1 15); do
       sleep 1
       if curl -fsS --max-time 2 "http://127.0.0.1:${PORT_VAL}/api/health" >/dev/null 2>&1; then
         HEALTH_OK=1
@@ -509,18 +509,18 @@ do_update() {
     pm2 status sanaei-bot 2>/dev/null || true
     if [ "$HEALTH_OK" -eq 1 ]; then
       echo -e "${GREEN}✅ Health Check PASSED: Panel & Bot are LIVE on port ${PORT_VAL}!${NC}"
+      echo -e "\n${GREEN}=============================================${NC}"
+      echo -e "${GREEN}🎉 Update completed successfully!${NC}"
+      echo -e "🔧 View live logs with: ${YELLOW}pm2 logs sanaei-bot${NC}"
+      echo -e "${GREEN}=============================================${NC}"
     else
-      echo -e "${RED}⚠️ Health Check FAILED on port ${PORT_VAL}. Recent logs:${NC}"
-      pm2 logs sanaei-bot --lines 30 --nostream 2>/dev/null || true
+      echo -e "${RED}❌ Health Check FAILED on port ${PORT_VAL}. Recent logs:${NC}"
+      ss -tulpn 2>/dev/null | grep ":${PORT_VAL} " || true
+      pm2 logs sanaei-bot --lines 35 --nostream 2>/dev/null || true
     fi
   else
-    PORT=$PORT_VAL NODE_ENV=production nohup node --max-old-space-size=512 "$TARGET_DIR/dist/server.cjs" > bot_output.log 2>&1 &
+    PORT=$PORT_VAL NODE_ENV=production nohup node --max-old-space-size=448 "$TARGET_DIR/dist/server.cjs" > bot_output.log 2>&1 &
   fi
-
-  echo -e "\n${GREEN}=============================================${NC}"
-  echo -e "${GREEN}🎉 Update completed successfully!${NC}"
-  echo -e "🔧 View live logs with: ${YELLOW}pm2 logs sanaei-bot${NC}"
-  echo -e "${GREEN}=============================================${NC}"
 }
 
 do_restart() {
@@ -561,14 +561,14 @@ do_restart() {
     pm2 delete "sanaei-bot" 2>/dev/null || true
     PORT=$PORT_VAL NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" \
       --name "sanaei-bot" -f --cwd "$TARGET_DIR" \
-      --node-args="--max-old-space-size=512" \
-      --max-memory-restart 460M \
+      --node-args="--max-old-space-size=448" \
+      --max-memory-restart 750M \
       --restart-delay 2000 \
       --max-restarts 50 || \
     PORT=$PORT_VAL NODE_ENV=production pm2 start "$TARGET_DIR/dist/server.cjs" --name "sanaei-bot" -f --cwd "$TARGET_DIR"
     pm2 save 2>/dev/null || true
     HEALTH_OK=0
-    for i in 1 2 3 4 5 6 7 8 9 10; do
+    for i in $(seq 1 15); do
       sleep 1
       if curl -fsS --max-time 2 "http://127.0.0.1:${PORT_VAL}/api/health" >/dev/null 2>&1; then
         HEALTH_OK=1
@@ -579,11 +579,12 @@ do_restart() {
     if [ "$HEALTH_OK" -eq 1 ]; then
       echo -e "${GREEN}✅ Bot & Panel are ONLINE under PM2 on port ${PORT_VAL}.${NC}"
     else
-      echo -e "${RED}⚠️ Health check failed on port ${PORT_VAL}. Recent logs:${NC}"
-      pm2 logs sanaei-bot --lines 30 --nostream 2>/dev/null || true
+      echo -e "${RED}❌ Health check failed on port ${PORT_VAL}. Recent logs:${NC}"
+      ss -tulpn 2>/dev/null | grep ":${PORT_VAL} " || true
+      pm2 logs sanaei-bot --lines 35 --nostream 2>/dev/null || true
     fi
   else
-    PORT=$PORT_VAL NODE_ENV=production nohup node --max-old-space-size=512 "$TARGET_DIR/dist/server.cjs" > bot_output.log 2>&1 &
+    PORT=$PORT_VAL NODE_ENV=production nohup node --max-old-space-size=448 "$TARGET_DIR/dist/server.cjs" > bot_output.log 2>&1 &
     echo -e "${GREEN}✅ Bot service started in background on port ${PORT_VAL}.${NC}"
   fi
 }

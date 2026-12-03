@@ -68,7 +68,7 @@ export default function App() {
             {!sidebarCollapsed && (
               <div className="flex flex-col whitespace-nowrap overflow-hidden">
                 <span className="text-white font-bold text-base tracking-tight truncate">مدیریت پنل هوشمند</span>
-                <span className="text-xs text-indigo-400 font-medium truncate">مدیریت ۴ پنل (سنایی، ربکا، اوشن، پنل ۴)</span>
+                <span className="text-xs text-indigo-400 font-medium truncate">مدیریت ۵ پنل (سنایی، ربکا، اوشن، ۴ و ۵)</span>
               </div>
             )}
           </div>
@@ -4085,49 +4085,37 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
   };
 
   useEffect(() => {
+    let cancelled = false;
+    const loadPanelInboundsStaggered = async () => {
+      const endpoints: Array<[string, (items: any[]) => void]> = [
+        ['/api/xui-inbounds', setInbounds],
+        ['/api/rebecca-inbounds', setRebeccaInbounds],
+        ['/api/panel4-inbounds', setPanel4Inbounds],
+        ['/api/panel5-inbounds', setPanel5Inbounds],
+      ];
+      for (const [url, setter] of endpoints) {
+        if (cancelled) return;
+        try {
+          const r = await fetch(url);
+          const data = await r.json().catch(() => null);
+          if (!cancelled && data?.success) {
+            setter(data.inbounds || []);
+          }
+        } catch {}
+        await new Promise(resolve => setTimeout(resolve, 150));
+      }
+    };
+
     loadProductsData(0, false).finally(() => {
       productsMountedRef.current = true;
+      if (!cancelled) {
+        loadPanelInboundsStaggered();
+      }
     });
-    
-    // Fetch Sanaei inbounds
-    fetch('/api/xui-inbounds')
-      .then(r => r.json())
-      .then(data => {
-        if (data && data.success) {
-          setInbounds(data.inbounds || []);
-        }
-      })
-      .catch(() => {});
 
-    // Fetch Rebecca inbounds
-    fetch('/api/rebecca-inbounds')
-      .then(r => r.json())
-      .then(data => {
-        if (data && data.success) {
-          setRebeccaInbounds(data.inbounds || []);
-        }
-      })
-      .catch(() => {});
-
-    // Fetch Panel 4 inbounds
-    fetch('/api/panel4-inbounds')
-      .then(r => r.json())
-      .then(data => {
-        if (data && data.success) {
-          setPanel4Inbounds(data.inbounds || []);
-        }
-      })
-      .catch(() => {});
-
-    // Fetch Panel 5 (PasarGuard) groups
-    fetch('/api/panel5-inbounds')
-      .then(r => r.json())
-      .then(data => {
-        if (data && data.success) {
-          setPanel5Inbounds(data.inbounds || []);
-        }
-      })
-      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -4375,7 +4363,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
        </div>
 
        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 mb-8">
-         <h2 className="text-lg font-bold mb-4 flex items-center gap-2"><Plus className="w-5 h-5 text-indigo-600"/> {editingProductId ? 'ویرایش و اصلاح جزئیات محصول انتخابی' : 'تعریف پکیج و محصول جدید (سازگار با سنایی و ربکا)'}</h2>
+         <h2 className="text-lg font-bold mb-4 flex items-center gap-2"><Plus className="w-5 h-5 text-indigo-600"/> {editingProductId ? 'ویرایش و اصلاح جزئیات محصول انتخابی' : 'تعریف پکیج و محصول جدید (سنایی، ربکا، اوشن، پنل ۴ و ۵)'}</h2>
          
          <div className="space-y-4">
            {/* Panel Selection Selector */}
