@@ -732,23 +732,23 @@ async function startServer() {
     try {
       const { url, username, password, apiKey, subUrlBase } = req.body || {};
       const savedP5 = db.getState().panel5 || {};
-      const resolvedPassword = (!password || password === '********') ? savedP5.password : password;
-      const resolvedApiKey = (!apiKey || apiKey === '********') ? savedP5.apiKey : apiKey;
-      let result;
-      if (url && (username || resolvedApiKey)) {
-        result = await panel5.testConnection({
-          url,
-          username,
-          password: resolvedPassword,
-          apiKey: resolvedApiKey,
-          subUrlBase: subUrlBase !== undefined ? subUrlBase : savedP5.subUrlBase
-        });
-      } else {
-        result = await panel5.testConnection();
-      }
+      const effectiveUrl = (url && String(url).trim()) ? String(url).trim() : savedP5.url;
+      const effectiveUsername = (username !== undefined && String(username).trim()) ? String(username).trim() : savedP5.username;
+      const resolvedPassword = (!password || password === '********') ? savedP5.password : String(password).trim();
+      const resolvedApiKey = (!apiKey || apiKey === '********') ? savedP5.apiKey : String(apiKey).trim();
+      const effectiveSubBase = (subUrlBase !== undefined && String(subUrlBase).trim()) ? String(subUrlBase).trim() : savedP5.subUrlBase;
+      const result = await panel5.testConnection({
+        ...savedP5,
+        url: effectiveUrl,
+        username: effectiveUsername,
+        password: resolvedPassword,
+        apiKey: resolvedApiKey,
+        subUrlBase: effectiveSubBase,
+        enabled: true
+      });
       res.json(result);
     } catch (e: any) {
-      res.json({ success: false, message: e.message });
+      res.json({ success: false, message: e.message || 'خطا در تست اتصال پنل ۵' });
     }
   });
 
@@ -776,9 +776,15 @@ async function startServer() {
         panel5.getAdminInfo(),
         panel5.getSystemStats()
       ]);
+      if (!adminInfo && !systemStats) {
+        return res.json({
+          success: false,
+          message: 'امکان دریافت آمار نماینده از پنل ۵ وجود ندارد. ابتدا اتصال پنل ۵ را بررسی و ذخیره کنید.'
+        });
+      }
       res.json({ success: true, adminInfo, systemStats });
     } catch (e: any) {
-      res.status(400).json({ success: false, message: e.message });
+      res.json({ success: false, message: e.message || 'خطا در دریافت آمار پنل ۵' });
     }
   });
 

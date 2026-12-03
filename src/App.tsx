@@ -1278,15 +1278,44 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     }
   };
 
+  const fetchPanel5JsonWithRetry = async (url: string, options?: RequestInit, retries: number = 2) => {
+    let lastError: any = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const res = await fetch(url, { cache: 'no-store', ...options });
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < retries) {
+          await fetch('/api/health', { cache: 'no-store' }).catch(() => {});
+          await new Promise(r => setTimeout(r, 700));
+          continue;
+        }
+        const rawText = await res.text();
+        let data: any = null;
+        try {
+          data = rawText ? JSON.parse(rawText) : null;
+        } catch {
+          data = null;
+        }
+        return { res, data, rawText };
+      } catch (err: any) {
+        lastError = err;
+        if (attempt < retries) {
+          await fetch('/api/health', { cache: 'no-store' }).catch(() => {});
+          await new Promise(r => setTimeout(r, 700));
+          continue;
+        }
+      }
+    }
+    throw lastError || new Error('ارتباط با سرور برقرار نشد');
+  };
+
   const savePanel5Settings = async () => {
     setPanel5Saving(true);
     try {
-      const res = await fetch('/api/update-panel5', {
+      const { res, data } = await fetchPanel5JsonWithRetry('/api/update-panel5', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(state.panel5 || {})
       });
-      const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         alert('✅ تنظیمات پنل ۵ (پاسارگاد) با موفقیت ذخیره شد.');
         const stateRes = await fetch('/api/state?slim=1', { cache: 'no-store' });
@@ -1300,7 +1329,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
         alert('❌ خطا در ذخیره پنل ۵: ' + (data?.message || `کد ${res.status}`));
       }
     } catch (e: any) {
-      alert('خطای شبکه: ' + e.message);
+      alert('خطای شبکه در ارتباط با سرور پنل: ' + (e?.message || 'Failed to fetch'));
     } finally {
       setPanel5Saving(false);
     }
@@ -1310,20 +1339,33 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     setPanel5Testing(true);
     setPanel5TestResult(null);
     try {
-      const res = await fetch('/api/test-panel5-connection', {
+      const { res, data } = await fetchPanel5JsonWithRetry('/api/test-panel5-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(state.panel5 || {})
       });
-      const data = await res.json();
+      if (!data) {
+        setPanel5TestResult({
+          success: false,
+          message: `پاسخ نامعتبر از سرور (${res.status}). اگر روی VPS هستید دستور bash update.sh را اجرا کنید.`
+        });
+        return;
+      }
       setPanel5TestResult(data);
       if (data.success) {
-        if (data.inbounds) setPanel5Inbounds(data.inbounds);
-        loadPanel5Inbounds();
-        loadPanel5Info();
+        if (Array.isArray(data.inbounds)) setPanel5Inbounds(data.inbounds);
+        else loadPanel5Inbounds();
+        if (data.adminInfo || data.systemStats) {
+          setPanel5Info({ adminInfo: data.adminInfo, systemStats: data.systemStats });
+        } else {
+          loadPanel5Info();
+        }
       }
     } catch (e: any) {
-      setPanel5TestResult({ success: false, message: 'خطای شبکه: ' + e.message });
+      setPanel5TestResult({
+        success: false,
+        message: 'خطای شبکه در ارتباط با سرور ربات (' + (e?.message || 'Failed to fetch') + '). لطفاً اتصال اینترنت/VPN را بررسی کرده و دوباره امتحان کنید یا صفحه را رفرش نمایید.'
+      });
     } finally {
       setPanel5Testing(false);
     }
@@ -1332,13 +1374,15 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
   const loadPanel5Inbounds = async () => {
     setPanel5LoadingInbounds(true);
     try {
-      const res = await fetch('/api/panel5-inbounds');
-      const data = await res.json();
-      if (data.success) {
+      const { data } = await fetchPanel5JsonWithRetry('/api/panel5-inbounds');
+      if (data?.success) {
         setPanel5Inbounds(data.inbounds || []);
+      } else if (data?.message) {
+        setPanel5TestResult({ success: false, message: data.message });
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error('Error fetching Panel 5 groups:', e);
+      setPanel5TestResult({ success: false, message: 'خطای شبکه در دریافت گروه‌های پنل ۵: ' + (e?.message || 'Failed to fetch') });
     } finally {
       setPanel5LoadingInbounds(false);
     }
@@ -1347,13 +1391,15 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
   const loadPanel5Info = async () => {
     setPanel5LoadingInfo(true);
     try {
-      const res = await fetch('/api/panel5-info');
-      const data = await res.json();
-      if (data.success) {
+      const { data } = await fetchPanel5JsonWithRetry('/api/panel5-info');
+      if (data?.success) {
         setPanel5Info(data);
+      } else if (data?.message) {
+        setPanel5TestResult({ success: false, message: data.message });
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error('Error fetching Panel 5 info:', e);
+      setPanel5TestResult({ success: false, message: 'خطای شبکه در دریافت آمار پنل ۵: ' + (e?.message || 'Failed to fetch') });
     } finally {
       setPanel5LoadingInfo(false);
     }
@@ -2543,44 +2589,56 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
             </div>
 
             {/* Admin Quota & System Stats */}
-            {panel5Info?.admin && (
-              <div className="p-4 bg-teal-50/70 rounded-xl border border-teal-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-teal-950">🛡️ وضعیت حساب و سهمیه پنل ۵ ({panel5Info.admin.username})</h3>
-                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800">
-                    {panel5Info.admin.is_disabled ? 'غیرفعال' : 'فعال'}
-                  </span>
+            {(() => {
+              const p5Admin = panel5Info?.adminInfo || panel5Info?.admin;
+              const p5Sys = panel5Info?.systemStats || panel5Info?.system;
+              if (!p5Admin) return null;
+              const totalQuota = p5Admin.data_limit ?? p5Admin.usage_limit ?? 0;
+              const usedQuota = p5Admin.used_traffic ?? p5Admin.lifetime_used_traffic ?? 0;
+              const remainingQuota = p5Admin.remaining_traffic !== null && p5Admin.remaining_traffic !== undefined
+                ? p5Admin.remaining_traffic
+                : (totalQuota > 0 ? Math.max(0, totalQuota - usedQuota) : null);
+              return (
+                <div className="p-4 bg-teal-50/70 rounded-xl border border-teal-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-teal-950">🛡️ وضعیت حساب و سهمیه پنل ۵ ({p5Admin.username})</h3>
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800">
+                      {p5Admin.is_disabled ? 'غیرفعال' : 'فعال'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center pt-1">
+                    <div className="bg-white p-2.5 rounded-xl border border-teal-100">
+                      <p className="text-[11px] text-slate-500">سهمیه باقیمانده</p>
+                      <p className="text-sm font-bold font-mono text-emerald-700 mt-0.5">
+                        {remainingQuota !== null
+                          ? `${(remainingQuota / (1024 * 1024 * 1024)).toFixed(2)} GB`
+                          : 'نامحدود'}
+                      </p>
+                    </div>
+                    <div className="bg-white p-2.5 rounded-xl border border-teal-100">
+                      <p className="text-[11px] text-slate-500">سقف کل سهمیه</p>
+                      <p className="text-sm font-bold font-mono text-slate-800 mt-0.5">
+                        {totalQuota > 0 ? `${(totalQuota / (1024 * 1024 * 1024)).toFixed(2)} GB` : 'نامحدود'}
+                      </p>
+                    </div>
+                    <div className="bg-white p-2.5 rounded-xl border border-teal-100">
+                      <p className="text-[11px] text-slate-500">کل مصرف ثبت‌شده</p>
+                      <p className="text-sm font-bold font-mono text-amber-700 mt-0.5">
+                        {`${(usedQuota / (1024 * 1024 * 1024)).toFixed(2)} GB`}
+                      </p>
+                    </div>
+                    <div className="bg-white p-2.5 rounded-xl border border-teal-100">
+                      <p className="text-[11px] text-slate-500">کاربران / آنلاین</p>
+                      <p className="text-sm font-bold font-mono text-indigo-700 mt-0.5">
+                        {p5Sys
+                          ? `${p5Sys.active_users ?? p5Sys.users_active ?? p5Sys.total_user ?? 0} / ${p5Sys.online_users ?? 0}`
+                          : (p5Admin.total_users ?? p5Admin.users_count ?? '—')}
+                      </p>
+                    </div>
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center pt-1">
-                  <div className="bg-white p-2.5 rounded-xl border border-teal-100">
-                    <p className="text-[11px] text-slate-500">سهمیه باقیمانده</p>
-                    <p className="text-sm font-bold font-mono text-emerald-700 mt-0.5">
-                      {panel5Info.admin.remaining_traffic !== null && panel5Info.admin.remaining_traffic !== undefined
-                        ? `${(panel5Info.admin.remaining_traffic / (1024 * 1024 * 1024)).toFixed(2)} GB`
-                        : (panel5Info.admin.usage_limit ? `${((panel5Info.admin.usage_limit - (panel5Info.admin.lifetime_used_traffic || 0)) / (1024 * 1024 * 1024)).toFixed(2)} GB` : 'نامحدود')}
-                    </p>
-                  </div>
-                  <div className="bg-white p-2.5 rounded-xl border border-teal-100">
-                    <p className="text-[11px] text-slate-500">سقف کل سهمیه</p>
-                    <p className="text-sm font-bold font-mono text-slate-800 mt-0.5">
-                      {panel5Info.admin.usage_limit ? `${(panel5Info.admin.usage_limit / (1024 * 1024 * 1024)).toFixed(2)} GB` : 'نامحدود'}
-                    </p>
-                  </div>
-                  <div className="bg-white p-2.5 rounded-xl border border-teal-100">
-                    <p className="text-[11px] text-slate-500">کل مصرف ثبت‌شده</p>
-                    <p className="text-sm font-bold font-mono text-amber-700 mt-0.5">
-                      {`${((panel5Info.admin.lifetime_used_traffic || panel5Info.admin.used_traffic || 0) / (1024 * 1024 * 1024)).toFixed(2)} GB`}
-                    </p>
-                  </div>
-                  <div className="bg-white p-2.5 rounded-xl border border-teal-100">
-                    <p className="text-[11px] text-slate-500">کاربران / آنلاین</p>
-                    <p className="text-sm font-bold font-mono text-indigo-700 mt-0.5">
-                      {panel5Info.system ? `${panel5Info.system.users_active ?? 0} / ${panel5Info.system.online_users ?? 0}` : (panel5Info.admin.users_count ?? '—')}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Response Output Card */}
             {panel5TestResult && (

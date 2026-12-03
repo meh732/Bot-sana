@@ -102448,23 +102448,23 @@ async function startServer() {
     try {
       const { url: url2, username, password, apiKey, subUrlBase } = req.body || {};
       const savedP5 = db.getState().panel5 || {};
-      const resolvedPassword = !password || password === "********" ? savedP5.password : password;
-      const resolvedApiKey = !apiKey || apiKey === "********" ? savedP5.apiKey : apiKey;
-      let result;
-      if (url2 && (username || resolvedApiKey)) {
-        result = await panel5.testConnection({
-          url: url2,
-          username,
-          password: resolvedPassword,
-          apiKey: resolvedApiKey,
-          subUrlBase: subUrlBase !== void 0 ? subUrlBase : savedP5.subUrlBase
-        });
-      } else {
-        result = await panel5.testConnection();
-      }
+      const effectiveUrl = url2 && String(url2).trim() ? String(url2).trim() : savedP5.url;
+      const effectiveUsername = username !== void 0 && String(username).trim() ? String(username).trim() : savedP5.username;
+      const resolvedPassword = !password || password === "********" ? savedP5.password : String(password).trim();
+      const resolvedApiKey = !apiKey || apiKey === "********" ? savedP5.apiKey : String(apiKey).trim();
+      const effectiveSubBase = subUrlBase !== void 0 && String(subUrlBase).trim() ? String(subUrlBase).trim() : savedP5.subUrlBase;
+      const result = await panel5.testConnection({
+        ...savedP5,
+        url: effectiveUrl,
+        username: effectiveUsername,
+        password: resolvedPassword,
+        apiKey: resolvedApiKey,
+        subUrlBase: effectiveSubBase,
+        enabled: true
+      });
       res.json(result);
     } catch (e) {
-      res.json({ success: false, message: e.message });
+      res.json({ success: false, message: e.message || "\u062E\u0637\u0627 \u062F\u0631 \u062A\u0633\u062A \u0627\u062A\u0635\u0627\u0644 \u067E\u0646\u0644 \u06F5" });
     }
   });
   api.get("/panel5-inbounds", async (req, res) => {
@@ -102489,9 +102489,15 @@ async function startServer() {
         panel5.getAdminInfo(),
         panel5.getSystemStats()
       ]);
+      if (!adminInfo && !systemStats) {
+        return res.json({
+          success: false,
+          message: "\u0627\u0645\u06A9\u0627\u0646 \u062F\u0631\u06CC\u0627\u0641\u062A \u0622\u0645\u0627\u0631 \u0646\u0645\u0627\u06CC\u0646\u062F\u0647 \u0627\u0632 \u067E\u0646\u0644 \u06F5 \u0648\u062C\u0648\u062F \u0646\u062F\u0627\u0631\u062F. \u0627\u0628\u062A\u062F\u0627 \u0627\u062A\u0635\u0627\u0644 \u067E\u0646\u0644 \u06F5 \u0631\u0627 \u0628\u0631\u0631\u0633\u06CC \u0648 \u0630\u062E\u06CC\u0631\u0647 \u06A9\u0646\u06CC\u062F."
+        });
+      }
       res.json({ success: true, adminInfo, systemStats });
     } catch (e) {
-      res.status(400).json({ success: false, message: e.message });
+      res.json({ success: false, message: e.message || "\u062E\u0637\u0627 \u062F\u0631 \u062F\u0631\u06CC\u0627\u0641\u062A \u0622\u0645\u0627\u0631 \u067E\u0646\u0644 \u06F5" });
     }
   });
   api.post("/panel5/revoke/:username", async (req, res) => {
