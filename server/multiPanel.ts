@@ -62,14 +62,15 @@ export function isComboPanelType(panelType?: PanelType | string): boolean {
 export function isComboPurchase(purchase?: Partial<Purchase> | null): boolean {
   if (!purchase) return false;
   if (isComboPanelType(purchase.panelType)) return true;
-  const linkCount = [
-    purchase.sanaeiSubUrl,
-    purchase.rebeccaSubUrl,
-    purchase.mroceanSubUrl || purchase.mroceanPortalUrl,
-    purchase.panel4SubUrl,
-    purchase.panel5SubUrl
+  const p = purchase as any;
+  const panelCount = [
+    Boolean(purchase.sanaeiSubUrl || p.sanaeiDetails),
+    Boolean(purchase.rebeccaSubUrl || p.rebeccaDetails),
+    Boolean(purchase.mroceanSubUrl || purchase.mroceanPortalUrl || p.mroceanDetails),
+    Boolean(purchase.panel4SubUrl || purchase.panel4Details),
+    Boolean(purchase.panel5SubUrl || purchase.panel5Details)
   ].filter(Boolean).length;
-  return linkCount > 1;
+  return panelCount > 1;
 }
 
 export function normalizeSubDomainBase(rawDomain?: string): string {
@@ -554,9 +555,23 @@ export class MultiPanelService {
   private trafficCache: { data: UnifiedTrafficClient[]; timestamp: number } | null = null;
   private trafficCacheTtlMs = 45 * 1000; // 45 seconds TTL for responsive combo quota monitoring
   private inflightTrafficPromise: Promise<UnifiedTrafficClient[]> | null = null;
+  private lastFailedPanels: Set<PanelKey> = new Set();
 
   public invalidateTrafficCache(): void {
     this.trafficCache = null;
+  }
+
+  private withTimeoutResult<T>(promise: Promise<T>, ms: number, fallback: T): Promise<{ ok: boolean; value: T }> {
+    let timer: NodeJS.Timeout;
+    return Promise.race([
+      promise
+        .then(value => ({ ok: true, value }))
+        .catch(() => ({ ok: false, value: fallback }))
+        .finally(() => clearTimeout(timer)),
+      new Promise<{ ok: boolean; value: T }>(resolve => {
+        timer = setTimeout(() => resolve({ ok: false, value: fallback }), ms);
+      })
+    ]);
   }
 
   private withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -586,6 +601,7 @@ export class MultiPanelService {
       try {
         const state = db.getState();
         const results: UnifiedTrafficClient[] = [];
+        const nextFailedPanels = new Set<PanelKey>();
 
         const hasSanaei = !!(state.panel?.url && state.panel.url.trim() !== '' && state.panel.panelType !== 'rebecca');
         const hasRebecca = !!(state.rebeccaPanel?.url && state.rebeccaPanel?.enabled !== false);
@@ -593,104 +609,111 @@ export class MultiPanelService {
         const hasPanel4 = !!(state.panel4?.url && state.panel4?.enabled !== false);
         const hasPanel5 = !!(state.panel5?.url && state.panel5?.enabled !== false);
 
-        const [sanaeiRes, rebeccaRes, mroceanRes, p4Res, p5Res] = await Promise.allSettled([
-          hasSanaei ? this.withTimeout(xui.getXuiAllClientsWithTrafficDirect(), 5000, []) : Promise.resolve([]),
-          hasRebecca ? this.withTimeout(rebecca.getAllClientsWithTraffic(), 5000, []) : Promise.resolve([]),
-          hasMrOcean ? this.withTimeout(mrocean.getAllClientsWithTraffic(), 5000, []) : Promise.resolve([]),
-          hasPanel4 ? this.withTimeout(panel4.getAllClientsWithTraffic(), 5000, []) : Promise.resolve([]),
-          hasPanel5 ? this.withTimeout(panel5.getAllClientsWithTraffic(), 5000, []) : Promise.resolve([])
+        const [sanaeiRes, rebeccaRes, mroceanRes, p4Res, p5Res] = await Promise.all([
+          hasSanaei ? this.withTimeoutResult(xui.getXuiAllClientsWithTrafficDirect(), 5500, []) : Promise.resolve({ ok: true, value: [] }),
+          hasRebecca ? this.withTimeoutResult(rebecca.getAllClientsWithTraffic(), 5500, []) : Promise.resolve({ ok: true, value: [] }),
+          hasMrOcean ? this.withTimeoutResult(mrocean.getAllClientsWithTraffic(), 5500, []) : Promise.resolve({ ok: true, value: [] }),
+          hasPanel4 ? this.withTimeoutResult(panel4.getAllClientsWithTraffic(), 5500, []) : Promise.resolve({ ok: true, value: [] }),
+          hasPanel5 ? this.withTimeoutResult(panel5.getAllClientsWithTraffic(), 5500, []) : Promise.resolve({ ok: true, value: [] })
         ]);
 
-    if (sanaeiRes.status === 'fulfilled' && Array.isArray(sanaeiRes.value)) {
-      for (const cl of sanaeiRes.value) {
-        results.push({
-          id: cl.id || cl.email,
-          email: cl.email,
-          subId: cl.subId || cl.id,
-          up: cl.up || 0,
-          down: cl.down || 0,
-          totalUsed: (cl.up || 0) + (cl.down || 0),
-          total: cl.total || 0,
-          expiryTime: cl.expiryTime || 0,
-          enable: cl.enable !== false,
-          panel: 'sanaei'
-        });
-      }
-    }
+        if (hasSanaei && (!sanaeiRes.ok || !Array.isArray(sanaeiRes.value) || sanaeiRes.value.length === 0)) nextFailedPanels.add('sanaei');
+        if (hasRebecca && (!rebeccaRes.ok || !Array.isArray(rebeccaRes.value) || rebeccaRes.value.length === 0)) nextFailedPanels.add('rebecca');
+        if (hasMrOcean && (!mroceanRes.ok || !Array.isArray(mroceanRes.value) || mroceanRes.value.length === 0)) nextFailedPanels.add('mrocean');
+        if (hasPanel4 && (!p4Res.ok || !Array.isArray(p4Res.value) || p4Res.value.length === 0)) nextFailedPanels.add('panel4');
+        if (hasPanel5 && (!p5Res.ok || !Array.isArray(p5Res.value) || p5Res.value.length === 0)) nextFailedPanels.add('panel5');
+        this.lastFailedPanels = nextFailedPanels;
 
-    if (rebeccaRes.status === 'fulfilled' && Array.isArray(rebeccaRes.value)) {
-      for (const cl of rebeccaRes.value) {
-        results.push({
-          id: cl.id || cl.email,
-          email: cl.email,
-          subId: cl.subId,
-          token: cl.token,
-          subUrl: cl.subUrl,
-          up: cl.up || 0,
-          down: cl.down || 0,
-          totalUsed: cl.totalUsed || ((cl.up || 0) + (cl.down || 0)),
-          total: cl.total || 0,
-          expiryTime: cl.expiryTime || 0,
-          enable: cl.enable !== false,
-          panel: 'rebecca'
-        });
-      }
-    }
+        if (Array.isArray(sanaeiRes.value)) {
+          for (const cl of sanaeiRes.value) {
+            results.push({
+              id: cl.id || cl.email,
+              email: cl.email,
+              subId: cl.subId || cl.id,
+              up: cl.up || 0,
+              down: cl.down || 0,
+              totalUsed: (cl.up || 0) + (cl.down || 0),
+              total: cl.total || 0,
+              expiryTime: cl.expiryTime || 0,
+              enable: cl.enable !== false,
+              panel: 'sanaei'
+            });
+          }
+        }
 
-    if (mroceanRes.status === 'fulfilled' && Array.isArray(mroceanRes.value)) {
-      for (const cl of mroceanRes.value) {
-        results.push({
-          id: cl.id || cl.email,
-          email: cl.email,
-          subId: cl.subId,
-          subUrl: cl.subUrl,
-          portalUrl: cl.portalUrl,
-          up: cl.up || 0,
-          down: cl.down || 0,
-          totalUsed: cl.totalUsed || ((cl.up || 0) + (cl.down || 0)),
-          total: cl.total || 0,
-          expiryTime: cl.expiryTime || 0,
-          enable: cl.enable !== false,
-          panel: 'mrocean'
-        });
-      }
-    }
+        if (Array.isArray(rebeccaRes.value)) {
+          for (const cl of rebeccaRes.value) {
+            results.push({
+              id: cl.id || cl.email,
+              email: cl.email,
+              subId: cl.subId,
+              token: cl.token,
+              subUrl: cl.subUrl,
+              up: cl.up || 0,
+              down: cl.down || 0,
+              totalUsed: cl.totalUsed || ((cl.up || 0) + (cl.down || 0)),
+              total: cl.total || 0,
+              expiryTime: cl.expiryTime || 0,
+              enable: cl.enable !== false,
+              panel: 'rebecca'
+            });
+          }
+        }
 
-    if (p4Res.status === 'fulfilled' && Array.isArray(p4Res.value)) {
-      for (const cl of p4Res.value) {
-        results.push({
-          id: cl.id || cl.email,
-          email: cl.email,
-          subId: cl.subId || cl.id,
-          subUrl: cl.subUrl,
-          up: cl.up || 0,
-          down: cl.down || 0,
-          totalUsed: cl.totalUsed || ((cl.up || 0) + (cl.down || 0)),
-          total: cl.total || 0,
-          expiryTime: cl.expiryTime || 0,
-          enable: cl.enable !== false,
-          panel: 'panel4'
-        });
-      }
-    }
+        if (Array.isArray(mroceanRes.value)) {
+          for (const cl of mroceanRes.value) {
+            results.push({
+              id: cl.id || cl.email,
+              email: cl.email,
+              subId: cl.subId,
+              subUrl: cl.subUrl,
+              portalUrl: cl.portalUrl,
+              up: cl.up || 0,
+              down: cl.down || 0,
+              totalUsed: cl.totalUsed || ((cl.up || 0) + (cl.down || 0)),
+              total: cl.total || 0,
+              expiryTime: cl.expiryTime || 0,
+              enable: cl.enable !== false,
+              panel: 'mrocean'
+            });
+          }
+        }
 
-    if (p5Res.status === 'fulfilled' && Array.isArray(p5Res.value)) {
-      for (const cl of p5Res.value) {
-        results.push({
-          id: cl.id || cl.email,
-          email: cl.email,
-          subId: cl.subId || cl.id,
-          subUrl: cl.subUrl,
-          up: cl.up || 0,
-          down: cl.down || 0,
-          totalUsed: cl.totalUsed || ((cl.up || 0) + (cl.down || 0)),
-          total: cl.total || 0,
-          expiryTime: cl.expiryTime || 0,
-          enable: cl.enable !== false,
-          panel: 'panel5'
-        });
-      }
-    }
+        if (Array.isArray(p4Res.value)) {
+          for (const cl of p4Res.value) {
+            results.push({
+              id: cl.id || cl.email,
+              email: cl.email,
+              subId: cl.subId || cl.id,
+              subUrl: cl.subUrl,
+              up: cl.up || 0,
+              down: cl.down || 0,
+              totalUsed: cl.totalUsed || ((cl.up || 0) + (cl.down || 0)),
+              total: cl.total || 0,
+              expiryTime: cl.expiryTime || 0,
+              enable: cl.enable !== false,
+              panel: 'panel4'
+            });
+          }
+        }
+
+        if (Array.isArray(p5Res.value)) {
+          for (const cl of p5Res.value) {
+            results.push({
+              id: cl.id || cl.email,
+              email: cl.email,
+              subId: cl.subId || cl.id,
+              subUrl: cl.subUrl,
+              up: cl.up || 0,
+              down: cl.down || 0,
+              totalUsed: cl.totalUsed || ((cl.up || 0) + (cl.down || 0)),
+              total: cl.total || 0,
+              expiryTime: cl.expiryTime || 0,
+              enable: cl.enable !== false,
+              panel: 'panel5'
+            });
+          }
+        }
 
         this.trafficCache = { data: results, timestamp: Date.now() };
         return results;
@@ -728,13 +751,15 @@ export class MultiPanelService {
 
     const allowedPanels = new Set<string>();
     for (const p of getActivePanelsForType(purchase.panelType)) allowedPanels.add(p);
-    if (purchase.sanaeiSubUrl) allowedPanels.add('sanaei');
-    if (purchase.rebeccaSubUrl) allowedPanels.add('rebecca');
-    if (purchase.mroceanSubUrl || purchase.mroceanPortalUrl) allowedPanels.add('mrocean');
-    if (purchase.panel4SubUrl) allowedPanels.add('panel4');
-    if (purchase.panel5SubUrl) allowedPanels.add('panel5');
+    const pAny = purchase as any;
+    if (purchase.sanaeiSubUrl || pAny.sanaeiDetails) allowedPanels.add('sanaei');
+    if (purchase.rebeccaSubUrl || pAny.rebeccaDetails) allowedPanels.add('rebecca');
+    if (purchase.mroceanSubUrl || purchase.mroceanPortalUrl || pAny.mroceanDetails) allowedPanels.add('mrocean');
+    if (purchase.panel4SubUrl || purchase.panel4Details) allowedPanels.add('panel4');
+    if (purchase.panel5SubUrl || purchase.panel5Details) allowedPanels.add('panel5');
 
-    const perPanelBest = new Map<PanelKey, UnifiedTrafficClient>();
+    const seenKeys = new Set<string>();
+    const matched: UnifiedTrafficClient[] = [];
 
     for (const cl of allClients) {
       if (allowedPanels.size > 0 && !allowedPanels.has(cl.panel)) continue;
@@ -745,13 +770,22 @@ export class MultiPanelService {
       const clToken = cl.token ? String(cl.token).trim().toLowerCase() : '';
       const clSubUrl = cl.subUrl ? String(cl.subUrl).trim().toLowerCase() : '';
 
-      const panelSpecificName = purchase.panelUsernames?.[cl.panel]
-        ? String(purchase.panelUsernames[cl.panel]).trim().toLowerCase()
-        : '';
+      const panelDetailsObj = (purchase as any)[`${cl.panel}Details`];
+      const candidateNames = new Set<string>();
+      if (cleanPId.length >= 3) candidateNames.add(cleanPId);
+      if (purchase.panelUsernames?.[cl.panel]) {
+        candidateNames.add(String(purchase.panelUsernames[cl.panel]).trim().toLowerCase());
+      }
+      for (const field of ['username', 'email', 'id', 'subId']) {
+        if (panelDetailsObj?.[field]) {
+          candidateNames.add(String(panelDetailsObj[field]).trim().toLowerCase());
+        }
+      }
 
       const matchesEmailOrId =
-        (cleanPId.length >= 4 && (clEmail === cleanPId || clId === cleanPId)) ||
-        (panelSpecificName.length >= 3 && (clEmail === panelSpecificName || clId === panelSpecificName || clSubId === panelSpecificName));
+        (clEmail && candidateNames.has(clEmail)) ||
+        (clId && candidateNames.has(clId)) ||
+        (clSubId && candidateNames.has(clSubId));
 
       let matchesToken = false;
       if (subTokens.size > 0) {
@@ -769,15 +803,13 @@ export class MultiPanelService {
 
       if (!matchesEmailOrId && !matchesToken) continue;
 
-      const existing = perPanelBest.get(cl.panel);
-      const clUsed = Number(cl.totalUsed || ((cl.up || 0) + (cl.down || 0))) || 0;
-      const existingUsed = existing ? (Number(existing.totalUsed || ((existing.up || 0) + (existing.down || 0))) || 0) : -1;
-      if (!existing || clUsed > existingUsed) {
-        perPanelBest.set(cl.panel, cl);
-      }
+      const dedupeKey = `${cl.panel}:${clEmail || clId}:${clId || clEmail}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+      matched.push(cl);
     }
 
-    return Array.from(perPanelBest.values());
+    return matched;
   }
 
   /**
@@ -803,15 +835,17 @@ export class MultiPanelService {
     let allEnabled = matchedClients.length > 0;
     let minExpiryTime = 0;
     let maxTotalLimit = 0;
+    const matchedPanels = new Set<PanelKey>();
 
     for (const cl of matchedClients) {
+      matchedPanels.add(cl.panel);
       const up = Number(cl.up) || 0;
       const down = Number(cl.down) || 0;
-      const used = Number(cl.totalUsed || (up + down)) || 0;
+      const used = Math.max(Number(cl.totalUsed) || 0, up + down);
       totalUp += up;
       totalDown += down;
       totalUsed += used;
-      perPanelUsedBytes[cl.panel] = used;
+      perPanelUsedBytes[cl.panel] = (perPanelUsedBytes[cl.panel] || 0) + used;
 
       if (cl.enable !== false) anyEnabled = true;
       else allEnabled = false;
@@ -828,6 +862,19 @@ export class MultiPanelService {
         }
       } else if (rawExp < 0 && minExpiryTime === 0) {
         minExpiryTime = rawExp;
+      }
+    }
+
+    // Preserve last-known usage ONLY for panels whose traffic API timed out/failed on this poll
+    if (purchase.perPanelUsedBytes && typeof purchase.perPanelUsedBytes === 'object') {
+      for (const [pKey, prevBytes] of Object.entries(purchase.perPanelUsedBytes)) {
+        const pk = pKey as PanelKey;
+        const cachedBytes = Number(prevBytes) || 0;
+        if (cachedBytes > 0 && !matchedPanels.has(pk) && this.lastFailedPanels.has(pk)) {
+          perPanelUsedBytes[pk] = cachedBytes;
+          totalUsed += cachedBytes;
+          totalDown += cachedBytes;
+        }
       }
     }
 
@@ -908,24 +955,40 @@ export class MultiPanelService {
       };
     }
 
+    const panelEntries: Array<{ panel: PanelKey; url: string }> = [];
+    if (purchase.sanaeiSubUrl) panelEntries.push({ panel: 'sanaei', url: purchase.sanaeiSubUrl });
+    if (purchase.rebeccaSubUrl) panelEntries.push({ panel: 'rebecca', url: purchase.rebeccaSubUrl });
+    if (purchase.mroceanSubUrl) panelEntries.push({ panel: 'mrocean', url: purchase.mroceanSubUrl });
+    if (purchase.panel4SubUrl) panelEntries.push({ panel: 'panel4', url: purchase.panel4SubUrl });
+    if (purchase.panel5SubUrl || isPanel5(purchase.panelType)) {
+      panelEntries.push({ panel: 'panel5', url: purchase.panel5SubUrl || '' });
+    }
+
     const fetchResults = await Promise.allSettled(
-      panelUrls.map(({ url }) => this.fetchSubProxyLines(url, 5500))
+      panelEntries.map(({ panel, url }) => this.fetchLinesForPanel(panel, url, purchase, 5500))
     );
 
     const allLines: string[] = [];
     const seen = new Set<string>();
-    for (const r of fetchResults) {
+    for (let i = 0; i < fetchResults.length; i++) {
+      const r = fetchResults[i];
+      const pKey = panelEntries[i]?.panel;
       if (r.status === 'fulfilled' && Array.isArray(r.value)) {
+        if (r.value.length === 0) {
+          console.warn(`[UnifiedSub] Panel ${pKey} returned 0 configs for purchase ${purchase.id || 'unknown'} (url=${panelEntries[i]?.url || 'none'})`);
+        }
         for (const line of r.value) {
           if (!seen.has(line)) {
             seen.add(line);
             allLines.push(line);
           }
         }
+      } else if (r.status === 'rejected') {
+        console.warn(`[UnifiedSub] Panel ${pKey} fetch rejected for purchase ${purchase.id || 'unknown'}:`, r.reason);
       }
     }
 
-    const nonDummyLines = allLines.filter(l => !l.includes('00000000-0000-0000-0000-000000000000@127.0.0.1'));
+    const nonDummyLines = allLines.filter(l => !this.isDummyProxyLine(l));
     const finalLines = nonDummyLines.length > 0 ? nonDummyLines : allLines;
 
     return {
@@ -939,45 +1002,137 @@ export class MultiPanelService {
     };
   }
 
+  private isDummyProxyLine(line: string): boolean {
+    const l = String(line || '');
+    return /00000000-0000-0000-0000-000000000000@|@127\.0\.0\.1:|@x\.x\.x\.x:|#no[%20\s]*connection$/i.test(l);
+  }
+
+  private parseProxyLinesPayload(rawData: any): string[] {
+    if (!rawData) return [];
+    const schemeLineRegex = /^(vless|vmess|trojan|ss|ssr|hy2|hysteria|hysteria2|tuic|wireguard|socks|http):\/\//i;
+    const schemeMultilineRegex = /^(vless|vmess|trojan|ss|ssr|hy2|hysteria|hysteria2|tuic|wireguard|socks|http):\/\//im;
+
+    if (Array.isArray(rawData)) {
+      return rawData.map(l => String(l || '').trim()).filter(l => schemeLineRegex.test(l));
+    }
+    if (typeof rawData === 'object') {
+      if (Array.isArray(rawData.links)) {
+        return this.parseProxyLinesPayload(rawData.links);
+      }
+      return [];
+    }
+
+    let body = String(rawData).replace(/^\uFEFF/, '').trim();
+    if (!body) return [];
+
+    if (body.startsWith('{') || body.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(body);
+        const jsonLines = this.parseProxyLinesPayload(parsed);
+        if (jsonLines.length > 0) return jsonLines;
+      } catch {}
+    }
+
+    if (!schemeMultilineRegex.test(body)) {
+      const b64Candidate = body
+        .split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(l => l && !l.startsWith('#') && !l.startsWith('//'))
+        .join('');
+      if (/^[A-Za-z0-9+/=_-]+$/.test(b64Candidate) && b64Candidate.length >= 16) {
+        try {
+          const normalizedB64 = b64Candidate.replace(/-/g, '+').replace(/_/g, '/');
+          const decoded = Buffer.from(normalizedB64, 'base64').toString('utf8').replace(/^\uFEFF/, '').trim();
+          if (schemeMultilineRegex.test(decoded)) {
+            body = decoded;
+          }
+        } catch {}
+      }
+    }
+
+    const lines = body
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(l => schemeLineRegex.test(l));
+    const nonDummy = lines.filter(l => !this.isDummyProxyLine(l));
+    return nonDummy.length > 0 ? nonDummy : lines;
+  }
+
   /**
    * Fetches and decodes V2Ray proxy URI lines from any panel subscription URL
    */
-  public async fetchSubProxyLines(url: string, timeoutMs: number = 4000): Promise<string[]> {
+  public async fetchSubProxyLines(url: string, timeoutMs: number = 4500): Promise<string[]> {
     const rawUrl = String(url || '').trim();
     if (!rawUrl || (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://'))) {
       return [];
     }
     const cleanUrl = rawUrl.includes('/sub/sub/') ? rawUrl.replace(/\/sub\/sub\//g, '/sub/') : rawUrl;
-    try {
-      const res = await axios.get(cleanUrl, {
-        headers: { 'User-Agent': 'v2rayNG/1.8.5' },
-        httpsAgent: subFetchHttpsAgent,
-        timeout: timeoutMs,
-        responseType: 'text',
-        validateStatus: () => true
-      });
-      if (res.status < 200 || res.status >= 300 || !res.data) return [];
-      let body = String(res.data).trim();
-      if (!body) return [];
-      const hasScheme = /^(vless|vmess|trojan|ss|ssr|hy2|hysteria|hysteria2|tuic|wireguard|socks|http):\/\//im.test(body);
-      if (!hasScheme && /^[A-Za-z0-9+/=_\r\n-]+$/.test(body)) {
-        try {
-          const normalizedB64 = body.replace(/-/g, '+').replace(/_/g, '/');
-          const decoded = Buffer.from(normalizedB64, 'base64').toString('utf8').trim();
-          if (/^(vless|vmess|trojan|ss|ssr|hy2|hysteria|hysteria2|tuic|wireguard|socks|http):\/\//im.test(decoded)) {
-            body = decoded;
-          }
-        } catch {}
-      }
-      const lines = body
-        .split(/\r?\n/)
-        .map(l => l.trim())
-        .filter(l => /^(vless|vmess|trojan|ss|ssr|hy2|hysteria|hysteria2|tuic|wireguard|socks|http):\/\//i.test(l));
-      const nonDummy = lines.filter(l => !l.includes('00000000-0000-0000-0000-000000000000@127.0.0.1'));
-      return nonDummy.length > 0 ? nonDummy : lines;
-    } catch {
-      return [];
+    for (const ua of ['v2rayNG/1.8.5', 'v2rayN/6.33']) {
+      try {
+        const res = await axios.get(cleanUrl, {
+          headers: {
+            'User-Agent': ua,
+            'Accept': '*/*'
+          },
+          httpsAgent: subFetchHttpsAgent,
+          timeout: timeoutMs,
+          responseType: 'text',
+          validateStatus: () => true
+        });
+        if (res.status < 200 || res.status >= 300 || !res.data) continue;
+        const lines = this.parseProxyLinesPayload(res.data);
+        if (lines.length > 0) return lines;
+      } catch {}
     }
+    return [];
+  }
+
+  /**
+   * Fetches live proxy lines for a specific panel of a purchase with panel-specific Admin API fallbacks
+   */
+  public async fetchLinesForPanel(
+    panel: PanelKey | 'primary',
+    subUrl: string,
+    purchase: Partial<Purchase>,
+    timeoutMs: number = 4500
+  ): Promise<string[]> {
+    let lines = subUrl ? await this.fetchSubProxyLines(subUrl, timeoutMs) : [];
+    const realLines = lines.filter(l => !this.isDummyProxyLine(l));
+
+    if (realLines.length > 0) {
+      return realLines;
+    }
+
+    const effectiveIsPanel5 = panel === 'panel5' || (panel === 'primary' && isPanel5(purchase.panelType));
+    if (effectiveIsPanel5) {
+      try {
+        const p5Target = purchase.panelUsernames?.panel5 || purchase.panel5Details?.username || purchase.panel5Details?.email || purchase.id || '';
+        const p5Lines = await this.withTimeout(
+          panel5.getDirectConfigs(String(p5Target), subUrl || purchase.panel5SubUrl, purchase.panel5Details?.links),
+          Math.max(timeoutMs, 5000),
+          []
+        );
+        const realP5 = p5Lines.filter(l => !this.isDummyProxyLine(l));
+        if (realP5.length > 0) return realP5;
+        if (p5Lines.length > 0 && lines.length === 0) lines = p5Lines;
+      } catch {}
+    }
+
+    const effectiveIsRebecca = panel === 'rebecca' || (panel === 'primary' && isRebeccaPanel(purchase.panelType));
+    if (effectiveIsRebecca) {
+      try {
+        const rebTarget = subUrl || purchase.rebeccaSubUrl || purchase.panelUsernames?.rebecca || purchase.id || '';
+        const rebLines = await this.withTimeout(rebecca.getDirectConfigs(String(rebTarget)), Math.max(timeoutMs, 4000), []);
+        const validReb = Array.isArray(rebLines)
+          ? rebLines.filter(l => /^(vless|vmess|trojan|ss|ssr|hy2|hysteria|hysteria2|tuic|wireguard):\/\//i.test(String(l).trim()))
+          : [];
+        const realReb = validReb.filter(l => !this.isDummyProxyLine(l));
+        if (realReb.length > 0) return realReb;
+        if (validReb.length > 0 && lines.length === 0) lines = validReb;
+      } catch {}
+    }
+
+    return lines;
   }
 
   /**
@@ -1028,15 +1183,7 @@ export class MultiPanelService {
 
     const fetched = await Promise.all(
       items.map(async item => {
-        let lines = await this.fetchSubProxyLines(item.subUrl, 3800);
-        if (lines.length === 0 && item.panel === 'rebecca') {
-          try {
-            const rebLines = await this.withTimeout(rebecca.getDirectConfigs(item.subUrl), 3000, []);
-            if (Array.isArray(rebLines) && rebLines.length > 0) {
-              lines = rebLines.filter(l => /^(vless|vmess|trojan|ss|ssr|hy2|hysteria|hysteria2|tuic|wireguard):\/\//i.test(String(l).trim()));
-            }
-          } catch {}
-        }
+        const lines = await this.fetchLinesForPanel(item.panel, item.subUrl, purchase, 4200);
         return {
           ...item,
           sampleConfig: lines[0] || '',
@@ -1054,45 +1201,71 @@ export class MultiPanelService {
   public async updateClientEnable(purchase: Purchase, enable: boolean): Promise<void> {
     const pType = purchase.panelType || 'sanaei';
     const baseEmail = purchase.id;
+    const pAny = purchase as any;
     const tasks: Promise<void>[] = [];
 
-    if (isSanaeiPanel(pType) || purchase.sanaeiSubUrl) {
-      const target = purchase.panelUsernames?.sanaei || baseEmail;
+    if (isSanaeiPanel(pType) || purchase.sanaeiSubUrl || pAny.sanaeiDetails) {
+      const sanaeiTargets = new Set<string>(
+        [
+          purchase.panelUsernames?.sanaei,
+          pAny.sanaeiDetails?.email,
+          pAny.sanaeiDetails?.username,
+          pAny.sanaeiDetails?.id,
+          pAny.sanaeiDetails?.subId,
+          purchase.subId,
+          baseEmail
+        ]
+          .filter(Boolean)
+          .map(s => String(s).trim().toLowerCase())
+      );
+
       tasks.push((async () => {
         try {
-          const inboundsList = await xui.getInbounds().catch(() => []);
+          const inboundsList = await xui.getInbounds();
           for (const ib of inboundsList) {
-            if (ib.settings) {
-              const p = typeof ib.settings === 'string' ? JSON.parse(ib.settings) : ib.settings;
-              if (p && p.clients) {
-                const clientObj = p.clients.find((cl: any) =>
-                  (cl.email && cl.email.toLowerCase() === target.toLowerCase()) ||
-                  (cl.id && cl.id.toLowerCase() === target.toLowerCase())
-                );
-                if (clientObj) {
-                  clientObj.enable = enable;
-                  await xui.updateClient(ib.id, clientObj.id, clientObj);
-                }
+            if (!ib.settings) continue;
+            const p = typeof ib.settings === 'string' ? JSON.parse(ib.settings) : ib.settings;
+            if (!p || !Array.isArray(p.clients)) continue;
+            const matchingClients = p.clients.filter((cl: any) => {
+              const cEmail = cl.email ? String(cl.email).trim().toLowerCase() : '';
+              const cId = cl.id ? String(cl.id).trim().toLowerCase() : '';
+              const cSub = cl.subId ? String(cl.subId).trim().toLowerCase() : '';
+              return (
+                (cEmail && sanaeiTargets.has(cEmail)) ||
+                (cId && sanaeiTargets.has(cId)) ||
+                (cSub && sanaeiTargets.has(cSub))
+              );
+            });
+            for (const clientObj of matchingClients) {
+              try {
+                clientObj.enable = enable;
+                await xui.updateClient(ib.id, clientObj.id, clientObj);
+              } catch (subErr: any) {
+                console.error(`[MultiPanel] updateClientEnable Sanaei inbound ${ib.id} error:`, subErr.message);
               }
             }
           }
         } catch (e: any) {
-          console.error(`[MultiPanel] updateClientEnable error Sanaei for ${target}:`, e.message);
+          console.error(`[MultiPanel] updateClientEnable error Sanaei for ${Array.from(sanaeiTargets).join(',')}:`, e.message);
         }
       })());
     }
 
-    if (isRebeccaPanel(pType) || purchase.rebeccaSubUrl) {
-      const target = purchase.panelUsernames?.rebecca || baseEmail;
+    if (isRebeccaPanel(pType) || purchase.rebeccaSubUrl || pAny.rebeccaDetails) {
+      const target = purchase.panelUsernames?.rebecca || pAny.rebeccaDetails?.username || baseEmail;
       tasks.push(
-        rebecca.updateClientEnable(target, enable).then(() => undefined).catch((e: any) => {
+        rebecca.updateClientEnable(target, enable).then((ok) => {
+          if (!ok) {
+            console.warn(`[MultiPanel] updateClientEnable Rebecca returned false for ${target}`);
+          }
+        }).catch((e: any) => {
           console.error(`[MultiPanel] updateClientEnable error Rebecca for ${target}:`, e.message);
         })
       );
     }
 
-    if (isMrOceanPanel(pType) || purchase.mroceanSubUrl || purchase.mroceanPortalUrl) {
-      const target = purchase.panelUsernames?.mrocean || baseEmail;
+    if (isMrOceanPanel(pType) || purchase.mroceanSubUrl || purchase.mroceanPortalUrl || pAny.mroceanDetails) {
+      const target = purchase.panelUsernames?.mrocean || pAny.mroceanDetails?.username || baseEmail;
       tasks.push(
         mrocean.updateClientEnable(target, enable).catch((e: any) => {
           console.error(`[MultiPanel] updateClientEnable error Mr Ocean for ${target}:`, e.message);
@@ -1100,8 +1273,8 @@ export class MultiPanelService {
       );
     }
 
-    if (isPanel4(pType) || purchase.panel4SubUrl) {
-      const target = purchase.panelUsernames?.panel4 || purchase.panel4Details?.username || baseEmail;
+    if (isPanel4(pType) || purchase.panel4SubUrl || purchase.panel4Details) {
+      const target = purchase.panelUsernames?.panel4 || purchase.panel4Details?.username || (purchase.panel4Details as any)?.email || baseEmail;
       tasks.push(
         panel4.updateClientEnable(target, enable).catch((e: any) => {
           console.error(`[MultiPanel] updateClientEnable error Panel 4 for ${target}:`, e.message);
@@ -1109,8 +1282,8 @@ export class MultiPanelService {
       );
     }
 
-    if (isPanel5(pType) || purchase.panel5SubUrl) {
-      const target = purchase.panelUsernames?.panel5 || purchase.panel5Details?.username || baseEmail;
+    if (isPanel5(pType) || purchase.panel5SubUrl || purchase.panel5Details) {
+      const target = purchase.panelUsernames?.panel5 || purchase.panel5Details?.username || (purchase.panel5Details as any)?.id || baseEmail;
       tasks.push(
         panel5.updateClientEnable(target, enable).catch((e: any) => {
           console.error(`[MultiPanel] updateClientEnable error Panel 5 for ${target}:`, e.message);

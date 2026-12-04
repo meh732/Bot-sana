@@ -538,22 +538,29 @@ export class MrOceanClient {
   }
 
   public async updateClientEnable(username: string, enable: boolean): Promise<void> {
-    const auth = await this.authenticate();
+    let auth = await this.authenticate();
     const cleanUsername = username.trim();
     const action = enable ? 'active' : 'suspend';
 
-    try {
-      const res = await this.client.post(`${auth.apiBase}/users/${encodeURIComponent(cleanUsername)}/${action}`, {}, {
-        headers: {
-          'Content-Type': 'application/json',
-          'Cookie': auth.cookie,
-          'X-CSRF-Token': auth.csrfToken
-        },
-        validateStatus: () => true
-      });
-      console.log(`[MrOcean] updateClientEnable ${cleanUsername} -> ${action} (Status: ${res.status})`);
-    } catch (err: any) {
-      console.error(`[MrOcean updateClientEnable Error for ${cleanUsername}]:`, err.message);
+    const sendReq = async (a: typeof auth) => this.client.post(`${a.apiBase}/users/${encodeURIComponent(cleanUsername)}/${action}`, {}, {
+      headers: {
+        'Content-Type': 'application/json',
+        'Cookie': a.cookie,
+        'X-CSRF-Token': a.csrfToken
+      },
+      validateStatus: () => true,
+      timeout: 8000
+    });
+
+    let res = await sendReq(auth);
+    if (res.status === 401 || res.status === 403 || res.status === 419) {
+      auth = await this.authenticate(undefined, true);
+      res = await sendReq(auth);
+    }
+
+    console.log(`[MrOcean] updateClientEnable ${cleanUsername} -> ${action} (Status: ${res.status})`);
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`MrOcean ${action} failed for ${cleanUsername}: HTTP ${res.status}`);
     }
   }
 

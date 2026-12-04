@@ -9313,261 +9313,268 @@ async function _runInitBotInternal() {
     if (isLimitWorkerRunning) return;
     isLimitWorkerRunning = true;
     try {
-      const state = db.getState();
-      const allClientsArray = await multiPanel.getAllClientsWithTraffic(true);
-      if (!allClientsArray || allClientsArray.length === 0) return;
-
-      const now = Date.now();
-      const users = state.users || [];
-
-      for (let idx = 0; idx < users.length; idx++) {
-          if (idx > 0 && idx % 20 === 0) {
-            await new Promise<void>(resolve => setImmediate(resolve));
-          }
-          const user = users[idx];
-          if (!user.purchases || user.purchases.length === 0) continue;
-          let userChanged = false;
-          
-          for (const purchase of user.purchases) {
-              if (purchase.isDeleted || purchase.isCancelled) continue;
-              const agg = multiPanel.aggregatePurchaseTraffic(purchase, allClientsArray);
-              if (agg.matchedClients.length === 0) continue;
-
-              const isCombo = isComboPurchase(purchase);
-              const used = agg.totalUsed;
-              const total = (!purchase.isPayAsYouGo && purchase.volumeGb && Number(purchase.volumeGb) > 0)
-                ? Math.round(Number(purchase.volumeGb) * 1024 * 1024 * 1024)
-                : agg.maxTotalLimit;
-              const expiry = agg.minExpiryTime;
-              const enable = agg.anyEnabled;
-
-              if (isCombo) {
-                const prevMap = purchase.perPanelUsedBytes || {};
-                const changedMap = Object.keys(agg.perPanelUsedBytes).some(k => prevMap[k] !== agg.perPanelUsedBytes[k]);
-                if (changedMap) {
-                  purchase.perPanelUsedBytes = agg.perPanelUsedBytes;
-                  userChanged = true;
-                }
-              }
-
-              // CUMULATIVE COMBO QUOTA AUTO-STOP WATCHDOG:
-              // Monitors algebraic sum of consumption across all panels in the combo;
-              // once total used reaches product volumeGb, stops ALL associated panels simultaneously.
-              if (!purchase.isPayAsYouGo && isCombo && total > 0 && used >= total) {
-                if (enable || !purchase.comboQuotaStopped) {
-                  try {
-                    await multiPanel.updateClientEnable(purchase, false);
-                    purchase.disabled = true;
-                    purchase.comboQuotaStopped = true;
-                    purchase.comboQuotaStoppedAt = new Date().toISOString();
-                    purchase.lastUsedBytes = used;
-                    userChanged = true;
-                    const totalGbStr = (total / (1024 * 1024 * 1024)).toFixed(2);
-                    const usedGbStr = (used / (1024 * 1024 * 1024)).toFixed(2);
-                    bot?.sendMessage(user.chatId,
-                      `🛑 <b>پایان حجم تجمیعی و توقف خودکار تمامی پنل‌ها</b>\n\n` +
-                      `📦 <b>سرویس:</b> ${escapeHtml(purchase.name || 'پکیج ترکیبی')}\n` +
-                      `🆔 <b>شناسه کانفیگ:</b> <code>${escapeHtml(String(purchase.id || ''))}</code>\n` +
-                      `📊 <b>مجموع مصرف ثبت‌شده در پنل‌ها:</b> ${usedGbStr} / ${totalGbStr} گیگابایت\n\n` +
-                      `🔒 مجموع مصرف کاربران روی تمام پنل‌های عضو این محصول به سقف حجم پکیج رسید و سرویس روی همه پنل‌ها به‌صورت همزمان متوقف گردید.`,
-                      { parse_mode: 'HTML' }
-                    ).catch(() => {});
-                  } catch (stopErr: any) {
-                    console.error('[Combo Watchdog] Failed to stop panels for', purchase.id, stopErr?.message);
-                  }
-                }
-              }
-
-              // PAY AS YOU GO (مصرف آزاد / بدون محدودیت) Real-time billing
-              if (purchase.isPayAsYouGo && enable) {
-                  const baseSettled = purchase.baseSettledBytes || 0;
-                  // Handle case if traffic in panel was reset to less than baseSettled
-                  if (used < (purchase.lastUsedBytes || 0) && used < baseSettled) {
-                      purchase.baseSettledBytes = 0;
-                      purchase.lastUsedBytes = used;
-                  }
-
-                  const effectiveLastUsed = Math.max(purchase.baseSettledBytes || 0, purchase.lastUsedBytes || 0);
-                  if (used > effectiveLastUsed) {
-                      const diffBytes = used - effectiveLastUsed;
-                      const diffGb = diffBytes / (1024 * 1024 * 1024);
-                      const rawPricePerGb = purchase.originalPricePerGb || purchase.pricePerGb || 0;
-                      
-                      if (user.isSeller) {
-                          const discountPct = purchase.discountPercent !== undefined ? purchase.discountPercent : getSellerDiscountForProduct(user);
-                          const discountedPricePerGb = Math.round(rawPricePerGb * (1 - discountPct / 100));
-                          const cost = Math.ceil(diffGb * discountedPricePerGb);
-                          
-                          if (cost > 0) {
-                              purchase.lastUsedBytes = used;
-                              user.debt = (user.debt || 0) + cost;
-                              user.totalSales = (user.totalSales || 0) + cost;
-                              userChanged = true;
-
-                              if (!isSellerUnlimitedLimit(user)) {
-                                  const limit = user.debtLimit !== undefined && user.debtLimit > 0 ? user.debtLimit : 1000000;
-                                  if ((user.debt || 0) >= limit) {
-                                      if (!purchase.paygDisabled) {
-                                          await multiPanel.updateClientEnable(purchase, false);
-                                          purchase.paygDisabled = true;
-                                          bot?.sendMessage(user.chatId, `❌ <b>سقف بدهی همکار پر شد</b>\n\nسرویس مصرف آزاد (PAYG) «${purchase.name}» به دلیل رسیدن بدهی شما به سقف مجاز (${limit.toLocaleString()} تومان) غیرفعال شد. لطفاً جهت فعالسازی مجدد نسبت به تسویه حساب اقدام فرمایید.`, { parse_mode: 'HTML' }).catch(() => {});
-                                      }
-                                  }
-                              }
-                          }
-                      } else {
-                          const cost = Math.ceil(diffGb * (purchase.pricePerGb || 0));
-                          if (cost > 0) {
-                              purchase.lastUsedBytes = used;
-                              user.balance = (user.balance || 0) - cost;
-                              userChanged = true;
-
-                              const pricePerGb = purchase.pricePerGb || 1;
-                              const balanceEquivalentGb = pricePerGb > 0 ? (user.balance / pricePerGb) : 0;
-
-                              if (user.balance <= 0) {
-                                  user.balance = 0;
-                                  if (!purchase.paygDisabled) {
-                                      await multiPanel.updateClientEnable(purchase, false);
-                                      purchase.paygDisabled = true;
-                                      bot?.sendMessage(user.chatId, `❌ <b>اتمام موجودی کیف پول و قطع سرویس مصرف آزاد</b>\n\n` +
-                                        `📦 <b>سرویس:</b> ${purchase.name}\n` +
-                                        `🆔 <b>شناسه سفارش:</b> <code>${purchase.id}</code>\n\n` +
-                                        `💸 موجودی کیف پول شما به اتمام رسید (۰ تومان) و سرویس شما به طور موقت غیرفعال شد.\n\n` +
-                                        `🔋 <b>جهت اتصال مجدد:</b> کافیست کیف پول خود را شارژ فرمایید. سرویس بلافاصله پس از شارژ خودکار فعال خواهد شد.`, { parse_mode: 'HTML' }).catch(() => {});
-                                  }
-                              } else if (balanceEquivalentGb < 1) { // less than 1GB equivalent remaining
-                                  if (!purchase.warnedPayg) {
-                                      bot?.sendMessage(user.chatId, `⚠️ <b>هشدار کمبود موجودی سرویس مصرف آزاد (PAYG)</b>\n\n` +
-                                        `📦 <b>سرویس:</b> ${purchase.name}\n` +
-                                        `💰 <b>موجودی باقیمانده:</b> ${user.balance.toLocaleString()} تومان\n` +
-                                        `📊 <b>اعتبار تقریبی باقیمانده:</b> کمتر از ۱ گیگابایت (${balanceEquivalentGb.toFixed(2)} GB)\n\n` +
-                                        `💡 جهت جلوگیری از قطع ناگهانی سرویس، لطفاً نسبت به شارژ کیف پول خود اقدام فرمایید.`, { parse_mode: 'HTML' }).catch(() => {});
-                                      purchase.warnedPayg = true;
-                                  }
-                              } else {
-                                  if (purchase.warnedPayg) {
-                                      purchase.warnedPayg = false;
-                                  }
-                              }
-                          }
-                      }
-                  } else if (used > (purchase.lastUsedBytes || 0)) {
-                      purchase.lastUsedBytes = used;
-                      userChanged = true;
-                  }
-              }
-
-              // Auto-reactivate disabled PAYG if seller debt dropped below limit or client wallet was recharged
-              if (purchase.isPayAsYouGo && purchase.paygDisabled) {
-                  if (user.isSeller) {
-                      const isUnlimited = isSellerUnlimitedLimit(user);
-                      const limit = user.debtLimit !== undefined && user.debtLimit > 0 ? user.debtLimit : 1000000;
-                      if (isUnlimited || (user.debt || 0) < limit) {
-                          try {
-                              await multiPanel.updateClientEnable(purchase, true);
-                              purchase.paygDisabled = false;
-                              purchase.warnedPayg = false;
-                              userChanged = true;
-                              bot?.sendMessage(user.chatId, `✅ <b>فعالسازی مجدد سرویس مصرف آزاد (PAYG)</b>\n\nسرویس «${purchase.name}» با موفقیت مجدداً فعال گردید.`, { parse_mode: 'HTML' }).catch(() => {});
-                          } catch (e) {}
-                      }
-                  } else if ((user.balance || 0) >= 1000) {
-                      try {
-                          await multiPanel.updateClientEnable(purchase, true);
-                          purchase.paygDisabled = false;
-                          purchase.warnedPayg = false;
-                          userChanged = true;
-                          bot?.sendMessage(user.chatId, `✅ <b>فعالسازی مجدد سرویس مصرف آزاد (PAYG)</b>\n\nسرویس <b>${purchase.name}</b> به دلیل افزایش موجودی کیف پول، مجدداً فعال گردید.`, { parse_mode: 'HTML' }).catch(() => {});
-                      } catch (e) {}
-                  }
-              }
-
-              if (!purchase.isPayAsYouGo && used > (purchase.lastUsedBytes || 0)) {
-                  purchase.lastUsedBytes = used;
-                  userChanged = true;
-              }
-
-              const isVolumeExpired = total > 0 && used >= total;
-              const isTimeExpired = expiry > 0 && now >= expiry;
-
-              if (isVolumeExpired || isTimeExpired) {
-                  if (!purchase.expiredAt) {
-                      purchase.expiredAt = now;
-                      userChanged = true;
-                  } else {
-                      const daysExpired = (now - purchase.expiredAt) / (1000 * 60 * 60 * 24);
-                      if (daysExpired >= 7) {
-                          try {
-                              await multiPanel.delClient(purchase);
-                              bot?.sendMessage(user.chatId, `🗑 <b>حذف سرویس منقضی شده</b>\n\nسرویس <b>${purchase.name}</b> (نام کانفیگ: <code>${purchase.id}</code>) به دلیل گذشت یک هفته از زمان انقضای آن، برای همیشه از سرور حذف گردید.`, { parse_mode: 'HTML' }).catch(() => {});
-                              
-                              // mark as deleted instead of removing so it persists in financial reports
-                              purchase.isDeleted = true;
-                              userChanged = true;
-                              continue; // Skip further warnings for this deleted config
-                          } catch (e: any) {
-                              console.error('[Bot] Failed to delete expired config:', e.message);
-                          }
-                      }
-                  }
-              } else {
-                  if (purchase.expiredAt) {
-                      purchase.expiredAt = undefined;
-                      userChanged = true;
-                  }
-              }
-
-              if (total > 0 && enable) {
-                  const mbLeft = ((total - used) / (1024 * 1024));
-                  if (mbLeft > 0 && mbLeft < 1000) { // < 1GB limit
-                      if (!purchase.warnedData) {
-                          bot?.sendMessage(user.chatId, `⚠️ <b>هشدار اتمام حجم سرویس</b>\n\n` +
-                            `📦 <b>نام سرویس:</b> ${purchase.name}\n` +
-                            `🆔 <b>شناسه کانفیگ:</b> <code>${purchase.id}</code>\n\n` +
-                            `🔗 <b>لینک اشتراک شما:</b>\n<code>${purchase.subUrl}</code>\n\n` +
-                            `💡 حجم باقی‌مانده این سرویس کمتر از ۱ گیگابایت می‌باشد. لطفا جهت تمدید اعتبار آن اقدام کنید.`, { parse_mode: 'HTML' }).catch(() => {});
-                          purchase.warnedData = true;
-                          userChanged = true;
-                      }
-                  } else if (mbLeft >= 1024) {
-                      if (purchase.warnedData) {
-                         purchase.warnedData = false;
-                         userChanged = true;
-                      }
-                  }
-              }
-
-              if (expiry > 0 && enable) {
-                  const hoursLeft = (expiry - now) / (1000 * 60 * 60);
-                  if (hoursLeft > 0 && hoursLeft < 24) {
-                      if (!purchase.warnedTime) {
-                          bot?.sendMessage(user.chatId, `⚠️ <b>هشدار اتمام زمان سرویس</b>\n\n` +
-                            `📦 <b>نام سرویس:</b> ${purchase.name}\n` +
-                            `🆔 <b>شناسه کانفیگ:</b> <code>${purchase.id}</code>\n\n` +
-                            `🔗 <b>لینک اشتراک شما:</b>\n<code>${purchase.subUrl}</code>\n\n` +
-                            `💡 کمتر از ۲۴ ساعت به پایان اعتبار زمانی این سرویس باقی مانده است. لطفا جهت تمدید اعتبار آن اقدام کنید.`, { parse_mode: 'HTML' }).catch(() => {});
-                          purchase.warnedTime = true;
-                          userChanged = true;
-                      }
-                  } else if (hoursLeft >= 24) {
-                      if (purchase.warnedTime) {
-                          purchase.warnedTime = false;
-                          userChanged = true;
-                      }
-                  }
-              }
-          }
-          if (userChanged) {
-             db.saveUser(user);
-          }
-      }
+      await runLimitAndComboWatchdogTick();
     } catch (e: any) {
-        console.error('[Limit Check Worker Error]', e.message);
+      console.error('[Limit Check Worker Error]', e.message);
     } finally {
-        isLimitWorkerRunning = false;
+      isLimitWorkerRunning = false;
     }
   }, 60 * 1000)); // Check every 60s for cumulative combo quota auto-stop, PAYG billing & limits
+}
+
+export async function runLimitAndComboWatchdogTick(): Promise<void> {
+  const state = db.getState();
+  const allClientsArray = await multiPanel.getAllClientsWithTraffic(true);
+  if (!allClientsArray || allClientsArray.length === 0) return;
+
+  const now = Date.now();
+  const users = state.users || [];
+
+  for (let idx = 0; idx < users.length; idx++) {
+    if (idx > 0 && idx % 20 === 0) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    const user = users[idx];
+    if (!user.purchases || user.purchases.length === 0) continue;
+    let userChanged = false;
+
+    for (const purchase of user.purchases) {
+      if (purchase.isDeleted || purchase.isCancelled) continue;
+      const agg = multiPanel.aggregatePurchaseTraffic(purchase, allClientsArray);
+      if (agg.matchedClients.length === 0) continue;
+
+      const isCombo = isComboPurchase(purchase);
+      const used = agg.totalUsed;
+      const total = (!purchase.isPayAsYouGo && purchase.volumeGb && Number(purchase.volumeGb) > 0)
+        ? Math.round(Number(purchase.volumeGb) * 1024 * 1024 * 1024)
+        : agg.maxTotalLimit;
+      const expiry = agg.minExpiryTime;
+      const enable = agg.anyEnabled;
+
+      if (isCombo) {
+        const prevMap = purchase.perPanelUsedBytes || {};
+        const nextKeys = Object.keys(agg.perPanelUsedBytes);
+        const changedMap =
+          Object.keys(prevMap).length !== nextKeys.length ||
+          nextKeys.some(k => prevMap[k] !== agg.perPanelUsedBytes[k]);
+        if (changedMap) {
+          purchase.perPanelUsedBytes = agg.perPanelUsedBytes;
+          userChanged = true;
+        }
+      }
+
+      // CUMULATIVE COMBO QUOTA AUTO-STOP WATCHDOG:
+      // Monitors algebraic sum of consumption across all panels in the combo;
+      // once total used reaches product volumeGb, stops ALL associated panels simultaneously.
+      if (!purchase.isPayAsYouGo && isCombo && total > 0 && used >= total) {
+        if (enable || !purchase.comboQuotaStopped) {
+          try {
+            await multiPanel.updateClientEnable(purchase, false);
+            purchase.disabled = true;
+            purchase.comboQuotaStopped = true;
+            purchase.comboQuotaStoppedAt = new Date().toISOString();
+            purchase.lastUsedBytes = used;
+            userChanged = true;
+            const totalGbStr = (total / (1024 * 1024 * 1024)).toFixed(2);
+            const usedGbStr = (used / (1024 * 1024 * 1024)).toFixed(2);
+            bot?.sendMessage(user.chatId,
+              `🛑 <b>پایان حجم تجمیعی و توقف خودکار تمامی پنل‌ها</b>\n\n` +
+              `📦 <b>سرویس:</b> ${escapeHtml(purchase.name || 'پکیج ترکیبی')}\n` +
+              `🆔 <b>شناسه کانفیگ:</b> <code>${escapeHtml(String(purchase.id || ''))}</code>\n` +
+              `📊 <b>مجموع مصرف ثبت‌شده در پنل‌ها:</b> ${usedGbStr} / ${totalGbStr} گیگابایت\n\n` +
+              `🔒 مجموع مصرف کاربران روی تمام پنل‌های عضو این محصول به سقف حجم پکیج رسید و سرویس روی همه پنل‌ها به‌صورت همزمان متوقف گردید.`,
+              { parse_mode: 'HTML' }
+            ).catch(() => {});
+          } catch (stopErr: any) {
+            console.error('[Combo Watchdog] Failed to stop panels for', purchase.id, stopErr?.message);
+          }
+        }
+      }
+
+      // PAY AS YOU GO (مصرف آزاد / بدون محدودیت) Real-time billing
+      if (purchase.isPayAsYouGo && enable) {
+        const baseSettled = purchase.baseSettledBytes || 0;
+        // Handle case if traffic in panel was reset to less than baseSettled
+        if (used < (purchase.lastUsedBytes || 0) && used < baseSettled) {
+          purchase.baseSettledBytes = 0;
+          purchase.lastUsedBytes = used;
+        }
+
+        const effectiveLastUsed = Math.max(purchase.baseSettledBytes || 0, purchase.lastUsedBytes || 0);
+        if (used > effectiveLastUsed) {
+          const diffBytes = used - effectiveLastUsed;
+          const diffGb = diffBytes / (1024 * 1024 * 1024);
+          const rawPricePerGb = purchase.originalPricePerGb || purchase.pricePerGb || 0;
+
+          if (user.isSeller) {
+            const discountPct = purchase.discountPercent !== undefined ? purchase.discountPercent : getSellerDiscountForProduct(user);
+            const discountedPricePerGb = Math.round(rawPricePerGb * (1 - discountPct / 100));
+            const cost = Math.ceil(diffGb * discountedPricePerGb);
+
+            if (cost > 0) {
+              purchase.lastUsedBytes = used;
+              user.debt = (user.debt || 0) + cost;
+              user.totalSales = (user.totalSales || 0) + cost;
+              userChanged = true;
+
+              if (!isSellerUnlimitedLimit(user)) {
+                const limit = user.debtLimit !== undefined && user.debtLimit > 0 ? user.debtLimit : 1000000;
+                if ((user.debt || 0) >= limit) {
+                  if (!purchase.paygDisabled) {
+                    await multiPanel.updateClientEnable(purchase, false);
+                    purchase.paygDisabled = true;
+                    bot?.sendMessage(user.chatId, `❌ <b>سقف بدهی همکار پر شد</b>\n\nسرویس مصرف آزاد (PAYG) «${purchase.name}» به دلیل رسیدن بدهی شما به سقف مجاز (${limit.toLocaleString()} تومان) غیرفعال شد. لطفاً جهت فعالسازی مجدد نسبت به تسویه حساب اقدام فرمایید.`, { parse_mode: 'HTML' }).catch(() => {});
+                  }
+                }
+              }
+            }
+          } else {
+            const cost = Math.ceil(diffGb * (purchase.pricePerGb || 0));
+            if (cost > 0) {
+              purchase.lastUsedBytes = used;
+              user.balance = (user.balance || 0) - cost;
+              userChanged = true;
+
+              const pricePerGb = purchase.pricePerGb || 1;
+              const balanceEquivalentGb = pricePerGb > 0 ? (user.balance / pricePerGb) : 0;
+
+              if (user.balance <= 0) {
+                user.balance = 0;
+                if (!purchase.paygDisabled) {
+                  await multiPanel.updateClientEnable(purchase, false);
+                  purchase.paygDisabled = true;
+                  bot?.sendMessage(user.chatId, `❌ <b>اتمام موجودی کیف پول و قطع سرویس مصرف آزاد</b>\n\n` +
+                    `📦 <b>سرویس:</b> ${purchase.name}\n` +
+                    `🆔 <b>شناسه سفارش:</b> <code>${purchase.id}</code>\n\n` +
+                    `💸 موجودی کیف پول شما به اتمام رسید (۰ تومان) و سرویس شما به طور موقت غیرفعال شد.\n\n` +
+                    `🔋 <b>جهت اتصال مجدد:</b> کافیست کیف پول خود را شارژ فرمایید. سرویس بلافاصله پس از شارژ خودکار فعال خواهد شد.`, { parse_mode: 'HTML' }).catch(() => {});
+                }
+              } else if (balanceEquivalentGb < 1) { // less than 1GB equivalent remaining
+                if (!purchase.warnedPayg) {
+                  bot?.sendMessage(user.chatId, `⚠️ <b>هشدار کمبود موجودی سرویس مصرف آزاد (PAYG)</b>\n\n` +
+                    `📦 <b>سرویس:</b> ${purchase.name}\n` +
+                    `💰 <b>موجودی باقیمانده:</b> ${user.balance.toLocaleString()} تومان\n` +
+                    `📊 <b>اعتبار تقریبی باقیمانده:</b> کمتر از ۱ گیگابایت (${balanceEquivalentGb.toFixed(2)} GB)\n\n` +
+                    `💡 جهت جلوگیری از قطع ناگهانی سرویس، لطفاً نسبت به شارژ کیف پول خود اقدام فرمایید.`, { parse_mode: 'HTML' }).catch(() => {});
+                  purchase.warnedPayg = true;
+                }
+              } else {
+                if (purchase.warnedPayg) {
+                  purchase.warnedPayg = false;
+                }
+              }
+            }
+          }
+        } else if (used > (purchase.lastUsedBytes || 0)) {
+          purchase.lastUsedBytes = used;
+          userChanged = true;
+        }
+      }
+
+      // Auto-reactivate disabled PAYG if seller debt dropped below limit or client wallet was recharged
+      if (purchase.isPayAsYouGo && purchase.paygDisabled) {
+        if (user.isSeller) {
+          const isUnlimited = isSellerUnlimitedLimit(user);
+          const limit = user.debtLimit !== undefined && user.debtLimit > 0 ? user.debtLimit : 1000000;
+          if (isUnlimited || (user.debt || 0) < limit) {
+            try {
+              await multiPanel.updateClientEnable(purchase, true);
+              purchase.paygDisabled = false;
+              purchase.warnedPayg = false;
+              userChanged = true;
+              bot?.sendMessage(user.chatId, `✅ <b>فعالسازی مجدد سرویس مصرف آزاد (PAYG)</b>\n\nسرویس «${purchase.name}» با موفقیت مجدداً فعال گردید.`, { parse_mode: 'HTML' }).catch(() => {});
+            } catch (e) {}
+          }
+        } else if ((user.balance || 0) >= 1000) {
+          try {
+            await multiPanel.updateClientEnable(purchase, true);
+            purchase.paygDisabled = false;
+            purchase.warnedPayg = false;
+            userChanged = true;
+            bot?.sendMessage(user.chatId, `✅ <b>فعالسازی مجدد سرویس مصرف آزاد (PAYG)</b>\n\nسرویس <b>${purchase.name}</b> به دلیل افزایش موجودی کیف پول، مجدداً فعال گردید.`, { parse_mode: 'HTML' }).catch(() => {});
+          } catch (e) {}
+        }
+      }
+
+      if (!purchase.isPayAsYouGo && used > (purchase.lastUsedBytes || 0)) {
+        purchase.lastUsedBytes = used;
+        userChanged = true;
+      }
+
+      const isVolumeExpired = total > 0 && used >= total;
+      const isTimeExpired = expiry > 0 && now >= expiry;
+
+      if (isVolumeExpired || isTimeExpired) {
+        if (!purchase.expiredAt) {
+          purchase.expiredAt = now;
+          userChanged = true;
+        } else {
+          const daysExpired = (now - purchase.expiredAt) / (1000 * 60 * 60 * 24);
+          if (daysExpired >= 7) {
+            try {
+              await multiPanel.delClient(purchase);
+              bot?.sendMessage(user.chatId, `🗑 <b>حذف سرویس منقضی شده</b>\n\nسرویس <b>${purchase.name}</b> (نام کانفیگ: <code>${purchase.id}</code>) به دلیل گذشت یک هفته از زمان انقضای آن، برای همیشه از سرور حذف گردید.`, { parse_mode: 'HTML' }).catch(() => {});
+
+              // mark as deleted instead of removing so it persists in financial reports
+              purchase.isDeleted = true;
+              userChanged = true;
+              continue; // Skip further warnings for this deleted config
+            } catch (e: any) {
+              console.error('[Bot] Failed to delete expired config:', e.message);
+            }
+          }
+        }
+      } else {
+        if (purchase.expiredAt) {
+          purchase.expiredAt = undefined;
+          userChanged = true;
+        }
+      }
+
+      if (total > 0 && enable) {
+        const mbLeft = ((total - used) / (1024 * 1024));
+        if (mbLeft > 0 && mbLeft < 1000) { // < 1GB limit
+          if (!purchase.warnedData) {
+            bot?.sendMessage(user.chatId, `⚠️ <b>هشدار اتمام حجم سرویس</b>\n\n` +
+              `📦 <b>نام سرویس:</b> ${purchase.name}\n` +
+              `🆔 <b>شناسه کانفیگ:</b> <code>${purchase.id}</code>\n\n` +
+              `🔗 <b>لینک اشتراک شما:</b>\n<code>${purchase.subUrl}</code>\n\n` +
+              `💡 حجم باقی‌مانده این سرویس کمتر از ۱ گیگابایت می‌باشد. لطفا جهت تمدید اعتبار آن اقدام کنید.`, { parse_mode: 'HTML' }).catch(() => {});
+            purchase.warnedData = true;
+            userChanged = true;
+          }
+        } else if (mbLeft >= 1024) {
+          if (purchase.warnedData) {
+            purchase.warnedData = false;
+            userChanged = true;
+          }
+        }
+      }
+
+      if (expiry > 0 && enable) {
+        const hoursLeft = (expiry - now) / (1000 * 60 * 60);
+        if (hoursLeft > 0 && hoursLeft < 24) {
+          if (!purchase.warnedTime) {
+            bot?.sendMessage(user.chatId, `⚠️ <b>هشدار اتمام زمان سرویس</b>\n\n` +
+              `📦 <b>نام سرویس:</b> ${purchase.name}\n` +
+              `🆔 <b>شناسه کانفیگ:</b> <code>${purchase.id}</code>\n\n` +
+              `🔗 <b>لینک اشتراک شما:</b>\n<code>${purchase.subUrl}</code>\n\n` +
+              `💡 کمتر از ۲۴ ساعت به پایان اعتبار زمانی این سرویس باقی مانده است. لطفا جهت تمدید اعتبار آن اقدام کنید.`, { parse_mode: 'HTML' }).catch(() => {});
+            purchase.warnedTime = true;
+            userChanged = true;
+          }
+        } else if (hoursLeft >= 24) {
+          if (purchase.warnedTime) {
+            purchase.warnedTime = false;
+            userChanged = true;
+          }
+        }
+      }
+    }
+    if (userChanged) {
+      db.saveUser(user);
+    }
+  }
 }
 
 export async function checkPaygReactivation(user: any) {
