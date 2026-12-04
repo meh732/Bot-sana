@@ -21,28 +21,33 @@ function getPanelTokens(panelType?: PanelType | string): Set<string> {
 }
 
 export function isSanaeiPanel(panelType?: PanelType | string): boolean {
+  const raw = String(panelType || '').toLowerCase();
   const tokens = getPanelTokens(panelType);
-  return tokens.has('sanaei') || tokens.has('both') || tokens.has('all');
+  return tokens.has('sanaei') || tokens.has('xui') || tokens.has('both') || tokens.has('all') || raw.includes('سنایی') || raw.includes('xui');
 }
 
 export function isRebeccaPanel(panelType?: PanelType | string): boolean {
+  const raw = String(panelType || '').toLowerCase();
   const tokens = getPanelTokens(panelType);
-  return tokens.has('rebecca') || tokens.has('both') || tokens.has('all');
+  return tokens.has('rebecca') || tokens.has('both') || tokens.has('all') || raw.includes('ربکا') || raw.includes('rebecca');
 }
 
 export function isMrOceanPanel(panelType?: PanelType | string): boolean {
+  const raw = String(panelType || '').toLowerCase();
   const tokens = getPanelTokens(panelType);
-  return tokens.has('mrocean') || tokens.has('all');
+  return tokens.has('mrocean') || tokens.has('ocean') || tokens.has('all') || raw.includes('mrocean') || raw.includes('ocean') || raw.includes('مستر') || raw.includes('اوشن');
 }
 
 export function isPanel4(panelType?: PanelType | string): boolean {
+  const raw = String(panelType || '').toLowerCase();
   const tokens = getPanelTokens(panelType);
-  return tokens.has('panel4') || tokens.has('all');
+  return tokens.has('panel4') || tokens.has('panel_4') || tokens.has('all') || raw.includes('panel4') || raw.includes('پنل ۴') || raw.includes('پنل4');
 }
 
 export function isPanel5(panelType?: PanelType | string): boolean {
+  const raw = String(panelType || '').toLowerCase();
   const tokens = getPanelTokens(panelType);
-  return tokens.has('panel5') || tokens.has('all');
+  return tokens.has('panel5') || tokens.has('panel_5') || tokens.has('parsian') || tokens.has('پاسارگاد') || tokens.has('پارسیان') || tokens.has('all') || raw.includes('panel5') || raw.includes('پاسارگاد') || raw.includes('پارسیان') || raw.includes('parsian');
 }
 
 export function getActivePanelsForType(panelType?: PanelType | string): PanelKey[] {
@@ -956,13 +961,11 @@ export class MultiPanelService {
     }
 
     const panelEntries: Array<{ panel: PanelKey; url: string }> = [];
-    if (purchase.sanaeiSubUrl) panelEntries.push({ panel: 'sanaei', url: purchase.sanaeiSubUrl });
-    if (purchase.rebeccaSubUrl) panelEntries.push({ panel: 'rebecca', url: purchase.rebeccaSubUrl });
-    if (purchase.mroceanSubUrl) panelEntries.push({ panel: 'mrocean', url: purchase.mroceanSubUrl });
-    if (purchase.panel4SubUrl) panelEntries.push({ panel: 'panel4', url: purchase.panel4SubUrl });
-    if (purchase.panel5SubUrl || isPanel5(purchase.panelType)) {
-      panelEntries.push({ panel: 'panel5', url: purchase.panel5SubUrl || '' });
-    }
+    if (purchase.sanaeiSubUrl || isSanaeiPanel(purchase.panelType)) panelEntries.push({ panel: 'sanaei', url: purchase.sanaeiSubUrl || '' });
+    if (purchase.rebeccaSubUrl || isRebeccaPanel(purchase.panelType)) panelEntries.push({ panel: 'rebecca', url: purchase.rebeccaSubUrl || '' });
+    if (purchase.mroceanSubUrl || purchase.mroceanPortalUrl || isMrOceanPanel(purchase.panelType)) panelEntries.push({ panel: 'mrocean', url: purchase.mroceanSubUrl || purchase.mroceanPortalUrl || '' });
+    if (purchase.panel4SubUrl || isPanel4(purchase.panelType)) panelEntries.push({ panel: 'panel4', url: purchase.panel4SubUrl || '' });
+    if (purchase.panel5SubUrl || isPanel5(purchase.panelType)) panelEntries.push({ panel: 'panel5', url: purchase.panel5SubUrl || '' });
 
     const fetchResults = await Promise.allSettled(
       panelEntries.map(({ panel, url }) => this.fetchLinesForPanel(panel, url, purchase, 7500))
@@ -1152,20 +1155,20 @@ export class MultiPanelService {
     if (!purchase) return [];
 
     const items: Array<{ panel: PanelKey | 'primary'; label: string; icon: string; subUrl: string }> = [];
-    if (purchase.sanaeiSubUrl) {
-      items.push({ panel: 'sanaei', label: 'سرور سنایی', icon: '🔵', subUrl: purchase.sanaeiSubUrl });
+    if (purchase.sanaeiSubUrl || isSanaeiPanel(purchase.panelType)) {
+      items.push({ panel: 'sanaei', label: 'سرور سنایی', icon: '🔵', subUrl: purchase.sanaeiSubUrl || '' });
     }
-    if (purchase.rebeccaSubUrl) {
-      items.push({ panel: 'rebecca', label: 'سرور ربکا', icon: '🟣', subUrl: purchase.rebeccaSubUrl });
+    if (purchase.rebeccaSubUrl || isRebeccaPanel(purchase.panelType)) {
+      items.push({ panel: 'rebecca', label: 'سرور ربکا', icon: '🟣', subUrl: purchase.rebeccaSubUrl || '' });
     }
-    if (purchase.mroceanSubUrl || purchase.mroceanPortalUrl) {
+    if (purchase.mroceanSubUrl || purchase.mroceanPortalUrl || isMrOceanPanel(purchase.panelType)) {
       items.push({ panel: 'mrocean', label: 'مستر اوشن', icon: '🌊', subUrl: purchase.mroceanSubUrl || purchase.mroceanPortalUrl || '' });
     }
-    if (purchase.panel4SubUrl) {
-      items.push({ panel: 'panel4', label: 'پنل ۴', icon: '🔸', subUrl: purchase.panel4SubUrl });
+    if (purchase.panel4SubUrl || isPanel4(purchase.panelType)) {
+      items.push({ panel: 'panel4', label: 'پنل ۴', icon: '🔸', subUrl: purchase.panel4SubUrl || '' });
     }
-    if (purchase.panel5SubUrl) {
-      items.push({ panel: 'panel5', label: 'پاسارگاد (پنل ۵)', icon: '🛡️', subUrl: purchase.panel5SubUrl });
+    if (purchase.panel5SubUrl || isPanel5(purchase.panelType)) {
+      items.push({ panel: 'panel5', label: 'پاسارگاد (پنل ۵)', icon: '🛡️', subUrl: purchase.panel5SubUrl || '' });
     }
 
     if (items.length === 0 && purchase.subUrl && purchase.subUrl !== purchase.unifiedSubUrl) {
