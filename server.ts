@@ -16,7 +16,7 @@ import { rebecca } from "./server/rebecca.js";
 import { mrocean } from "./server/mrocean.js";
 import { panel4 } from "./server/panel4.js";
 import { panel5 } from "./server/panel5.js";
-import { multiPanel } from "./server/multiPanel.js";
+import { multiPanel, formatPurchaseLinksAndConfigsHtml } from "./server/multiPanel.js";
 import { encryptData, decryptData } from "./server/crypto.js";
 import { resellerBotManager } from "./server/resellerBotManager.js";
 import {
@@ -2119,37 +2119,14 @@ async function startServer() {
       const volStr = purchase.isPayAsYouGo ? 'نامحدود (مصرف آزاد)' : `${purchase.volumeGb || 0} گیگابایت`;
       const durStr = purchase.isPayAsYouGo ? 'نامحدود' : `${purchase.durationDays || 0} روز`;
 
+      const { combinedText: linksAndSamples } = await formatPurchaseLinksAndConfigsHtml(purchase, { cleanLabels: true });
+
       let cleanMessage = `🚀 <b>سرویس اختصاصی شما آماده استفاده است</b>\n\n` +
         `👤 <b>عنوان سرویس:</b> <code>${customName || purchase.name}</code>\n` +
         `📊 <b>حجم کل:</b> ${volStr}\n` +
-        `⏳ <b>مدت اعتبار:</b> ${durStr}\n\n`;
-
-      if (purchase.unifiedSubUrl && purchase.comboSubMode !== 'all_separate' && purchase.subUrl === purchase.unifiedSubUrl) {
-        cleanMessage += `🔗 <b>لینک سابسکریپشن یکپارچه ترکیبی:</b>\n<code>${purchase.unifiedSubUrl}</code>\n\n`;
-      } else if (purchase.comboSubMode && ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'].includes(String(purchase.comboSubMode)) && purchase.subUrl) {
-        cleanMessage += `🔗 <b>لینک سابسکریپشن اختصاصی:</b>\n<code>${purchase.subUrl}</code>\n\n`;
-      } else {
-        if (purchase.panel5SubUrl) {
-          cleanMessage += `🛡️ <b>لینک اتصال (پاسارگاد - پنل ۵):</b>\n<code>${purchase.panel5SubUrl}</code>\n\n`;
-        }
-        if (purchase.panel4SubUrl) {
-          cleanMessage += `🔗 <b>لینک اتصال (پنل ۴):</b>\n<code>${purchase.panel4SubUrl}</code>\n\n`;
-        }
-        if (purchase.mroceanSubUrl) {
-          cleanMessage += `🔗 <b>لینک اتصال (مستر اوشن):</b>\n<code>${purchase.mroceanSubUrl}</code>\n\n`;
-        }
-        if (purchase.sanaeiSubUrl) {
-          cleanMessage += `🔗 <b>لینک اتصال (سرور ۱):</b>\n<code>${purchase.sanaeiSubUrl}</code>\n\n`;
-        }
-        if (purchase.rebeccaSubUrl) {
-          cleanMessage += `🔗 <b>لینک اتصال (سرور ۲):</b>\n<code>${purchase.rebeccaSubUrl}</code>\n\n`;
-        }
-        if (!purchase.sanaeiSubUrl && !purchase.rebeccaSubUrl && !purchase.mroceanSubUrl && !purchase.panel4SubUrl && !purchase.panel5SubUrl && purchase.subUrl) {
-          cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${purchase.subUrl}</code>\n\n`;
-        }
-      }
-
-      cleanMessage += `⚡ <i>جهت اتصال کافیست لینک فوق را کپی و در نرم‌افزار V2Ray / Mahsa / Shadowrocket / Nekobox وارد نمایید.</i>`;
+        `⏳ <b>مدت اعتبار:</b> ${durStr}\n\n` +
+        (linksAndSamples || (purchase.subUrl ? `🔗 <b>لینک اتصال:</b>\n<code>${purchase.subUrl}</code>\n\n` : '')) +
+        `⚡ <i>جهت اتصال کافیست لینک‌ها یا کانفیگ‌های فوق را کپی و در نرم‌افزار V2Ray / Mahsa / Shadowrocket / Nekobox وارد نمایید.</i>`;
 
       res.json({
         success: true,
@@ -2193,26 +2170,14 @@ async function startServer() {
       const volStr = `${purchase.volumeGb || volNum} گیگابایت`;
       const durStr = `${purchase.durationDays || 30} روز`;
 
+      const { combinedText: linksAndSamples } = await formatPurchaseLinksAndConfigsHtml(purchase, { cleanLabels: true });
+
       let cleanMessage = `🚀 <b>سرویس اختصاصی شما با حجم انتخابی آماده است</b>\n\n` +
         `👤 <b>عنوان سرویس:</b> <code>${customName || purchase.name}</code>\n` +
         `📊 <b>حجم کل:</b> ${volStr}\n` +
-        `⏳ <b>مدت اعتبار:</b> ${durStr}\n\n`;
-
-      if (purchase.panel5SubUrl) {
-        cleanMessage += `🛡️ <b>لینک اتصال (پاسارگاد - پنل ۵):</b>\n<code>${purchase.panel5SubUrl}</code>\n\n`;
-      } else if (purchase.panel4SubUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال (پنل ۴):</b>\n<code>${purchase.panel4SubUrl}</code>\n\n`;
-      } else if (purchase.mroceanSubUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${purchase.mroceanSubUrl}</code>\n\n`;
-      } else if (purchase.sanaeiSubUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${purchase.sanaeiSubUrl}</code>\n\n`;
-      } else if (purchase.rebeccaSubUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${purchase.rebeccaSubUrl}</code>\n\n`;
-      } else if (purchase.subUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${purchase.subUrl}</code>\n\n`;
-      }
-
-      cleanMessage += `⚡ <i>جهت اتصال کافیست لینک فوق را کپی و در نرم‌افزار V2Ray / Mahsa / Shadowrocket / Nekobox وارد نمایید.</i>`;
+        `⏳ <b>مدت اعتبار:</b> ${durStr}\n\n` +
+        (linksAndSamples || (purchase.subUrl ? `🔗 <b>لینک اتصال:</b>\n<code>${purchase.subUrl}</code>\n\n` : '')) +
+        `⚡ <i>جهت اتصال کافیست لینک‌ها یا کانفیگ‌های فوق را کپی و در نرم‌افزار V2Ray / Mahsa / Shadowrocket / Nekobox وارد نمایید.</i>`;
 
       res.json({
         success: true,
@@ -2515,6 +2480,9 @@ async function startServer() {
         price: 0,
         subId: clientResult.subId,
         subUrl: clientResult.subUrl,
+        unifiedSubToken: clientResult.unifiedSubToken,
+        unifiedSubUrl: clientResult.unifiedSubUrl,
+        comboSubMode: clientResult.comboSubMode,
         sanaeiSubUrl: clientResult.sanaeiSubUrl,
         rebeccaSubUrl: clientResult.rebeccaSubUrl,
         mroceanSubUrl: clientResult.mroceanSubUrl,
@@ -2523,6 +2491,7 @@ async function startServer() {
         panel4Details: clientResult.panel4Details,
         panel5SubUrl: clientResult.panel5SubUrl,
         panel5Details: clientResult.panel5Details,
+        panelUsernames: clientResult.panelUsernames,
         panelType: clientResult.panelType,
         volumeGb: volGb,
         durationDays: durDays,
@@ -2542,24 +2511,15 @@ async function startServer() {
         } catch (e) {}
       }
 
+      const { combinedText: linksAndSamples } = await formatPurchaseLinksAndConfigsHtml(newPurchase, { cleanLabels: true });
+
       let cleanMessage = `🎁 <b>اکانت تست رایگان آماده استفاده است</b>\n\n` +
         `👤 <b>عنوان:</b> <code>${customName || newPurchase.name}</code>\n` +
         `🗂️ <b>گروه / سرور:</b> ${selectedOption.name} (${formatPanelsLabel(panelType)})\n` +
         `📊 <b>حجم تست:</b> ${volGb} گیگابایت\n` +
-        `⏳ <b>مدت اعتبار:</b> ${durDays} روز\n\n`;
-
-      const multiLinks: string[] = [];
-      if (newPurchase.sanaeiSubUrl) multiLinks.push(`🔵 <b>لینک سنایی:</b>\n<code>${newPurchase.sanaeiSubUrl}</code>`);
-      if (newPurchase.rebeccaSubUrl) multiLinks.push(`🟣 <b>لینک ربکا:</b>\n<code>${newPurchase.rebeccaSubUrl}</code>`);
-      if (newPurchase.mroceanSubUrl) multiLinks.push(`🌊 <b>لینک مستر اوشن:</b>\n<code>${newPurchase.mroceanSubUrl}</code>`);
-      if (newPurchase.panel4SubUrl) multiLinks.push(`🔸 <b>لینک پنل ۴:</b>\n<code>${newPurchase.panel4SubUrl}</code>`);
-      if (newPurchase.panel5SubUrl) multiLinks.push(`🛡️ <b>لینک پاسارگاد (پنل ۵):</b>\n<code>${newPurchase.panel5SubUrl}</code>`);
-      if (multiLinks.length > 0) {
-        cleanMessage += multiLinks.join('\n\n') + '\n\n';
-      } else if (newPurchase.subUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${newPurchase.subUrl}</code>\n\n`;
-      }
-      cleanMessage += `⚡ <i>جهت اتصال لینک فوق را در نرم‌افزار وارد نمایید.</i>`;
+        `⏳ <b>مدت اعتبار:</b> ${durDays} روز\n\n` +
+        (linksAndSamples || (newPurchase.subUrl ? `🔗 <b>لینک اتصال:</b>\n<code>${newPurchase.subUrl}</code>\n\n` : '')) +
+        `⚡ <i>جهت اتصال لینک‌ها یا کانفیگ‌های فوق را در نرم‌افزار وارد نمایید.</i>`;
 
       const updatedQuota = getUserTestQuotaInfo(user, state);
       res.json({

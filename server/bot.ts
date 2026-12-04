@@ -5,7 +5,7 @@ import { rebecca } from './rebecca.js';
 import { mrocean } from './mrocean.js';
 import { panel4 } from './panel4.js';
 import { panel5 } from './panel5.js';
-import { multiPanel, isComboPanelType, isComboPurchase } from './multiPanel.js';
+import { multiPanel, isComboPanelType, isComboPurchase, formatPurchaseLinksAndConfigsHtml, splitTelegramHtmlChunks } from './multiPanel.js';
 import { encryptData, decryptData } from './crypto.js';
 import fs from 'fs';
 import path from 'path';
@@ -342,6 +342,7 @@ export async function executeSellerPortalPurchase(sellerChatId: number, productI
     panel4Details: clientResult.panel4Details,
     panel5SubUrl: clientResult.panel5SubUrl,
     panel5Details: clientResult.panel5Details,
+    panelUsernames: clientResult.panelUsernames,
     panelType: clientResult.panelType,
     volumeGb: volGb,
     durationDays: durDays,
@@ -482,6 +483,7 @@ export async function executeSellerCustomVolumePurchase(params: {
     panel4Details: clientResult.panel4Details,
     panel5SubUrl: clientResult.panel5SubUrl,
     panel5Details: clientResult.panel5Details,
+    panelUsernames: clientResult.panelUsernames,
     panelType: clientResult.panelType,
     volumeGb: vol,
     durationDays: dur,
@@ -1450,41 +1452,14 @@ async function sendServiceInfo(chatId: number, purchase: any) {
       statusText = '⚠️ نیاز به تمدید (حجم پایان یافته یا منقضی)';
     }
 
-    // 4. Multi-panel links display (respecting comboSubMode & unifiedSubUrl)
-    let linksText = '';
-    const singlePanelModes = new Set(['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5']);
-    const cSubMode = String(purchase.comboSubMode || '');
-
-    if (purchase.unifiedSubUrl && cSubMode !== 'all_separate' && !singlePanelModes.has(cSubMode)) {
-      linksText = `🌐 <b>لینک سابسکریپشن یکپارچه (ترکیبی):</b>\n<code>${escapeHtml(purchase.unifiedSubUrl)}</code>\n\n`;
+    // 4. Multi-panel links + 1 direct sample config per panel
+    const { combinedText: linksAndSamplesText } = await formatPurchaseLinksAndConfigsHtml(purchase, { cleanLabels: false });
+    if (purchase.unifiedSubUrl && purchase.comboSubMode !== 'all_separate') {
       subUrl = purchase.unifiedSubUrl;
-    } else if (singlePanelModes.has(cSubMode) && purchase.subUrl) {
-      linksText = `🔗 <b>لینک سابسکریپشن منتخب سرویس:</b>\n<code>${escapeHtml(purchase.subUrl)}</code>\n\n`;
-    } else {
-      if (purchase.unifiedSubUrl) {
-        linksText += `🌐 <b>لینک یکپارچه ترکیبی (همه سرورها):</b>\n<code>${escapeHtml(purchase.unifiedSubUrl)}</code>\n\n`;
-      }
-      if (purchase.sanaeiSubUrl) {
-        linksText += `🔵 <b>لینک سابسکریپشن سرور سنایی:</b>\n<code>${escapeHtml(purchase.sanaeiSubUrl)}</code>\n\n`;
-      }
-      if (purchase.rebeccaSubUrl) {
-        linksText += `🟣 <b>لینک سابسکریپشن سرور ربکا:</b>\n<code>${escapeHtml(purchase.rebeccaSubUrl)}</code>\n\n`;
-      }
-      if (purchase.mroceanSubUrl) {
-        linksText += `🌊 <b>لینک سابسکریپشن مستر اوشن:</b>\n<code>${escapeHtml(purchase.mroceanSubUrl)}</code>\n\n`;
-      }
-      if (purchase.panel4SubUrl) {
-        linksText += `🔸 <b>لینک سابسکریپشن پنل ۴:</b>\n<code>${escapeHtml(purchase.panel4SubUrl)}</code>\n\n`;
-      }
-      if (purchase.panel5SubUrl) {
-        linksText += `🛡️ <b>لینک سابسکریپشن پاسارگاد (پنل ۵):</b>\n<code>${escapeHtml(purchase.panel5SubUrl)}</code>\n\n`;
-      }
-      if (!linksText && subUrl) {
-        linksText = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(subUrl)}</code>\n\n`;
-      } else if (!linksText) {
-        linksText = `⚠️ <i>لینک سابسکریپشن در حال حاضر در دسترس نیست.</i>\n\n`;
-      }
     }
+    const linksText = linksAndSamplesText || (subUrl
+      ? `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(subUrl)}</code>\n\n`
+      : `⚠️ <i>لینک سابسکریپشن در حال حاضر در دسترس نیست.</i>\n\n`);
 
     let perPanelBreakdownLine = '';
     const pMap = clientObj?.perPanelUsedBytes || purchase.perPanelUsedBytes;
@@ -1498,7 +1473,7 @@ async function sendServiceInfo(chatId: number, purchase: any) {
       perPanelBreakdownLine = `▪️ <b>تفکیک مصرف پنل‌ها:</b> ${parts.join(' | ')}\n`;
     }
 
-    const caption = `🔑 <b>اطلاعات کامل سرویس (${escapeHtml(purchase.name || 'سرویس اشتراکی')})</b>\n\n` +
+    const headerStats = `🔑 <b>اطلاعات کامل سرویس (${escapeHtml(purchase.name || 'سرویس اشتراکی')})</b>\n\n` +
       `📋 <b>شناسه سفارش:</b> <code>${escapeHtml(String(purchase.id || ''))}</code>\n` +
       `🔰 <b>وضعیت اکانت:</b> ${statusText}\n\n` +
       `📊 <b>اطلاعات حجم سرویس:</b>\n` +
@@ -1509,16 +1484,15 @@ async function sendServiceInfo(chatId: number, purchase: any) {
       (progressBar ? `${progressBar}\n\n` : '\n') +
       `⏳ <b>اطلاعات زمان و انقضا:</b>\n` +
       `▫️ <b>زمان باقیمانده:</b> <b>${remainingTimeStr}</b>\n` +
-      `▫️ <b>تاریخ انقضا:</b> ${expiryDateStr}\n\n` +
-      (purchase.isPayAsYouGo ? (
-        `💸 <b>هزینه هر گیگ:</b> ${purchase.pricePerGb?.toLocaleString()} تومان\n` +
-        `📈 <b>مصرف دوره جاری:</b> ${(Math.max(0, (purchase.lastUsedBytes || 0) - (purchase.baseSettledBytes || 0)) / (1024*1024*1024)).toFixed(2)} گیگابایت\n\n`
-      ) : '') +
-      linksText +
-      `💡 <i>با لمس لینک بالا، به صورت خودکار در حافظه کپی می‌شود.</i>\n\n` +
+      `▫️ <b>تاریخ انقضا:</b> ${expiryDateStr}\n\n`;
+
+    const footerGuide =
+      `💡 <i>با لمس هر لینک یا کانفیگ بالا، به صورت خودکار در حافظه کپی می‌شود.</i>\n\n` +
       `📱 <b>راهنمای اتصال:</b>\n` +
-      `۱. بارکد QR بالا را اسکن کرده یا لینک سابسکریپشن را کپی و اضافه نمایید.\n` +
+      `۱. بارکد QR بالا را اسکن کرده یا لینک‌های سابسکریپشن / کانفیگ‌های مستقیم را کپی و اضافه نمایید.\n` +
       `۲. در نرم‌افزار (V2rayNG / Streisand / V2rayN / Sing-box / Shadowrocket) گزینه <b>Update Subscription</b> را بزنید.`;
+
+    const caption = headerStats + linksText + footerGuide;
 
     const inlineButtons: any[] = [
       [
@@ -1548,26 +1522,39 @@ async function sendServiceInfo(chatId: number, purchase: any) {
       { text: '📋 بازگشت به لیست خریدها', callback_data: 'user_purchases_list', style: 'danger' }
     ]);
 
-    let photoSent = false;
+    let fullDeliveredViaPhoto = false;
     if (subUrl) {
       try {
         const buffer = await QRCode.toBuffer(subUrl, { width: 450, margin: 2 });
-        await bot.sendPhoto(chatId, buffer, {
-          caption: caption.length <= 1024 ? caption : caption.slice(0, 1020) + '...',
-          parse_mode: 'HTML',
-          reply_markup: { inline_keyboard: inlineButtons }
-        });
-        photoSent = true;
+        if (caption.length <= 1024) {
+          await bot.sendPhoto(chatId, buffer, {
+            caption,
+            parse_mode: 'HTML',
+            reply_markup: { inline_keyboard: inlineButtons }
+          });
+          fullDeliveredViaPhoto = true;
+        } else {
+          const qrShortCaption = `${headerStats}📱 <i>لینک‌های همه پنل‌ها و کانفیگ‌های مستقیم در پیام بعدی ارسال شد 👇</i>`;
+          await bot.sendPhoto(chatId, buffer, {
+            caption: qrShortCaption.length <= 1024 ? qrShortCaption : `🔑 <b>${escapeHtml(purchase.name || 'سرویس اشتراکی')}</b>\n📱 <i>لینک‌ها و کانفیگ‌ها در پیام زیر ارسال شد 👇</i>`,
+            parse_mode: 'HTML'
+          });
+        }
       } catch (err: any) {
         console.error('[Bot] sendPhoto failed:', err.message);
       }
     }
 
-    if (!photoSent) {
-      await bot.sendMessage(chatId, caption, {
-        parse_mode: 'HTML',
-        reply_markup: { inline_keyboard: inlineButtons }
-      });
+    if (!fullDeliveredViaPhoto) {
+      const chunks = splitTelegramHtmlChunks(caption, 3850);
+      for (let i = 0; i < chunks.length; i++) {
+        const isLast = i === chunks.length - 1;
+        await bot.sendMessage(chatId, chunks[i], {
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+          ...(isLast ? { reply_markup: { inline_keyboard: inlineButtons } } : {})
+        });
+      }
     }
 
   } catch (err: any) {
@@ -1587,64 +1574,52 @@ export async function sendCleanCustomerConfigMessage(chatId: number, purchase: a
       ? 'نامحدود'
       : (purchase.durationDays ? `${purchase.durationDays} روز` : 'نامحدود');
 
-    let subLinks = '';
-    const singlePanelModes = new Set(['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5']);
-    const cSubMode = String(purchase.comboSubMode || '');
+    const { combinedText: linksAndConfigs } = await formatPurchaseLinksAndConfigsHtml(purchase, { cleanLabels: true });
+    const subLinks = linksAndConfigs || (purchase.subUrl
+      ? `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(purchase.subUrl)}</code>\n\n`
+      : '');
 
-    if (purchase.unifiedSubUrl && cSubMode !== 'all_separate' && !singlePanelModes.has(cSubMode)) {
-      subLinks = `🌐 <b>لینک سابسکریپشن یکپارچه (ترکیبی):</b>\n<code>${escapeHtml(purchase.unifiedSubUrl)}</code>\n\n`;
-    } else if (singlePanelModes.has(cSubMode) && purchase.subUrl) {
-      subLinks = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(purchase.subUrl)}</code>\n\n`;
-    } else {
-      if (purchase.unifiedSubUrl) {
-        subLinks += `🌐 <b>لینک یکپارچه ترکیبی:</b>\n<code>${escapeHtml(purchase.unifiedSubUrl)}</code>\n\n`;
-      }
-      if (purchase.sanaeiSubUrl) {
-        subLinks += `🔵 <b>لینک اتصال سرور ۱:</b>\n<code>${escapeHtml(purchase.sanaeiSubUrl)}</code>\n\n`;
-      }
-      if (purchase.rebeccaSubUrl) {
-        subLinks += `🟣 <b>لینک اتصال سرور ۲:</b>\n<code>${escapeHtml(purchase.rebeccaSubUrl)}</code>\n\n`;
-      }
-      if (purchase.mroceanSubUrl) {
-        subLinks += `🌊 <b>لینک اتصال سرور ۳:</b>\n<code>${escapeHtml(purchase.mroceanSubUrl)}</code>\n\n`;
-      }
-      if (purchase.panel4SubUrl) {
-        subLinks += `🔸 <b>لینک اتصال سرور ۴ (پنل ۴):</b>\n<code>${escapeHtml(purchase.panel4SubUrl)}</code>\n\n`;
-      }
-      if (purchase.panel5SubUrl) {
-        subLinks += `🛡️ <b>لینک اتصال سرور ۵ (پاسارگاد):</b>\n<code>${escapeHtml(purchase.panel5SubUrl)}</code>\n\n`;
-      }
-      if (!subLinks && purchase.subUrl) {
-        subLinks = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(purchase.subUrl)}</code>\n\n`;
-      }
-    }
-
-    const cleanMessage = `🔑 <b>اطلاعات اکانت و سرویس شما</b>\n\n` +
+    const cleanHeader = `🔑 <b>اطلاعات اکانت و سرویس شما</b>\n\n` +
       `📦 <b>پکیج:</b> ${escapeHtml(purchase.name || 'سرویس اشتراکی')}\n` +
       `📊 <b>حجم کل:</b> ${volStr}\n` +
-      `⏳ <b>اعتبار زمان:</b> ${durStr}\n\n` +
-      subLinks +
-      `📱 <b>راهنمای سریع فعال‌سازی:</b>\n` +
-      `۱. لینک فوق را لمس کنید تا کپی شود.\n` +
+      `⏳ <b>اعتبار زمان:</b> ${durStr}\n\n`;
+
+    const cleanFooter = `📱 <b>راهنمای سریع فعال‌سازی:</b>\n` +
+      `۱. هر یک از لینک‌های سابسکریپشن یا کانفیگ مستقیم فوق را لمس کنید تا کپی شود.\n` +
       `۲. نرم‌افزار V2ray (مانند V2rayNG, Streisand, Sing-box, V2rayN, Shadowrocket) را باز کنید.\n` +
       `۳. گزینه <b>افزودن از کلیپ‌بورد (Import from Clipboard)</b> یا <b>Update Subscription</b> را بزنید.\n\n` +
       `💡 <i>(این پیام فاقد هرگونه نام ربات یا ادمین است و می‌توانید آن را مستقیماً برای مشتری ارسال فرمایید.)</i>`;
 
-    let photoSent = false;
-    const primarySubUrl = purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.mroceanSubUrl || purchase.panel4SubUrl || purchase.panel5SubUrl;
+    const cleanMessage = cleanHeader + subLinks + cleanFooter;
+
+    let fullDeliveredViaPhoto = false;
+    const primarySubUrl = purchase.unifiedSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.mroceanSubUrl || purchase.panel4SubUrl || purchase.panel5SubUrl;
     if (primarySubUrl) {
       try {
         const buffer = await QRCode.toBuffer(primarySubUrl, { width: 450, margin: 2 });
-        await bot.sendPhoto(chatId, buffer, {
-          caption: cleanMessage.length <= 1024 ? cleanMessage : cleanMessage.slice(0, 1020) + '...',
-          parse_mode: 'HTML'
-        });
-        photoSent = true;
+        if (cleanMessage.length <= 1024) {
+          await bot.sendPhoto(chatId, buffer, {
+            caption: cleanMessage,
+            parse_mode: 'HTML'
+          });
+          fullDeliveredViaPhoto = true;
+        } else {
+          await bot.sendPhoto(chatId, buffer, {
+            caption: `${cleanHeader}📱 <i>لینک‌های سرویس و کانفیگ‌ها در پیام زیر ارسال شد 👇</i>`,
+            parse_mode: 'HTML'
+          });
+        }
       } catch (err: any) {}
     }
 
-    if (!photoSent) {
-      await bot.sendMessage(chatId, cleanMessage, { parse_mode: 'HTML' });
+    if (!fullDeliveredViaPhoto) {
+      const chunks = splitTelegramHtmlChunks(cleanMessage, 3850);
+      for (const chunk of chunks) {
+        await bot.sendMessage(chatId, chunk, {
+          parse_mode: 'HTML',
+          disable_web_page_preview: true
+        });
+      }
     }
   } catch (err: any) {
     bot.sendMessage(chatId, `❌ خطا در ساخت پیام بدون نام: ${err.message}`);
@@ -2306,6 +2281,7 @@ async function _runInitBotInternal() {
         panel4Details: clientResult.panel4Details,
         panel5SubUrl: clientResult.panel5SubUrl,
         panel5Details: clientResult.panel5Details,
+        panelUsernames: clientResult.panelUsernames,
         panelType: clientResult.panelType,
         volumeGb: volGb,
         durationDays: durDays,
@@ -5632,6 +5608,7 @@ async function _runInitBotInternal() {
           panel4Details: clientResult.panel4Details,
           panel5SubUrl: clientResult.panel5SubUrl,
           panel5Details: clientResult.panel5Details,
+          panelUsernames: clientResult.panelUsernames,
           panelType: clientResult.panelType,
           volumeGb: volGb,
           durationDays: durDays,
@@ -6281,6 +6258,7 @@ async function _runInitBotInternal() {
           panel4Details: clientResult.panel4Details,
           panel5SubUrl: clientResult.panel5SubUrl,
           panel5Details: clientResult.panel5Details,
+          panelUsernames: clientResult.panelUsernames,
           panelType: clientResult.panelType,
           volumeGb: volGb,
           durationDays: durDays,
@@ -8512,51 +8490,30 @@ async function _runInitBotInternal() {
         }
       }
 
-      const effectiveSubUrl = purchase?.rebeccaSubUrl || purchase?.panel5SubUrl || purchase?.panel4SubUrl || purchase?.subUrl;
+      const effectiveSubUrl = purchase?.unifiedSubUrl || purchase?.sanaeiSubUrl || purchase?.rebeccaSubUrl || purchase?.mroceanSubUrl || purchase?.panel4SubUrl || purchase?.panel5SubUrl || purchase?.subUrl;
       if (!purchase || !effectiveSubUrl) {
         answerQuery({ text: '❌ سرویس یافت نشد' });
         bot!.sendMessage(chatId, '❌ لینک ساب برای این سرویس یافت نشد.');
         return;
       }
 
-      answerQuery({ text: '⏳ در حال دریافت کانفیگ‌ها...' });
+      answerQuery({ text: '⏳ در حال دریافت کانفیگ‌ها از همه پنل‌ها...' });
 
       try {
-        let configsText = '';
-
-        // If Rebecca panel, attempt rebecca.getDirectConfigs first
-        if (purchase.panelType === 'rebecca' || purchase.rebeccaSubUrl) {
-          try {
-            const rebConfigs = await rebecca.getDirectConfigs(effectiveSubUrl);
-            if (rebConfigs && rebConfigs.length > 0) {
-              configsText = rebConfigs.join('\n');
-            }
-          } catch (e) {}
-        }
-
-        // If not retrieved yet, fetch directly via axios
-        if (!configsText) {
-          const resp = await axios.get(effectiveSubUrl, { timeout: 8000 });
-          let text = resp.data;
-          if (typeof text === 'string') {
-            try {
-              const decoded = Buffer.from(text, 'base64').toString('utf-8');
-              if (decoded.includes('://')) {
-                text = decoded;
-              }
-            } catch {}
-          }
-          if (typeof text === 'string' && text.includes('://')) {
-            configsText = text.trim();
+        const panelItems = await multiPanel.extractPanelLinksAndSampleConfigs(purchase);
+        const sections: string[] = [];
+        for (const item of panelItems) {
+          if (item.allConfigs && item.allConfigs.length > 0) {
+            const topConfigs = item.allConfigs.slice(0, 6).map(c => `<code>${escapeHtml(c)}</code>`).join('\n');
+            sections.push(`${item.icon} <b>${item.label}:</b>\n${topConfigs}`);
           }
         }
 
-        if (configsText && configsText.includes('://')) {
-          const configs = configsText.trim();
-          if (configs.length > 3500) {
-            await bot!.sendMessage(chatId, `⚙️ <b>کانفیگ‌های مستقیم سرویس:</b>\n\n<code>${escapeHtml(configs.slice(0, 3500))}</code>`, { parse_mode: 'HTML' });
-          } else {
-            await bot!.sendMessage(chatId, `⚙️ <b>کانفیگ‌های مستقیم سرویس:</b>\n\n<code>${escapeHtml(configs)}</code>`, { parse_mode: 'HTML' });
+        if (sections.length > 0) {
+          const fullOut = `⚙️ <b>کانفیگ‌های مستقیم سرویس (از همه پنل‌های متصل):</b>\n\n${sections.join('\n\n')}\n\n💡 <i>با لمس هر خط، کانفیگ مربوطه کپی می‌شود.</i>`;
+          const chunks = splitTelegramHtmlChunks(fullOut, 3850);
+          for (const ch of chunks) {
+            await bot!.sendMessage(chatId, ch, { parse_mode: 'HTML', disable_web_page_preview: true });
           }
         } else {
           bot!.sendMessage(chatId, `🔗 <b>لینک اشتراک سابسکریپشن:</b>\n<code>${escapeHtml(effectiveSubUrl)}</code>\n\nجهت دریافت کانفیگ‌ها، لینک فوق را در برنامه V2ray وارد کرده و دکمه Update Subscription را بزنید.`, { parse_mode: 'HTML' });

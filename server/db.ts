@@ -180,6 +180,7 @@ export interface Purchase {
   panel4Details?: any;
   panel5SubUrl?: string;
   panel5Details?: any;
+  panelUsernames?: Partial<Record<'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5', string>>;
   panelType?: PanelType | string;
   volumeGb: number;
   durationDays: number;

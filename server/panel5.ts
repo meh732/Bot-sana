@@ -106,8 +106,9 @@ export class Panel5Client {
       .replace(/_+/g, '_')
       .replace(/^_+|_+$/g, '');
 
-    if (!/[a-z]/.test(clean)) {
+    if (!/[a-z]/.test(clean) || !/^[a-z]/.test(clean)) {
       clean = clean ? `u_${clean}` : `u_${Date.now().toString().slice(-6)}`;
+      clean = clean.replace(/_+/g, '_');
     }
 
     if (clean.length > 24) {
@@ -709,18 +710,24 @@ export class Panel5Client {
     ].filter(Boolean);
     const note = noteParts.join(' | ').slice(0, 120);
 
-    const attemptCreate = async (uname: string) => {
+    const attemptCreate = async (uname: string, opts?: { forceActive?: boolean; groupOverride?: number[]; omitNote?: boolean }) => {
+      const useActive = Boolean(opts?.forceActive);
+      const groupsToUse = (opts?.groupOverride && opts.groupOverride.length > 0) ? opts.groupOverride : matchedGroups;
       const payload: Record<string, any> = {
         username: uname,
-        group_ids: matchedGroups,
+        group_ids: groupsToUse,
         data_limit: totalBytes,
         data_limit_reset_strategy: 'no_reset',
-        status: durationDays > 0 ? 'on_hold' : 'active'
+        status: (!useActive && durationDays > 0) ? 'on_hold' : 'active'
       };
       if (durationDays > 0) {
-        payload.on_hold_expire_duration = onHoldDurationSec;
+        if (useActive) {
+          payload.expire = Math.floor(expiryTime / 1000);
+        } else {
+          payload.on_hold_expire_duration = onHoldDurationSec;
+        }
       }
-      if (note) {
+      if (note && !opts?.omitNote) {
         payload.note = note;
       }
 
@@ -731,6 +738,16 @@ export class Panel5Client {
         data: payload,
         timeout: 12000
       }));
+    };
+
+    const formatErr = (res: any) => {
+      const errorData = res?.data;
+      const msg =
+        errorData?.detail?.[0]?.msg ||
+        (typeof errorData?.detail === 'string' ? errorData.detail : (Array.isArray(errorData?.detail) ? JSON.stringify(errorData.detail) : null)) ||
+        errorData?.message ||
+        JSON.stringify(errorData);
+      return msg ? String(msg) : `کد وضعیت HTTP ${res?.status}`;
     };
 
     let createdUser: any = null;
@@ -758,22 +775,47 @@ export class Panel5Client {
         resolvedBaseUrl = attempt.baseURL;
       }
 
+      // If non-conflict validation error (e.g., on_hold / expire / note / group_ids mismatch), retry safe fallback payloads
+      if (res.status >= 400 && res.status !== 409) {
+        console.warn(`[Panel5] Primary POST /api/user failed for ${cleanEmail} (${res.status}): ${formatErr(res)}. Trying fallbacks...`);
+
+        if (durationDays > 0) {
+          const activeAttempt = await attemptCreate(cleanEmail, { forceActive: true });
+          if (activeAttempt.res.status >= 200 && activeAttempt.res.status < 300 && activeAttempt.res.data) {
+            res = activeAttempt.res;
+            resolvedBaseUrl = activeAttempt.baseURL;
+          } else {
+            res = activeAttempt.res;
+          }
+        }
+
+        if ((res.status >= 400 && res.status !== 409) && availableGroupIds.length > 0) {
+          const groupAttempt = await attemptCreate(cleanEmail, {
+            forceActive: durationDays > 0,
+            groupOverride: [availableGroupIds[0]],
+            omitNote: true
+          });
+          if (groupAttempt.res.status >= 200 && groupAttempt.res.status < 300 && groupAttempt.res.data) {
+            res = groupAttempt.res;
+            resolvedBaseUrl = groupAttempt.baseURL;
+          } else {
+            res = groupAttempt.res;
+          }
+        }
+      }
+
       if (res.status >= 200 && res.status < 300 && res.data) {
         createdUser = res.data;
         if (createdUser.username) {
           cleanEmail = String(createdUser.username);
         }
       } else {
-        const errorData = res.data;
-        const msg =
-          errorData?.detail?.[0]?.msg ||
-          (typeof errorData?.detail === 'string' ? errorData.detail : null) ||
-          errorData?.message ||
-          JSON.stringify(errorData);
-        lastErrorMsg = msg ? String(msg) : `کد وضعیت HTTP ${res.status}`;
+        lastErrorMsg = formatErr(res);
+        console.error(`[Panel5] addClient failed for ${cleanEmail} (${res.status}): ${lastErrorMsg}`);
       }
     } catch (e: any) {
       lastErrorMsg = e.message;
+      console.error(`[Panel5] addClient exception for ${cleanEmail}:`, e.message);
     }
 
     if (!createdUser) {

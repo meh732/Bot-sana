@@ -1071,36 +1071,28 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
       `📊 حجم کل: ${volStr}\n` +
       `⏳ مدت اعتبار: ${durStr}\n\n`;
 
-    const singleModes = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'];
-    const cMode = String(p.comboSubMode || '');
-    if (p.unifiedSubUrl && cMode !== 'all_separate' && !singleModes.includes(cMode)) {
+    if (p.unifiedSubUrl) {
       txt += `🌐 لینک اتصال یکپارچه (ترکیبی):\n${p.unifiedSubUrl}\n\n`;
-    } else if (singleModes.includes(cMode) && p.subUrl) {
-      txt += `🔗 لینک اتصال:\n${p.subUrl}\n\n`;
-    } else {
-      if (p.unifiedSubUrl) {
-        txt += `🌐 لینک یکپارچه ترکیبی:\n${p.unifiedSubUrl}\n\n`;
-      }
-      if (p.panel4SubUrl) {
-        txt += `🔗 لینک اتصال (پنل ۴):\n${p.panel4SubUrl}\n\n`;
-      }
-      if (p.panel5SubUrl) {
-        txt += `🔗 لینک اتصال (پنل ۵ - پاسارگاد):\n${p.panel5SubUrl}\n\n`;
-      }
-      if (p.mroceanSubUrl) {
-        txt += `🔗 لینک اتصال (مستر اوشن):\n${p.mroceanSubUrl}\n\n`;
-      }
-      if (p.sanaeiSubUrl) {
-        txt += `🔗 لینک اتصال (سرور ۱):\n${p.sanaeiSubUrl}\n\n`;
-      }
-      if (p.rebeccaSubUrl) {
-        txt += `🔗 لینک اتصال (سرور ۲):\n${p.rebeccaSubUrl}\n\n`;
-      }
-      if (!p.unifiedSubUrl && !p.sanaeiSubUrl && !p.rebeccaSubUrl && !p.mroceanSubUrl && !p.panel4SubUrl && !p.panel5SubUrl && p.subUrl) {
-        txt += `🔗 لینک اتصال:\n${p.subUrl}\n\n`;
-      }
     }
-    txt += `⚡ راهنمای استفاده: لینک بالا را کپی کرده و در اپلیکیشن‌های V2RayNG / MahsaNG / Shadowrocket / Nekobox با لمس علامت + یا Update Subscription اضافه نمایید.`;
+    if (p.sanaeiSubUrl) {
+      txt += `🔵 لینک اتصال (سرور ۱):\n${p.sanaeiSubUrl}\n\n`;
+    }
+    if (p.rebeccaSubUrl) {
+      txt += `🟣 لینک اتصال (سرور ۲):\n${p.rebeccaSubUrl}\n\n`;
+    }
+    if (p.mroceanSubUrl || p.mroceanPortalUrl) {
+      txt += `🌊 لینک اتصال (سرور ۳):\n${p.mroceanSubUrl || p.mroceanPortalUrl}\n\n`;
+    }
+    if (p.panel4SubUrl) {
+      txt += `🔸 لینک اتصال (سرور ۴):\n${p.panel4SubUrl}\n\n`;
+    }
+    if (p.panel5SubUrl) {
+      txt += `🛡️ لینک اتصال (سرور ۵):\n${p.panel5SubUrl}\n\n`;
+    }
+    if (!p.unifiedSubUrl && !p.sanaeiSubUrl && !p.rebeccaSubUrl && !p.mroceanSubUrl && !p.mroceanPortalUrl && !p.panel4SubUrl && !p.panel5SubUrl && p.subUrl) {
+      txt += `🔗 لینک اتصال:\n${p.subUrl}\n\n`;
+    }
+    txt += `⚡ راهنمای استفاده: لینک‌های فوق را کپی کرده و در اپلیکیشن‌های V2RayNG / MahsaNG / Shadowrocket / Nekobox با لمس علامت + یا Update Subscription اضافه نمایید.`;
     return txt;
   };
 
