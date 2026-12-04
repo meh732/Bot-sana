@@ -8,6 +8,7 @@ import { panel5 } from './panel5.js';
 import { multiPanel, isComboPanelType, isComboPurchase, formatPurchaseLinksAndConfigsHtml, splitTelegramHtmlChunks } from './multiPanel.js';
 import { encryptData, decryptData } from './crypto.js';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import axios from 'axios';
 import QRCode from 'qrcode';
@@ -742,10 +743,10 @@ const giftCodeDrafts = new Map<number, {
   maxUsagePerUser?: number;
   expirationDays?: number;
 }>();
-const userSession = new Map<number, { 
-  action: string; 
-  amount?: number; 
-  productId?: string; 
+export interface BotUserSessionData {
+  action: string;
+  amount?: number;
+  productId?: string;
   couponCode?: string;
   targetChatId?: number;
   panelType?: PanelType | string;
@@ -754,7 +755,140 @@ const userSession = new Map<number, {
     couponCode?: string;
     customName?: string;
   };
-}>();
+}
+
+const BOT_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+
+export class PersistentBotSessionMap<T extends Record<string, any>> {
+  private filePath: string;
+  private ttlMs: number;
+  private cache = new Map<number, { value: T; updatedAt: number }>();
+  private lastLoadedMtimeMs = 0;
+
+  constructor(
+    filePath: string = path.join(os.tmpdir(), 'sanaei_bot_user_sessions.json'),
+    ttlMs: number = BOT_SESSION_TTL_MS
+  ) {
+    this.filePath = filePath;
+    this.ttlMs = ttlMs;
+    this.syncFromDisk(true);
+  }
+
+  private normalizeKey(key: number): number {
+    return Number(key);
+  }
+
+  private pruneExpired(): boolean {
+    const now = Date.now();
+    let changed = false;
+    for (const [k, entry] of this.cache.entries()) {
+      if (!entry || !entry.updatedAt || now - entry.updatedAt > this.ttlMs) {
+        this.cache.delete(k);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  private syncFromDisk(force: boolean = false): void {
+    try {
+      if (!fs.existsSync(this.filePath)) return;
+      const stat = fs.statSync(this.filePath);
+      if (!force && stat.mtimeMs <= this.lastLoadedMtimeMs) return;
+      const raw = fs.readFileSync(this.filePath, 'utf8');
+      if (!raw || !raw.trim()) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return;
+      this.cache.clear();
+      const now = Date.now();
+      for (const [kStr, entry] of Object.entries(parsed)) {
+        const kNum = Number(kStr);
+        if (!Number.isFinite(kNum) || !entry || typeof entry !== 'object') continue;
+        const e = entry as { value?: T; updatedAt?: number };
+        if (!e.value || typeof e.value !== 'object') continue;
+        const ts = typeof e.updatedAt === 'number' ? e.updatedAt : now;
+        if (now - ts <= this.ttlMs) {
+          this.cache.set(kNum, { value: e.value, updatedAt: ts });
+        }
+      }
+      this.lastLoadedMtimeMs = stat.mtimeMs;
+    } catch {}
+  }
+
+  private flushToDisk(): void {
+    try {
+      this.pruneExpired();
+      const payload: Record<string, { value: T; updatedAt: number }> = {};
+      for (const [k, entry] of this.cache.entries()) {
+        payload[String(k)] = entry;
+      }
+      const dir = path.dirname(this.filePath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const tmpPath = `${this.filePath}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 8)}`;
+      fs.writeFileSync(tmpPath, JSON.stringify(payload), 'utf8');
+      try {
+        fs.renameSync(tmpPath, this.filePath);
+      } catch {
+        fs.writeFileSync(this.filePath, JSON.stringify(payload), 'utf8');
+        try { fs.unlinkSync(tmpPath); } catch {}
+      }
+      try {
+        this.lastLoadedMtimeMs = fs.statSync(this.filePath).mtimeMs;
+      } catch {}
+    } catch {}
+  }
+
+  get size(): number {
+    this.syncFromDisk();
+    this.pruneExpired();
+    return this.cache.size;
+  }
+
+  get(key: number): T | undefined {
+    const k = this.normalizeKey(key);
+    this.syncFromDisk();
+    const entry = this.cache.get(k);
+    if (!entry) return undefined;
+    if (Date.now() - entry.updatedAt > this.ttlMs) {
+      this.cache.delete(k);
+      this.flushToDisk();
+      return undefined;
+    }
+    return entry.value;
+  }
+
+  has(key: number): boolean {
+    return this.get(key) !== undefined;
+  }
+
+  set(key: number, value: T): this {
+    const k = this.normalizeKey(key);
+    this.syncFromDisk();
+    this.cache.set(k, { value, updatedAt: Date.now() });
+    this.flushToDisk();
+    return this;
+  }
+
+  delete(key: number): boolean {
+    const k = this.normalizeKey(key);
+    this.syncFromDisk();
+    const existed = this.cache.delete(k);
+    if (existed) {
+      this.flushToDisk();
+    }
+    return existed;
+  }
+
+  keys(): IterableIterator<number> {
+    this.syncFromDisk();
+    this.pruneExpired();
+    return this.cache.keys();
+  }
+}
+
+const userSession = new PersistentBotSessionMap<BotUserSessionData>();
 const purchaseLocks = new Set<number>();
 // Memory cache to avoid Telegram rate limits and unresponsiveness during force join checks (valid for 2 minutes)
 const forceJoinCache = new Map<number, { isJoined: boolean; timestamp: number }>();
@@ -4329,7 +4463,7 @@ async function _runInitBotInternal() {
       }
 
       userSession.delete(chatId);
-      const product = state.products.find(p => p && p.id === productId);
+      const product = (state.products || []).find(p => p && String(p.id) === String(productId));
       if (!product) {
         bot!.sendMessage(chatId, '❌ محصول پیدا نشد.');
         return;
@@ -9145,12 +9279,19 @@ async function _runInitBotInternal() {
       }
 
       userSession.set(chatId, { action: 'awaiting_config_name', productId, couponCode });
+      const encodedProductId = String(productId || '').trim();
+      const randomCb = (`config_name_random_${encodedProductId}`).length <= 64
+        ? `config_name_random_${encodedProductId}`
+        : 'config_name_random';
+      const customCb = (`config_name_custom_${encodedProductId}`).length <= 64
+        ? `config_name_custom_${encodedProductId}`
+        : 'config_name_custom';
       bot!.sendMessage(chatId, '📝 <b>انتخاب نام کانفیگ</b>\n\nآیا مایلید نام کانفیگ (Client Email) به صورت تصادفی تولید شود یا نام دلخواه خود را وارد می‌کنید؟\n<i>توجه: در صورت انتخاب نام دلخواه، باید نامی منحصر به فرد وارد کنید.</i>', {
         parse_mode: 'HTML',
         reply_markup: {
           inline_keyboard: [
-            [{ text: '🎲 تولید نام تصادفی', callback_data: 'config_name_random' }],
-            [{ text: '✏️ وارد کردن نام دلخواه', callback_data: 'config_name_custom' }],
+            [{ text: '🎲 تولید نام تصادفی', callback_data: randomCb }],
+            [{ text: '✏️ وارد کردن نام دلخواه', callback_data: customCb }],
             [{ text: '❌ انصراف', callback_data: 'cancel_purchase' }]
           ]
         }
@@ -9159,29 +9300,46 @@ async function _runInitBotInternal() {
       return;
     }
 
-    if (data === 'config_name_random') {
+    if (data && (data === 'config_name_random' || data.startsWith('config_name_random_'))) {
       const session = userSession.get(chatId);
-      if (!session || session.action !== 'awaiting_config_name' || !session.productId) {
+      const cbProductId = data.startsWith('config_name_random_')
+        ? data.slice('config_name_random_'.length)
+        : '';
+      const resolvedProductId = session?.productId || cbProductId;
+      if (!resolvedProductId) {
         bot!.sendMessage(chatId, '❌ نشست منقضی شده است. لطفا دوباره تلاش کنید.');
         answerQuery();
         return;
       }
-      const product = (state.products || []).find(p => p && p.id === session.productId);
-      if (!product) return;
+      const product = (state.products || []).find(p => p && String(p.id) === String(resolvedProductId));
+      if (!product) {
+        bot!.sendMessage(chatId, '❌ محصول پیدا نشد.');
+        answerQuery();
+        return;
+      }
       userSession.delete(chatId);
-      await executePurchase(chatId, product, session.couponCode);
-      bot!.answerCallbackQuery(query.id);
+      await executePurchase(chatId, product, session?.couponCode);
+      answerQuery();
       return;
     }
 
-    if (data === 'config_name_custom') {
+    if (data && (data === 'config_name_custom' || data.startsWith('config_name_custom_'))) {
       const session = userSession.get(chatId);
-      if (!session || session.action !== 'awaiting_config_name' || !session.productId) {
+      const cbProductId = data.startsWith('config_name_custom_')
+        ? data.slice('config_name_custom_'.length)
+        : '';
+      const resolvedProductId = session?.productId || cbProductId;
+      if (!resolvedProductId) {
         bot!.sendMessage(chatId, '❌ نشست منقضی شده است. لطفا دوباره تلاش کنید.');
-        bot!.answerCallbackQuery(query.id);
+        answerQuery();
         return;
       }
-      userSession.set(chatId, { ...session, action: 'awaiting_custom_config_name' });
+      userSession.set(chatId, {
+        ...(session || {}),
+        action: 'awaiting_custom_config_name',
+        productId: resolvedProductId,
+        couponCode: session?.couponCode
+      });
       bot!.sendMessage(chatId, '✏️ لطفا نام دلخواه خود را (فقط حروف انگلیسی، اعداد و خط تیره/زیرخط) بدون فاصله ارسال کنید:', {
         reply_markup: {
           inline_keyboard: [
@@ -9189,7 +9347,7 @@ async function _runInitBotInternal() {
           ]
         }
       });
-      bot!.answerCallbackQuery(query.id);
+      answerQuery();
       return;
     }
 

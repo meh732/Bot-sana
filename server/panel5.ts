@@ -828,10 +828,10 @@ export class Panel5Client {
 
     let rawSub = String(createdUser.subscription_url || '').trim();
     let rawLinks: string[] = Array.isArray(createdUser.links)
-      ? createdUser.links.map((l: any) => String(l || '').trim()).filter((l: string) => l.includes('://'))
+      ? createdUser.links.map((l: any) => String(l || '').trim()).filter((l: string) => l.includes('://') && !this.isDummyProxyLine(l))
       : [];
 
-    if (!rawSub || rawLinks.length === 0) {
+    const tryPopulateFromApiAndSub = async (candidateSubUrl: string) => {
       try {
         const lookup = await this.requestWithRetry((auth) => ({
           method: 'GET',
@@ -845,13 +845,75 @@ export class Panel5Client {
             resolvedBaseUrl = lookup.baseURL;
           }
           if (rawLinks.length === 0 && Array.isArray(lookup.res.data.links)) {
-            rawLinks = lookup.res.data.links.map((l: any) => String(l || '').trim()).filter((l: string) => l.includes('://'));
+            rawLinks = lookup.res.data.links
+              .map((l: any) => String(l || '').trim())
+              .filter((l: string) => l.includes('://') && !this.isDummyProxyLine(l));
+          }
+        }
+      } catch {}
+
+      if (rawLinks.length === 0) {
+        try {
+          const linksLookup = await this.requestWithRetry((auth) => ({
+            method: 'GET',
+            url: `${auth.baseURL}/api/user/${encodeURIComponent(cleanEmail)}/links`,
+            headers: auth.headers,
+            timeout: 5000
+          }));
+          if (linksLookup.res.status === 200 && linksLookup.res.data) {
+            rawLinks = this.parseProxyLinesFromText(linksLookup.res.data).filter(l => !this.isDummyProxyLine(l));
+          }
+        } catch {}
+      }
+
+      if (rawLinks.length === 0) {
+        const urlsToTry = Array.from(new Set([
+          this.resolveSubUrl(rawSub, resolvedBaseUrl, undefined, cleanEmail),
+          candidateSubUrl
+        ].filter(u => Boolean(u && (u.startsWith('http://') || u.startsWith('https://'))))));
+
+        for (const u of urlsToTry) {
+          const fetched = await this.fetchSubLinesWithUAs(u, 3500);
+          if (fetched.length > 0) {
+            rawLinks = fetched;
+            break;
+          }
+        }
+      }
+    };
+
+    let subUrl = this.resolveSubUrl(rawSub, resolvedBaseUrl, panel.subUrlBase, cleanEmail);
+    if (!rawSub || rawLinks.length === 0) {
+      await tryPopulateFromApiAndSub(subUrl);
+      subUrl = this.resolveSubUrl(rawSub, resolvedBaseUrl, panel.subUrlBase, cleanEmail);
+    }
+
+    // Some PasarGuard setups omit configs for on_hold users until status becomes active
+    if (rawLinks.length === 0 && (String(createdUser.status || '').toLowerCase() === 'on_hold' || durationDays > 0)) {
+      try {
+        const activatePayload: Record<string, any> = { status: 'active' };
+        if (durationDays > 0) {
+          activatePayload.expire = Math.floor(expiryTime / 1000);
+        }
+        const actRes = await this.requestWithRetry((auth) => ({
+          method: 'PUT',
+          url: `${auth.baseURL}/api/user/${encodeURIComponent(cleanEmail)}`,
+          headers: auth.headers,
+          data: activatePayload,
+          timeout: 7000
+        }));
+        if (actRes.res.status >= 200 && actRes.res.status < 300) {
+          if (Array.isArray(actRes.res.data?.links)) {
+            rawLinks = actRes.res.data.links
+              .map((l: any) => String(l || '').trim())
+              .filter((l: string) => l.includes('://') && !this.isDummyProxyLine(l));
+          }
+          if (rawLinks.length === 0) {
+            await tryPopulateFromApiAndSub(subUrl);
           }
         }
       } catch {}
     }
-
-    const subUrl = this.resolveSubUrl(rawSub, resolvedBaseUrl, panel.subUrlBase, cleanEmail);
 
     return {
       id: cleanEmail,
@@ -1148,6 +1210,38 @@ export class Panel5Client {
       };
     }
   }
+  private isDummyProxyLine(line: string): boolean {
+    return /00000000-0000-0000-0000-000000000000@|@127\.0\.0\.1:|@0\.0\.0\.0:|@x\.x\.x\.x:|#no[%20\s]*connection$|#⛔/i.test(String(line || ''));
+  }
+
+  private async fetchSubLinesWithUAs(url: string, timeoutMs: number = 3200): Promise<string[]> {
+    const cleanUrl = String(url || '').trim();
+    if (!cleanUrl || (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://'))) {
+      return [];
+    }
+    for (const ua of ['v2rayNG/1.8.5', 'v2rayN/6.33', 'HiddifyNext/2.0.5', 'Streisand/1.6.1']) {
+      try {
+        const subRes = await this.client.get(cleanUrl, {
+          headers: {
+            'User-Agent': ua,
+            'Accept': 'text/plain, */*'
+          },
+          timeout: timeoutMs,
+          responseType: 'text',
+          validateStatus: () => true
+        });
+        if (subRes.status >= 200 && subRes.status < 300 && subRes.data) {
+          const parsed = this.parseProxyLinesFromText(subRes.data);
+          const nonDummy = parsed.filter(l => !this.isDummyProxyLine(l));
+          if (nonDummy.length > 0) {
+            return nonDummy;
+          }
+        }
+      } catch {}
+    }
+    return [];
+  }
+
   private parseProxyLinesFromText(rawText: any): string[] {
     if (!rawText) return [];
     if (Array.isArray(rawText)) {
@@ -1158,6 +1252,9 @@ export class Panel5Client {
     if (typeof rawText === 'object') {
       if (Array.isArray(rawText.links)) {
         return this.parseProxyLinesFromText(rawText.links);
+      }
+      if (Array.isArray(rawText.data)) {
+        return this.parseProxyLinesFromText(rawText.data);
       }
       return [];
     }
@@ -1196,66 +1293,66 @@ export class Panel5Client {
       .split(/\r?\n/)
       .map(l => l.trim())
       .filter(l => /^(vless|vmess|trojan|ss|ssr|hy2|hysteria|hysteria2|tuic|wireguard|socks|http):\/\//i.test(l));
-    const nonDummy = lines.filter(l => !/00000000-0000-0000-0000-000000000000@|@127\.0\.0\.1:|@x\.x\.x\.x:/i.test(l));
+    const nonDummy = lines.filter(l => !this.isDummyProxyLine(l));
     return nonDummy.length > 0 ? nonDummy : lines;
   }
 
   public async getDirectConfigs(usernameOrSubUrl: string, subUrlHint?: string, cachedLinks?: string[]): Promise<string[]> {
     const panel = this.getEffectivePanelConfig();
-    const candidateUrls: string[] = [];
+    const directCandidates: string[] = [];
+    const fallbackCandidates: string[] = [];
+    const pushUnique = (list: string[], u?: string) => {
+      const clean = String(u || '').trim();
+      if (clean && (clean.startsWith('http://') || clean.startsWith('https://')) && !directCandidates.includes(clean) && !fallbackCandidates.includes(clean)) {
+        list.push(clean);
+      }
+    };
+
     const rawArg = String(usernameOrSubUrl || '').trim();
     const hintUrl = String(subUrlHint || '').trim();
-
-    if (hintUrl && (hintUrl.startsWith('http://') || hintUrl.startsWith('https://'))) {
-      candidateUrls.push(hintUrl);
-    }
-    if (rawArg && (rawArg.startsWith('http://') || rawArg.startsWith('https://')) && !candidateUrls.includes(rawArg)) {
-      candidateUrls.push(rawArg);
+    pushUnique(fallbackCandidates, hintUrl);
+    if (rawArg && (rawArg.startsWith('http://') || rawArg.startsWith('https://'))) {
+      pushUnique(fallbackCandidates, rawArg);
     }
 
     const username = (rawArg && !rawArg.startsWith('http://') && !rawArg.startsWith('https://')) ? rawArg : '';
 
-    // 1. Try PasarGuard Admin API GET /api/user/{username} (works reliably even if /sub/ has CDN/WAF/sub-domain quirks)
+    // 1. Try PasarGuard Admin API GET /api/user/{username}
     if (username && panel.url && panel.enabled !== false) {
       try {
         const { res, baseURL } = await this.requestWithRetry((auth) => ({
           method: 'GET',
           url: `${auth.baseURL}/api/user/${encodeURIComponent(username)}`,
           headers: auth.headers,
-          timeout: 6000
+          timeout: 4500
         }));
 
         if (res.status === 200 && res.data && typeof res.data === 'object') {
-          const directLinks = this.parseProxyLinesFromText(res.data.links);
-          const nonDummyDirect = directLinks.filter(l => !/00000000-0000-0000-0000-000000000000@|@127\.0\.0\.1:|@x\.x\.x\.x:/i.test(l));
-          if (nonDummyDirect.length > 0) {
-            return nonDummyDirect;
+          const directLinks = this.parseProxyLinesFromText(res.data.links).filter(l => !this.isDummyProxyLine(l));
+          if (directLinks.length > 0) {
+            return directLinks;
           }
 
           if (res.data.subscription_url) {
-            const resolved = this.resolveSubUrl(res.data.subscription_url, baseURL, panel.subUrlBase, username);
-            if (resolved && !candidateUrls.includes(resolved)) {
-              candidateUrls.unshift(resolved);
-            }
+            // Prioritize direct panel origin subscription URL first so broken/slow custom subUrlBase never starves it
             const directPanelSub = this.resolveSubUrl(res.data.subscription_url, baseURL, undefined, username);
-            if (directPanelSub && !candidateUrls.includes(directPanelSub)) {
-              candidateUrls.push(directPanelSub);
-            }
+            pushUnique(directCandidates, directPanelSub);
+            const resolved = this.resolveSubUrl(res.data.subscription_url, baseURL, panel.subUrlBase, username);
+            pushUnique(fallbackCandidates, resolved);
           }
         }
       } catch {}
 
-      // Try /api/user/{username}/links endpoint if supported
+      // Try /api/user/{username}/links endpoint
       try {
         const { res } = await this.requestWithRetry((auth) => ({
           method: 'GET',
           url: `${auth.baseURL}/api/user/${encodeURIComponent(username)}/links`,
           headers: auth.headers,
-          timeout: 5000
+          timeout: 3500
         }));
         if (res.status === 200 && res.data) {
-          const endpointLinks = this.parseProxyLinesFromText(res.data);
-          const nonDummy = endpointLinks.filter(l => !/00000000-0000-0000-0000-000000000000@|@127\.0\.0\.1:|@x\.x\.x\.x:/i.test(l));
+          const nonDummy = this.parseProxyLinesFromText(res.data).filter(l => !this.isDummyProxyLine(l));
           if (nonDummy.length > 0) {
             return nonDummy;
           }
@@ -1263,33 +1360,17 @@ export class Panel5Client {
       } catch {}
     }
 
-    // 2. Try fetching candidate subscription URLs directly with clean V2Ray headers
-    for (const url of candidateUrls) {
-      for (const ua of ['v2rayNG/1.8.5', 'v2rayN/6.33']) {
-        try {
-          const subRes = await this.client.get(url, {
-            headers: {
-              'User-Agent': ua,
-              'Accept': '*/*'
-            },
-            timeout: 6000,
-            responseType: 'text',
-            validateStatus: () => true
-          });
-          if (subRes.status >= 200 && subRes.status < 300 && subRes.data) {
-            const parsed = this.parseProxyLinesFromText(subRes.data);
-            const nonDummy = parsed.filter(l => !/00000000-0000-0000-0000-000000000000@|@127\.0\.0\.1:|@x\.x\.x\.x:/i.test(l));
-            if (nonDummy.length > 0) {
-              return nonDummy;
-            }
-          }
-        } catch {}
+    // 2. Fetch candidate subscription URLs (direct panel URL first, then subUrlBase/hint)
+    for (const url of [...directCandidates, ...fallbackCandidates]) {
+      const fetched = await this.fetchSubLinesWithUAs(url, 3000);
+      if (fetched.length > 0) {
+        return fetched;
       }
     }
 
     // 3. Fallback to cached links stored at creation time
     if (Array.isArray(cachedLinks) && cachedLinks.length > 0) {
-      const parsedCached = this.parseProxyLinesFromText(cachedLinks);
+      const parsedCached = this.parseProxyLinesFromText(cachedLinks).filter(l => !this.isDummyProxyLine(l));
       if (parsedCached.length > 0) return parsedCached;
     }
 

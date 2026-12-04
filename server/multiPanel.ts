@@ -965,7 +965,7 @@ export class MultiPanelService {
     }
 
     const fetchResults = await Promise.allSettled(
-      panelEntries.map(({ panel, url }) => this.fetchLinesForPanel(panel, url, purchase, 5500))
+      panelEntries.map(({ panel, url }) => this.fetchLinesForPanel(panel, url, purchase, 7500))
     );
 
     const allLines: string[] = [];
@@ -1004,7 +1004,7 @@ export class MultiPanelService {
 
   private isDummyProxyLine(line: string): boolean {
     const l = String(line || '');
-    return /00000000-0000-0000-0000-000000000000@|@127\.0\.0\.1:|@x\.x\.x\.x:|#no[%20\s]*connection$/i.test(l);
+    return /00000000-0000-0000-0000-000000000000@|@127\.0\.0\.1:|@0\.0\.0\.0:|@x\.x\.x\.x:|#no[%20\s]*connection$|#⛔/i.test(l);
   }
 
   private parseProxyLinesPayload(rawData: any): string[] {
@@ -1067,15 +1067,16 @@ export class MultiPanelService {
       return [];
     }
     const cleanUrl = rawUrl.includes('/sub/sub/') ? rawUrl.replace(/\/sub\/sub\//g, '/sub/') : rawUrl;
-    for (const ua of ['v2rayNG/1.8.5', 'v2rayN/6.33']) {
+    const perAttemptTimeout = Math.min(timeoutMs, 2600);
+    for (const ua of ['v2rayNG/1.8.5', 'v2rayN/6.33', 'HiddifyNext/2.0.5']) {
       try {
         const res = await axios.get(cleanUrl, {
           headers: {
             'User-Agent': ua,
-            'Accept': '*/*'
+            'Accept': 'text/plain, */*'
           },
           httpsAgent: subFetchHttpsAgent,
-          timeout: timeoutMs,
+          timeout: perAttemptTimeout,
           responseType: 'text',
           validateStatus: () => true
         });
@@ -1096,20 +1097,23 @@ export class MultiPanelService {
     purchase: Partial<Purchase>,
     timeoutMs: number = 4500
   ): Promise<string[]> {
-    let lines = subUrl ? await this.fetchSubProxyLines(subUrl, timeoutMs) : [];
+    const effectiveIsPanel5 = panel === 'panel5' || (panel === 'primary' && isPanel5(purchase.panelType));
+    const effectiveIsRebecca = panel === 'rebecca' || (panel === 'primary' && isRebeccaPanel(purchase.panelType));
+    const subAttemptTimeout = (effectiveIsPanel5 || effectiveIsRebecca) ? Math.min(timeoutMs, 2600) : timeoutMs;
+
+    let lines = subUrl ? await this.fetchSubProxyLines(subUrl, subAttemptTimeout) : [];
     const realLines = lines.filter(l => !this.isDummyProxyLine(l));
 
     if (realLines.length > 0) {
       return realLines;
     }
 
-    const effectiveIsPanel5 = panel === 'panel5' || (panel === 'primary' && isPanel5(purchase.panelType));
     if (effectiveIsPanel5) {
       try {
         const p5Target = purchase.panelUsernames?.panel5 || purchase.panel5Details?.username || purchase.panel5Details?.email || purchase.id || '';
         const p5Lines = await this.withTimeout(
           panel5.getDirectConfigs(String(p5Target), subUrl || purchase.panel5SubUrl, purchase.panel5Details?.links),
-          Math.max(timeoutMs, 5000),
+          Math.max(timeoutMs, 8000),
           []
         );
         const realP5 = p5Lines.filter(l => !this.isDummyProxyLine(l));
@@ -1118,11 +1122,10 @@ export class MultiPanelService {
       } catch {}
     }
 
-    const effectiveIsRebecca = panel === 'rebecca' || (panel === 'primary' && isRebeccaPanel(purchase.panelType));
     if (effectiveIsRebecca) {
       try {
         const rebTarget = subUrl || purchase.rebeccaSubUrl || purchase.panelUsernames?.rebecca || purchase.id || '';
-        const rebLines = await this.withTimeout(rebecca.getDirectConfigs(String(rebTarget)), Math.max(timeoutMs, 4000), []);
+        const rebLines = await this.withTimeout(rebecca.getDirectConfigs(String(rebTarget)), Math.max(timeoutMs, 5000), []);
         const validReb = Array.isArray(rebLines)
           ? rebLines.filter(l => /^(vless|vmess|trojan|ss|ssr|hy2|hysteria|hysteria2|tuic|wireguard):\/\//i.test(String(l).trim()))
           : [];
@@ -1183,7 +1186,7 @@ export class MultiPanelService {
 
     const fetched = await Promise.all(
       items.map(async item => {
-        const lines = await this.fetchLinesForPanel(item.panel, item.subUrl, purchase, 4200);
+        const lines = await this.fetchLinesForPanel(item.panel, item.subUrl, purchase, 6000);
         return {
           ...item,
           sampleConfig: lines[0] || '',
