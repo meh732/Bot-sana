@@ -1297,6 +1297,32 @@ export class Panel5Client {
     return nonDummy.length > 0 ? nonDummy : lines;
   }
 
+  private async fetchSubLinesWithAuth(url: string, timeoutMs: number = 4000): Promise<string[]> {
+    const cleanUrl = String(url || '').trim();
+    if (!cleanUrl || (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://'))) {
+      return [];
+    }
+    try {
+      const { res } = await this.requestWithRetry((auth) => ({
+        method: 'GET',
+        url: cleanUrl,
+        headers: {
+          ...auth.headers,
+          'Accept': 'text/plain, */*'
+        },
+        timeout: timeoutMs,
+        responseType: 'text',
+        validateStatus: () => true
+      }));
+      if (res.status >= 200 && res.status < 300 && res.data) {
+        const parsed = this.parseProxyLinesFromText(res.data);
+        const nonDummy = parsed.filter(l => !this.isDummyProxyLine(l));
+        if (nonDummy.length > 0) return nonDummy;
+      }
+    } catch {}
+    return this.fetchSubLinesWithUAs(cleanUrl, timeoutMs);
+  }
+
   public async getDirectConfigs(usernameOrSubUrl: string, subUrlHint?: string, cachedLinks?: string[]): Promise<string[]> {
     const panel = this.getEffectivePanelConfig();
     const directCandidates: string[] = [];
@@ -1373,9 +1399,9 @@ export class Panel5Client {
       } catch {}
     }
 
-    // 2. Fetch candidate subscription URLs (direct panel URL first, then subUrlBase/hint)
+    // 2. Fetch candidate subscription URLs (authenticated admin request first)
     for (const url of [...directCandidates, ...fallbackCandidates]) {
-      const fetched = await this.fetchSubLinesWithUAs(url, 3000);
+      const fetched = await this.fetchSubLinesWithAuth(url, 4000);
       if (fetched.length > 0) {
         return fetched;
       }
