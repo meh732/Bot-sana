@@ -364,12 +364,16 @@ async function startServer() {
       customVolumeDefaultDays,
       customVolumePanelType,
       customVolumeEnabled,
-      customVolumePanelSettings
+      customVolumePanelSettings,
+      portalDomain,
+      unifiedSubDomain
     } = req.body;
     
     const prevEffectiveToken = resolveEffectiveBotToken();
     const updates: any = {};
     if (botToken !== undefined && botToken !== '********') updates.botToken = typeof botToken === 'string' ? botToken.trim() : botToken;
+    if (portalDomain !== undefined) updates.portalDomain = portalDomain ? String(portalDomain).trim() : '';
+    if (unifiedSubDomain !== undefined) updates.unifiedSubDomain = unifiedSubDomain ? String(unifiedSubDomain).trim() : '';
     if (freeTestVolumeGb !== undefined) updates.freeTestVolumeGb = Number(freeTestVolumeGb) || 0;
     if (freeTestDurationDays !== undefined) updates.freeTestDurationDays = Number(freeTestDurationDays) || 0;
     if (freeTestEnabled !== undefined) updates.freeTestEnabled = Boolean(freeTestEnabled);
@@ -1238,6 +1242,13 @@ async function startServer() {
         product.panelType = 'sanaei';
       }
 
+      if (product.comboSubMode !== undefined) {
+        product.comboSubMode = String(product.comboSubMode || '').trim() || undefined;
+      }
+      if (product.comboSubDomain !== undefined) {
+        product.comboSubDomain = String(product.comboSubDomain || '').trim() || undefined;
+      }
+
       const state = db.getState();
       const existingIndex = (state.products || []).findIndex(p => String(p.id) === product.id);
       const newProducts = [...(state.products || [])];
@@ -1255,7 +1266,7 @@ async function startServer() {
 
   api.post("/products/bulk-update-inbounds", (req, res) => {
     try {
-      const { productIds, inboundIds, inboundId, panelType, rebeccaInboundTags, panel4InboundIds, panel5InboundIds } = req.body || {};
+      const { productIds, inboundIds, inboundId, panelType, comboSubMode, comboSubDomain, rebeccaInboundTags, panel4InboundIds, panel5InboundIds } = req.body || {};
       if (!Array.isArray(productIds) || productIds.length === 0) {
         return res.status(400).json({ success: false, message: 'لیست محصولات جهت ویرایش گروهی الزامی است.' });
       }
@@ -1276,6 +1287,8 @@ async function startServer() {
           if (parsedPanel5Inbounds !== undefined) updated.panel5InboundIds = parsedPanel5Inbounds;
           if (parsedRebeccaInbounds !== undefined) updated.rebeccaInboundTags = parsedRebeccaInbounds;
           if (panelType !== undefined) updated.panelType = panelType;
+          if (comboSubMode !== undefined) updated.comboSubMode = String(comboSubMode || '').trim() || undefined;
+          if (comboSubDomain !== undefined) updated.comboSubDomain = String(comboSubDomain || '').trim() || undefined;
           return updated;
         }
         return p;
@@ -1642,6 +1655,13 @@ async function startServer() {
     res.json({ success: true, portalDomain: domainStr, state: db.getState() });
   });
 
+  api.post("/settings/unified-sub-domain", (req, res) => {
+    const { unifiedSubDomain } = req.body;
+    const domainStr = unifiedSubDomain ? String(unifiedSubDomain).trim() : '';
+    db.updateState({ unifiedSubDomain: domainStr });
+    res.json({ success: true, unifiedSubDomain: domainStr, state: db.getState() });
+  });
+
   api.post("/users/:chatId/purchases/:purchaseId/toggle-enable", async (req, res) => {
     try {
       const chatId = parseInt(req.params.chatId);
@@ -1667,6 +1687,10 @@ async function startServer() {
       await multiPanel.updateClientEnable(purchase, targetEnable);
 
       purchase.disabled = !targetEnable;
+      if (targetEnable) {
+        purchase.comboQuotaStopped = false;
+        purchase.expiredAt = undefined;
+      }
       db.saveUser(user);
 
       res.json({
@@ -2100,23 +2124,29 @@ async function startServer() {
         `📊 <b>حجم کل:</b> ${volStr}\n` +
         `⏳ <b>مدت اعتبار:</b> ${durStr}\n\n`;
 
-      if (purchase.panel5SubUrl) {
-        cleanMessage += `🛡️ <b>لینک اتصال (پاسارگاد - پنل ۵):</b>\n<code>${purchase.panel5SubUrl}</code>\n\n`;
-      }
-      if (purchase.panel4SubUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال (پنل ۴):</b>\n<code>${purchase.panel4SubUrl}</code>\n\n`;
-      }
-      if (purchase.mroceanSubUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال (مستر اوشن):</b>\n<code>${purchase.mroceanSubUrl}</code>\n\n`;
-      }
-      if (purchase.sanaeiSubUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال (سرور ۱):</b>\n<code>${purchase.sanaeiSubUrl}</code>\n\n`;
-      }
-      if (purchase.rebeccaSubUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال (سرور ۲):</b>\n<code>${purchase.rebeccaSubUrl}</code>\n\n`;
-      }
-      if (!purchase.sanaeiSubUrl && !purchase.rebeccaSubUrl && !purchase.mroceanSubUrl && !purchase.panel4SubUrl && !purchase.panel5SubUrl && purchase.subUrl) {
-        cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${purchase.subUrl}</code>\n\n`;
+      if (purchase.unifiedSubUrl && purchase.comboSubMode !== 'all_separate' && purchase.subUrl === purchase.unifiedSubUrl) {
+        cleanMessage += `🔗 <b>لینک سابسکریپشن یکپارچه ترکیبی:</b>\n<code>${purchase.unifiedSubUrl}</code>\n\n`;
+      } else if (purchase.comboSubMode && ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'].includes(String(purchase.comboSubMode)) && purchase.subUrl) {
+        cleanMessage += `🔗 <b>لینک سابسکریپشن اختصاصی:</b>\n<code>${purchase.subUrl}</code>\n\n`;
+      } else {
+        if (purchase.panel5SubUrl) {
+          cleanMessage += `🛡️ <b>لینک اتصال (پاسارگاد - پنل ۵):</b>\n<code>${purchase.panel5SubUrl}</code>\n\n`;
+        }
+        if (purchase.panel4SubUrl) {
+          cleanMessage += `🔗 <b>لینک اتصال (پنل ۴):</b>\n<code>${purchase.panel4SubUrl}</code>\n\n`;
+        }
+        if (purchase.mroceanSubUrl) {
+          cleanMessage += `🔗 <b>لینک اتصال (مستر اوشن):</b>\n<code>${purchase.mroceanSubUrl}</code>\n\n`;
+        }
+        if (purchase.sanaeiSubUrl) {
+          cleanMessage += `🔗 <b>لینک اتصال (سرور ۱):</b>\n<code>${purchase.sanaeiSubUrl}</code>\n\n`;
+        }
+        if (purchase.rebeccaSubUrl) {
+          cleanMessage += `🔗 <b>لینک اتصال (سرور ۲):</b>\n<code>${purchase.rebeccaSubUrl}</code>\n\n`;
+        }
+        if (!purchase.sanaeiSubUrl && !purchase.rebeccaSubUrl && !purchase.mroceanSubUrl && !purchase.panel4SubUrl && !purchase.panel5SubUrl && purchase.subUrl) {
+          cleanMessage += `🔗 <b>لینک اتصال:</b>\n<code>${purchase.subUrl}</code>\n\n`;
+        }
       }
 
       cleanMessage += `⚡ <i>جهت اتصال کافیست لینک فوق را کپی و در نرم‌افزار V2Ray / Mahsa / Shadowrocket / Nekobox وارد نمایید.</i>`;
@@ -2244,6 +2274,12 @@ async function startServer() {
         purchase.expiryDate = new Date(Date.now() + durDays * 86400000).toISOString();
       }
       purchase.disabled = false;
+      purchase.comboQuotaStopped = false;
+      purchase.comboQuotaStoppedAt = undefined;
+      purchase.expiredAt = undefined;
+      purchase.warnedData = false;
+      purchase.warnedTime = false;
+      purchase.perPanelUsedBytes = undefined;
 
       recordUserTransaction(user, {
         type: 'purchase',
@@ -4029,6 +4065,70 @@ async function startServer() {
   rootProviderRouter.all('/buy', handleProviderPurchaseRequest);
   rootProviderRouter.all('/order', handleProviderPurchaseRequest);
   rootProviderRouter.all('/create', handleProviderPurchaseRequest);
+
+  // Unified Combo Subscription endpoint (anti-filter domain /sub/TOKEN)
+  app.get(['/sub/:token', '/sub/:token/*'], async (req, res) => {
+    try {
+      const rawToken = String(req.params.token || '').trim();
+      if (!rawToken) {
+        return res.status(404).type('text/plain').send('Subscription token missing');
+      }
+      const tokenLower = rawToken.toLowerCase();
+      const state = db.getState();
+      let matchedPurchase: any = null;
+
+      for (const u of (state.users || [])) {
+        for (const p of (u.purchases || [])) {
+          if (!p) continue;
+          if (
+            (p.unifiedSubToken && String(p.unifiedSubToken).trim().toLowerCase() === tokenLower) ||
+            (p.subId && String(p.subId).trim().toLowerCase() === tokenLower) ||
+            (p.id && String(p.id).trim().toLowerCase() === tokenLower)
+          ) {
+            matchedPurchase = p;
+            break;
+          }
+        }
+        if (matchedPurchase) break;
+      }
+
+      if (!matchedPurchase) {
+        return res.status(404).type('text/plain').send('Subscription not found');
+      }
+
+      const merged = await multiPanel.buildMergedUnifiedSubscription(matchedPurchase);
+      const profileTitle = matchedPurchase.customName || matchedPurchase.name || 'Combo Subscription';
+      const encodedTitle = `base64:${Buffer.from(String(profileTitle), 'utf8').toString('base64')}`;
+
+      const reportedUpload = 0;
+      const reportedDownload = Math.max(0, Math.round(merged.totalUsed));
+      const reportedTotal = Math.max(0, Math.round(merged.totalLimitBytes));
+      const reportedExpire = merged.isStopped ? 1 : Math.max(0, Math.round(merged.expireUnixSec));
+
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Profile-Title', encodedTitle);
+      res.setHeader('Profile-Update-Interval', '1');
+      res.setHeader(
+        'Subscription-Userinfo',
+        `upload=${reportedUpload}; download=${reportedDownload}; total=${reportedTotal}; expire=${reportedExpire}`
+      );
+
+      if (merged.isStopped) {
+        return res.status(200).send('');
+      }
+
+      const rawText = merged.lines.join('\n');
+      const wantRaw = req.query.raw === '1' || req.query.format === 'raw';
+      if (wantRaw) {
+        return res.status(200).send(rawText);
+      }
+      return res.status(200).send(Buffer.from(rawText, 'utf8').toString('base64'));
+    } catch (e: any) {
+      console.error('[/sub/:token Error]:', e?.message || e);
+      return res.status(500).type('text/plain').send('Internal subscription error');
+    }
+  });
 
   app.use('/', rootProviderRouter);
   app.use("/api", api);

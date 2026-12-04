@@ -1,9 +1,13 @@
+import crypto from 'crypto';
+import axios from 'axios';
 import { xui } from './xui.js';
 import { rebecca } from './rebecca.js';
 import { mrocean } from './mrocean.js';
 import { panel4 } from './panel4.js';
 import { panel5 } from './panel5.js';
-import { db, User, Product, Purchase, PanelType } from './db.js';
+import { db, User, Product, Purchase, PanelType, ComboSubMode } from './db.js';
+
+export type PanelKey = 'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5';
 
 function getPanelTokens(panelType?: PanelType | string): Set<string> {
   const raw = String(panelType || '').trim().toLowerCase();
@@ -38,11 +42,77 @@ export function isPanel5(panelType?: PanelType | string): boolean {
   return tokens.has('panel5') || tokens.has('all');
 }
 
+export function getActivePanelsForType(panelType?: PanelType | string): PanelKey[] {
+  const list: PanelKey[] = [];
+  if (isSanaeiPanel(panelType)) list.push('sanaei');
+  if (isRebeccaPanel(panelType)) list.push('rebecca');
+  if (isMrOceanPanel(panelType)) list.push('mrocean');
+  if (isPanel4(panelType)) list.push('panel4');
+  if (isPanel5(panelType)) list.push('panel5');
+  return list;
+}
+
+export function isComboPanelType(panelType?: PanelType | string): boolean {
+  return getActivePanelsForType(panelType).length > 1;
+}
+
+export function isComboPurchase(purchase?: Partial<Purchase> | null): boolean {
+  if (!purchase) return false;
+  if (isComboPanelType(purchase.panelType)) return true;
+  const linkCount = [
+    purchase.sanaeiSubUrl,
+    purchase.rebeccaSubUrl,
+    purchase.mroceanSubUrl || purchase.mroceanPortalUrl,
+    purchase.panel4SubUrl,
+    purchase.panel5SubUrl
+  ].filter(Boolean).length;
+  return linkCount > 1;
+}
+
+export function normalizeSubDomainBase(rawDomain?: string): string {
+  let clean = String(rawDomain || '').trim();
+  if (!clean) return '';
+  // Strip any trailing /sub or slashes so user can paste https://templatetesti.shop or https://templatetesti.shop/sub
+  clean = clean.replace(/\/+$/, '').replace(/\/sub$/i, '').replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(clean)) {
+    const isIpOrLocal = /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$|^localhost(:\d+)?$/i.test(clean);
+    clean = (isIpOrLocal ? 'http://' : 'https://') + clean;
+  }
+  return clean;
+}
+
+export function resolveUnifiedSubBase(customDomain?: string): string {
+  const state = db.getState();
+  const candidates = [
+    customDomain,
+    state.unifiedSubDomain,
+    state.portalDomain,
+    process.env.UNIFIED_SUB_DOMAIN,
+    process.env.PUBLIC_URL
+  ];
+  for (const c of candidates) {
+    const norm = normalizeSubDomainBase(c);
+    if (norm) return norm;
+  }
+  return '';
+}
+
+export function buildUnifiedSubUrl(token: string, customDomain?: string): string {
+  const cleanToken = String(token || '').trim();
+  if (!cleanToken) return '';
+  const base = resolveUnifiedSubBase(customDomain);
+  if (!base) return '';
+  return `${base}/sub/${cleanToken}`;
+}
+
 export interface UnifiedClientCreationResult {
   panelType: PanelType;
   clientEmail: string;
   subId: string;
   subUrl: string;
+  unifiedSubToken?: string;
+  unifiedSubUrl?: string;
+  comboSubMode?: ComboSubMode | string;
   sanaeiSubUrl?: string;
   rebeccaSubUrl?: string;
   mroceanSubUrl?: string;
@@ -85,6 +155,8 @@ export class MultiPanelService {
       durationDays: number;
       isPayAsYouGo?: boolean;
       panelType?: PanelType;
+      comboSubMode?: ComboSubMode | string;
+      comboSubDomain?: string;
       inboundId?: number | string;
       inboundIds?: (number | string)[];
       rebeccaInboundTags?: string[];
@@ -274,8 +346,8 @@ export class MultiPanelService {
       try {
         const p4Client = await panel4.addClient(
           clientEmail,
-          volGb > 0 ? volGb : 10,
-          durDays > 0 ? durDays : 30,
+          isPAYG ? 0 : (volGb > 0 ? volGb : 10),
+          isPAYG ? 0 : (durDays > 0 ? durDays : 30),
           selectedPanel4Inbounds,
           product.limitIp || 0,
           String(user.chatId),
@@ -339,10 +411,43 @@ export class MultiPanelService {
       }
     }
 
-    // Determine primary subUrl
-    const primarySubUrl = sanaeiSubUrl || rebeccaSubUrl || mroceanSubUrl || mroceanPortalUrl || panel4SubUrl || panel5SubUrl;
-    if (!primarySubUrl) {
+    const fallbackPanelSubUrl = sanaeiSubUrl || rebeccaSubUrl || mroceanSubUrl || mroceanPortalUrl || panel4SubUrl || panel5SubUrl;
+    if (!fallbackPanelSubUrl) {
       throw new Error('هیچ لینک اتصالی از پنل‌های انتخاب شده تولید نشد. لطفاً از اتصال پنل به ربات اطمینان حاصل فرمایید.');
+    }
+
+    const requestedSubMode = (product as any).comboSubMode ? String((product as any).comboSubMode).trim() : '';
+    const customDomain = (product as any).comboSubDomain ? String((product as any).comboSubDomain).trim() : '';
+    const hasConfiguredUnifiedDomain = Boolean(resolveUnifiedSubBase(customDomain));
+
+    let unifiedSubToken = '';
+    let unifiedSubUrl = '';
+    const shouldGenerateUnified = isMultiPanel || requestedSubMode === 'unified';
+    if (shouldGenerateUnified) {
+      unifiedSubToken = crypto.randomBytes(12).toString('hex');
+      unifiedSubUrl = buildUnifiedSubUrl(unifiedSubToken, customDomain);
+    }
+
+    const effectiveSubMode = requestedSubMode || (isMultiPanel && unifiedSubUrl ? 'unified' : '');
+
+    let primarySubUrl = '';
+    if (effectiveSubMode === 'unified' && unifiedSubUrl) {
+      primarySubUrl = unifiedSubUrl;
+    } else if (effectiveSubMode === 'sanaei' && sanaeiSubUrl) {
+      primarySubUrl = sanaeiSubUrl;
+    } else if (effectiveSubMode === 'rebecca' && rebeccaSubUrl) {
+      primarySubUrl = rebeccaSubUrl;
+    } else if (effectiveSubMode === 'mrocean' && (mroceanSubUrl || mroceanPortalUrl)) {
+      primarySubUrl = mroceanSubUrl || mroceanPortalUrl;
+    } else if (effectiveSubMode === 'panel4' && panel4SubUrl) {
+      primarySubUrl = panel4SubUrl;
+    } else if (effectiveSubMode === 'panel5' && panel5SubUrl) {
+      primarySubUrl = panel5SubUrl;
+    } else if (isMultiPanel && unifiedSubUrl && effectiveSubMode !== 'all_separate' && hasConfiguredUnifiedDomain) {
+      primarySubUrl = unifiedSubUrl;
+    }
+    if (!primarySubUrl) {
+      primarySubUrl = fallbackPanelSubUrl;
     }
 
     const sanaeiSubId = sanaeiDetails?.subId || '';
@@ -359,6 +464,9 @@ export class MultiPanelService {
       clientEmail,
       subId: primarySubId,
       subUrl: primarySubUrl,
+      unifiedSubToken: unifiedSubToken || undefined,
+      unifiedSubUrl: unifiedSubUrl || undefined,
+      comboSubMode: effectiveSubMode || undefined,
       sanaeiSubUrl: sanaeiSubUrl || undefined,
       rebeccaSubUrl: rebeccaSubUrl || undefined,
       mroceanSubUrl: mroceanSubUrl || undefined,
@@ -374,7 +482,7 @@ export class MultiPanelService {
   }
 
   private trafficCache: { data: UnifiedTrafficClient[]; timestamp: number } | null = null;
-  private trafficCacheTtlMs = 90 * 1000; // 90 seconds TTL
+  private trafficCacheTtlMs = 45 * 1000; // 45 seconds TTL for responsive combo quota monitoring
   private inflightTrafficPromise: Promise<UnifiedTrafficClient[]> | null = null;
 
   public invalidateTrafficCache(): void {
@@ -525,67 +633,327 @@ export class MultiPanelService {
   }
 
   /**
-   * Disables or enables client across all associated panels
+   * Matches ALL panel client records belonging to a purchase (supports single & multi-panel combos)
+   */
+  public matchClientsForPurchase(purchase: Partial<Purchase>, allClients: UnifiedTrafficClient[]): UnifiedTrafficClient[] {
+    if (!purchase || !Array.isArray(allClients) || allClients.length === 0) return [];
+
+    const cleanPId = purchase.id ? String(purchase.id).trim().toLowerCase() : '';
+    const cleanSubId = purchase.subId ? String(purchase.subId).trim().toLowerCase() : '';
+    const subTokens = new Set<string>();
+    if (cleanSubId && cleanSubId.length >= 4) subTokens.add(cleanSubId);
+
+    const urlCandidates = [
+      purchase.subUrl,
+      purchase.sanaeiSubUrl,
+      purchase.rebeccaSubUrl,
+      purchase.mroceanSubUrl,
+      purchase.panel4SubUrl,
+      purchase.panel5SubUrl
+    ];
+    for (const u of urlCandidates) {
+      const tok = rebecca.extractSubToken(u);
+      if (tok && tok.length >= 4) subTokens.add(tok.toLowerCase());
+    }
+
+    const allowedPanels = new Set<string>();
+    for (const p of getActivePanelsForType(purchase.panelType)) allowedPanels.add(p);
+    if (purchase.sanaeiSubUrl) allowedPanels.add('sanaei');
+    if (purchase.rebeccaSubUrl) allowedPanels.add('rebecca');
+    if (purchase.mroceanSubUrl || purchase.mroceanPortalUrl) allowedPanels.add('mrocean');
+    if (purchase.panel4SubUrl) allowedPanels.add('panel4');
+    if (purchase.panel5SubUrl) allowedPanels.add('panel5');
+
+    const perPanelBest = new Map<PanelKey, UnifiedTrafficClient>();
+
+    for (const cl of allClients) {
+      if (allowedPanels.size > 0 && !allowedPanels.has(cl.panel)) continue;
+
+      const clEmail = cl.email ? String(cl.email).trim().toLowerCase() : '';
+      const clId = cl.id ? String(cl.id).trim().toLowerCase() : '';
+      const clSubId = cl.subId ? String(cl.subId).trim().toLowerCase() : '';
+      const clToken = cl.token ? String(cl.token).trim().toLowerCase() : '';
+      const clSubUrl = cl.subUrl ? String(cl.subUrl).trim().toLowerCase() : '';
+
+      const matchesEmailOrId = cleanPId.length >= 4 && (clEmail === cleanPId || clId === cleanPId);
+      let matchesToken = false;
+      if (subTokens.size > 0) {
+        if ((clSubId && subTokens.has(clSubId)) || (clToken && subTokens.has(clToken)) || (clId && subTokens.has(clId))) {
+          matchesToken = true;
+        } else if (clSubUrl) {
+          for (const tok of subTokens) {
+            if (clSubUrl.endsWith('/' + tok) || clSubUrl.includes('/' + tok + '?')) {
+              matchesToken = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (!matchesEmailOrId && !matchesToken) continue;
+
+      const existing = perPanelBest.get(cl.panel);
+      const clUsed = Number(cl.totalUsed || ((cl.up || 0) + (cl.down || 0))) || 0;
+      const existingUsed = existing ? (Number(existing.totalUsed || ((existing.up || 0) + (existing.down || 0))) || 0) : -1;
+      if (!existing || clUsed > existingUsed) {
+        perPanelBest.set(cl.panel, cl);
+      }
+    }
+
+    return Array.from(perPanelBest.values());
+  }
+
+  /**
+   * Aggregates cumulative traffic, enable status, and expiry across all panels of a purchase
+   */
+  public aggregatePurchaseTraffic(purchase: Partial<Purchase>, allClients: UnifiedTrafficClient[]): {
+    matchedClients: UnifiedTrafficClient[];
+    totalUp: number;
+    totalDown: number;
+    totalUsed: number;
+    perPanelUsedBytes: Record<string, number>;
+    anyEnabled: boolean;
+    allEnabled: boolean;
+    minExpiryTime: number;
+    maxTotalLimit: number;
+  } {
+    const matchedClients = this.matchClientsForPurchase(purchase, allClients);
+    let totalUp = 0;
+    let totalDown = 0;
+    let totalUsed = 0;
+    const perPanelUsedBytes: Record<string, number> = {};
+    let anyEnabled = false;
+    let allEnabled = matchedClients.length > 0;
+    let minExpiryTime = 0;
+    let maxTotalLimit = 0;
+
+    for (const cl of matchedClients) {
+      const up = Number(cl.up) || 0;
+      const down = Number(cl.down) || 0;
+      const used = Number(cl.totalUsed || (up + down)) || 0;
+      totalUp += up;
+      totalDown += down;
+      totalUsed += used;
+      perPanelUsedBytes[cl.panel] = used;
+
+      if (cl.enable !== false) anyEnabled = true;
+      else allEnabled = false;
+
+      if (cl.total && Number(cl.total) > maxTotalLimit) {
+        maxTotalLimit = Number(cl.total);
+      }
+
+      const rawExp = Number(cl.expiryTime || 0);
+      if (rawExp > 0) {
+        const expMs = rawExp < 10000000000 ? rawExp * 1000 : rawExp;
+        if (minExpiryTime === 0 || expMs < minExpiryTime) {
+          minExpiryTime = expMs;
+        }
+      } else if (rawExp < 0 && minExpiryTime === 0) {
+        minExpiryTime = rawExp;
+      }
+    }
+
+    return {
+      matchedClients,
+      totalUp,
+      totalDown,
+      totalUsed,
+      perPanelUsedBytes,
+      anyEnabled,
+      allEnabled,
+      minExpiryTime,
+      maxTotalLimit
+    };
+  }
+
+  /**
+   * Fetches and merges live V2Ray proxy lines from all associated panels for a unified /sub/:token subscription
+   */
+  public async buildMergedUnifiedSubscription(purchase: Purchase): Promise<{
+    lines: string[];
+    totalUp: number;
+    totalDown: number;
+    totalUsed: number;
+    totalLimitBytes: number;
+    expireUnixSec: number;
+    isStopped: boolean;
+  }> {
+    const isStopped = Boolean(purchase.disabled || purchase.isCancelled || purchase.isDeleted || purchase.paygDisabled || purchase.comboQuotaStopped);
+    const panelUrls: Array<{ panel: PanelKey; url: string }> = [];
+    if (purchase.sanaeiSubUrl) panelUrls.push({ panel: 'sanaei', url: purchase.sanaeiSubUrl });
+    if (purchase.rebeccaSubUrl) panelUrls.push({ panel: 'rebecca', url: purchase.rebeccaSubUrl });
+    if (purchase.mroceanSubUrl) panelUrls.push({ panel: 'mrocean', url: purchase.mroceanSubUrl });
+    if (purchase.panel4SubUrl) panelUrls.push({ panel: 'panel4', url: purchase.panel4SubUrl });
+    if (purchase.panel5SubUrl) panelUrls.push({ panel: 'panel5', url: purchase.panel5SubUrl });
+
+    // Compute cumulative usage across panels (using cached traffic if fresh)
+    let totalUp = 0;
+    let totalDown = 0;
+    let totalUsed = Number(purchase.lastUsedBytes) || 0;
+    let minExpiryMs = 0;
+
+    try {
+      const allClients = await this.getAllClientsWithTraffic(false);
+      const agg = this.aggregatePurchaseTraffic(purchase, allClients);
+      if (agg.matchedClients.length > 0) {
+        totalUp = agg.totalUp;
+        totalDown = agg.totalDown;
+        totalUsed = Math.max(agg.totalUsed, totalUsed);
+        minExpiryMs = agg.minExpiryTime;
+      }
+    } catch {}
+
+    const totalLimitBytes = !purchase.isPayAsYouGo && purchase.volumeGb && Number(purchase.volumeGb) > 0
+      ? Math.round(Number(purchase.volumeGb) * 1024 * 1024 * 1024)
+      : 0;
+
+    let expireUnixSec = 0;
+    if (minExpiryMs > 0) {
+      expireUnixSec = Math.floor(minExpiryMs / 1000);
+    } else if (purchase.expiryDate) {
+      const t = new Date(purchase.expiryDate).getTime();
+      if (!isNaN(t) && t > 0) expireUnixSec = Math.floor(t / 1000);
+    } else if (purchase.durationDays && Number(purchase.durationDays) > 0 && purchase.createdAt) {
+      const t = new Date(purchase.createdAt).getTime();
+      if (!isNaN(t)) expireUnixSec = Math.floor((t + Number(purchase.durationDays) * 86400000) / 1000);
+    }
+
+    if (isStopped || (totalLimitBytes > 0 && totalUsed >= totalLimitBytes)) {
+      return {
+        lines: [],
+        totalUp,
+        totalDown,
+        totalUsed: totalLimitBytes > 0 ? Math.max(totalUsed, totalLimitBytes) : totalUsed,
+        totalLimitBytes,
+        expireUnixSec,
+        isStopped: true
+      };
+    }
+
+    const fetchResults = await Promise.allSettled(
+      panelUrls.map(async ({ url }) => {
+        const cleanUrl = url.includes('/sub/sub/') ? url.replace(/\/sub\/sub\//g, '/sub/') : url;
+        const res = await axios.get(cleanUrl, {
+          headers: { 'User-Agent': 'v2rayNG/1.8.5' },
+          timeout: 5500,
+          responseType: 'text',
+          validateStatus: () => true
+        });
+        if (res.status < 200 || res.status >= 300 || !res.data) return [];
+        let body = String(res.data).trim();
+        if (!body) return [];
+        const hasScheme = /^(vless|vmess|trojan|ss|ssr|hy2|hysteria2|tuic|wireguard|socks|http):\/\//im.test(body);
+        if (!hasScheme && /^[A-Za-z0-9+/=_\r\n-]+$/.test(body)) {
+          try {
+            const normalizedB64 = body.replace(/-/g, '+').replace(/_/g, '/');
+            const decoded = Buffer.from(normalizedB64, 'base64').toString('utf8').trim();
+            if (/^(vless|vmess|trojan|ss|ssr|hy2|hysteria2|tuic|wireguard|socks|http):\/\//im.test(decoded)) {
+              body = decoded;
+            }
+          } catch {}
+        }
+        return body
+          .split(/\r?\n/)
+          .map(l => l.trim())
+          .filter(l => /^(vless|vmess|trojan|ss|ssr|hy2|hysteria2|tuic|wireguard|socks|http):\/\//i.test(l));
+      })
+    );
+
+    const allLines: string[] = [];
+    const seen = new Set<string>();
+    for (const r of fetchResults) {
+      if (r.status === 'fulfilled' && Array.isArray(r.value)) {
+        for (const line of r.value) {
+          if (!seen.has(line)) {
+            seen.add(line);
+            allLines.push(line);
+          }
+        }
+      }
+    }
+
+    const nonDummyLines = allLines.filter(l => !l.includes('00000000-0000-0000-0000-000000000000@127.0.0.1'));
+    const finalLines = nonDummyLines.length > 0 ? nonDummyLines : allLines;
+
+    return {
+      lines: finalLines,
+      totalUp,
+      totalDown,
+      totalUsed,
+      totalLimitBytes,
+      expireUnixSec,
+      isStopped: false
+    };
+  }
+
+  /**
+   * Disables or enables client across all associated panels simultaneously
    */
   public async updateClientEnable(purchase: Purchase, enable: boolean): Promise<void> {
     const pType = purchase.panelType || 'sanaei';
     const email = purchase.id;
+    const tasks: Promise<void>[] = [];
 
     if (isSanaeiPanel(pType) || purchase.sanaeiSubUrl) {
-      try {
-        const inboundsList = await xui.getInbounds().catch(() => []);
-        for (const ib of inboundsList) {
-          if (ib.settings) {
-            const p = typeof ib.settings === 'string' ? JSON.parse(ib.settings) : ib.settings;
-            if (p && p.clients) {
-              const clientObj = p.clients.find((cl: any) => 
-                (cl.email && cl.email.toLowerCase() === email.toLowerCase()) ||
-                (cl.id && cl.id.toLowerCase() === email.toLowerCase())
-              );
-              if (clientObj) {
-                clientObj.enable = enable;
-                await xui.updateClient(ib.id, clientObj.id, clientObj);
-                break;
+      tasks.push((async () => {
+        try {
+          const inboundsList = await xui.getInbounds().catch(() => []);
+          for (const ib of inboundsList) {
+            if (ib.settings) {
+              const p = typeof ib.settings === 'string' ? JSON.parse(ib.settings) : ib.settings;
+              if (p && p.clients) {
+                const clientObj = p.clients.find((cl: any) =>
+                  (cl.email && cl.email.toLowerCase() === email.toLowerCase()) ||
+                  (cl.id && cl.id.toLowerCase() === email.toLowerCase())
+                );
+                if (clientObj) {
+                  clientObj.enable = enable;
+                  await xui.updateClient(ib.id, clientObj.id, clientObj);
+                }
               }
             }
           }
+        } catch (e: any) {
+          console.error(`[MultiPanel] updateClientEnable error Sanaei for ${email}:`, e.message);
         }
-      } catch (e: any) {
-        console.error(`[MultiPanel] updateClientEnable error Sanaei for ${email}:`, e.message);
-      }
+      })());
     }
 
     if (isRebeccaPanel(pType) || purchase.rebeccaSubUrl) {
-      try {
-        await rebecca.updateClientEnable(email, enable);
-      } catch (e: any) {
-        console.error(`[MultiPanel] updateClientEnable error Rebecca for ${email}:`, e.message);
-      }
+      tasks.push(
+        rebecca.updateClientEnable(email, enable).then(() => undefined).catch((e: any) => {
+          console.error(`[MultiPanel] updateClientEnable error Rebecca for ${email}:`, e.message);
+        })
+      );
     }
 
     if (isMrOceanPanel(pType) || purchase.mroceanSubUrl || purchase.mroceanPortalUrl) {
-      try {
-        await mrocean.updateClientEnable(email, enable);
-      } catch (e: any) {
-        console.error(`[MultiPanel] updateClientEnable error Mr Ocean for ${email}:`, e.message);
-      }
+      tasks.push(
+        mrocean.updateClientEnable(email, enable).catch((e: any) => {
+          console.error(`[MultiPanel] updateClientEnable error Mr Ocean for ${email}:`, e.message);
+        })
+      );
     }
 
     if (isPanel4(pType) || purchase.panel4SubUrl) {
-      try {
-        await panel4.updateClientEnable(email, enable);
-      } catch (e: any) {
-        console.error(`[MultiPanel] updateClientEnable error Panel 4 for ${email}:`, e.message);
-      }
+      tasks.push(
+        panel4.updateClientEnable(email, enable).catch((e: any) => {
+          console.error(`[MultiPanel] updateClientEnable error Panel 4 for ${email}:`, e.message);
+        })
+      );
     }
 
     if (isPanel5(pType) || purchase.panel5SubUrl) {
-      try {
-        await panel5.updateClientEnable(email, enable);
-      } catch (e: any) {
-        console.error(`[MultiPanel] updateClientEnable error Panel 5 for ${email}:`, e.message);
-      }
+      tasks.push(
+        panel5.updateClientEnable(email, enable).catch((e: any) => {
+          console.error(`[MultiPanel] updateClientEnable error Panel 5 for ${email}:`, e.message);
+        })
+      );
     }
+
+    await Promise.allSettled(tasks);
+    this.invalidateTrafficCache();
   }
 
   /**

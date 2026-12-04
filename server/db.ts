@@ -120,6 +120,15 @@ export interface FreeTestOption {
   enabled?: boolean;
 }
 
+export type ComboSubMode =
+  | 'unified'
+  | 'all_separate'
+  | 'sanaei'
+  | 'rebecca'
+  | 'mrocean'
+  | 'panel4'
+  | 'panel5';
+
 export interface Product {
   id: string;
   name: string;
@@ -128,6 +137,8 @@ export interface Product {
   durationDays: number;
   categoryId?: string;
   panelType?: PanelType;
+  comboSubMode?: ComboSubMode | string;
+  comboSubDomain?: string;
   inboundId?: number | string;
   inboundIds?: (number | string)[];
   rebeccaInboundTags?: string[];
@@ -155,6 +166,12 @@ export interface Purchase {
   price: number;
   subId?: string;
   subUrl: string;
+  unifiedSubToken?: string;
+  unifiedSubUrl?: string;
+  comboSubMode?: ComboSubMode | string;
+  comboQuotaStopped?: boolean;
+  comboQuotaStoppedAt?: string;
+  perPanelUsedBytes?: Record<string, number>;
   sanaeiSubUrl?: string;
   rebeccaSubUrl?: string;
   mroceanSubUrl?: string;
@@ -349,6 +366,7 @@ export interface PendingPayment {
 export interface AppState {
   botToken?: string;
   portalDomain?: string;
+  unifiedSubDomain?: string;
   activePanelMode?: PanelType | 'xui';
   panel: PanelConfig;
   rebeccaPanel?: RebeccaPanelConfig;

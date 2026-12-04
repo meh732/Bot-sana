@@ -2,6 +2,53 @@ import { useState, useEffect, useRef } from 'react';
 import { Save, RefreshCw, Send, Plus, Trash2, BatteryCharging, Settings2, Users as UsersIcon, Box, Download, Upload, Zap, CheckCircle, Percent, X, Edit2, Package, Menu, PanelLeftClose, PanelLeftOpen, ChevronRight, ChevronLeft, Lock } from 'lucide-react';
 import { SellerPortalView } from './SellerPortalView';
 
+const PANEL_DEFS = [
+  { key: 'sanaei', label: 'پنل سنایی (X-UI)', short: 'سنایی', icon: '🔵', badgeBg: 'bg-blue-100 text-blue-800', activeCard: 'bg-blue-50 border-blue-500 text-blue-900', checkboxText: 'text-blue-600' },
+  { key: 'rebecca', label: 'پنل ربکا (Rebecca)', short: 'ربکا', icon: '🟣', badgeBg: 'bg-purple-100 text-purple-800', activeCard: 'bg-purple-50 border-purple-500 text-purple-900', checkboxText: 'text-purple-600' },
+  { key: 'mrocean', label: 'مستر اوشن (MR OCEAN)', short: 'مستر اوشن', icon: '🌊', badgeBg: 'bg-cyan-100 text-cyan-800', activeCard: 'bg-cyan-50 border-cyan-500 text-cyan-900', checkboxText: 'text-cyan-600' },
+  { key: 'panel4', label: 'پنل ۴ (Panel 4)', short: 'پنل ۴', icon: '🔸', badgeBg: 'bg-amber-100 text-amber-800', activeCard: 'bg-amber-50 border-amber-500 text-amber-900', checkboxText: 'text-amber-600' },
+  { key: 'panel5', label: 'پنل ۵ (پاسارگاد)', short: 'پاسارگاد', icon: '🛡️', badgeBg: 'bg-emerald-100 text-emerald-800', activeCard: 'bg-emerald-50 border-emerald-500 text-emerald-900', checkboxText: 'text-emerald-600' },
+] as const;
+
+type PanelKeyType = typeof PANEL_DEFS[number]['key'];
+
+function getActivePanelsFromType(panelType?: string): PanelKeyType[] {
+  const raw = String(panelType || '').trim().toLowerCase();
+  if (!raw) return ['sanaei'];
+  const tokens = new Set(raw.split(/[_\s+,|]+/).filter(Boolean));
+  if (tokens.has('xui')) tokens.add('sanaei');
+  if (tokens.has('both')) { tokens.add('sanaei'); tokens.add('rebecca'); }
+  if (tokens.has('all')) return PANEL_DEFS.map(d => d.key);
+  const res = PANEL_DEFS.filter(d => tokens.has(d.key)).map(d => d.key);
+  return res.length > 0 ? res : ['sanaei'];
+}
+
+function hasPanelToken(panelType: string | undefined, key: PanelKeyType): boolean {
+  const raw = String(panelType || '').trim().toLowerCase();
+  if (!raw) return key === 'sanaei';
+  const tokens = new Set(raw.split(/[_\s+,|]+/).filter(Boolean));
+  if (tokens.has('xui')) tokens.add('sanaei');
+  if (tokens.has('all')) return true;
+  if (tokens.has('both') && (key === 'sanaei' || key === 'rebecca')) return true;
+  return tokens.has(key);
+}
+
+function buildPanelTypeFromList(keys: PanelKeyType[]): string {
+  const ordered = PANEL_DEFS.map(d => d.key).filter(k => keys.includes(k));
+  if (ordered.length === 0) return 'sanaei';
+  if (ordered.length === PANEL_DEFS.length) return 'all';
+  return ordered.join('_');
+}
+
+function formatPanelComboLabel(panelType?: string): string {
+  const active = getActivePanelsFromType(panelType);
+  if (active.length === PANEL_DEFS.length) return '🚀 هر ۵ پنل همزمان';
+  return active.map(k => {
+    const def = PANEL_DEFS.find(d => d.key === k);
+    return def ? `${def.icon} ${def.short}` : k;
+  }).join(' + ');
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<'settings' | 'products' | 'users' | 'sellers'>('settings');
   const [visitedTabs, setVisitedTabs] = useState<Record<string, boolean>>({ settings: true });
@@ -867,6 +914,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
           forceJoinEnabled: state.forceJoinEnabled || false,
           forceJoinChannels: state.forceJoinChannels || [],
           portalDomain: state.portalDomain || '',
+          unifiedSubDomain: state.unifiedSubDomain || '',
           customVolumePricePerGb: state.customVolumePricePerGb !== undefined ? Number(state.customVolumePricePerGb) : 3000,
           customVolumeMinGb: state.customVolumeMinGb !== undefined ? Number(state.customVolumeMinGb) : 1,
           customVolumeDefaultDays: state.customVolumeDefaultDays !== undefined ? Number(state.customVolumeDefaultDays) : 30,
@@ -3406,6 +3454,19 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
               </div>
 
               <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">🌐 دامنه لینک ساب یکپارچه ضد فیلتر (محصولات ترکیبی /sub/TOKEN)</label>
+                <input
+                  type="text"
+                  value={state.unifiedSubDomain || ''}
+                  onChange={e => setState({ ...state, unifiedSubDomain: e.target.value })}
+                  className="w-full px-3.5 py-2.5 border border-indigo-300 rounded-xl focus:ring-2 focus:ring-indigo-500 font-mono text-sm text-left bg-indigo-50/30"
+                  dir="ltr"
+                  placeholder="مثال: https://templatetesti.shop"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">دامنه‌ای که به این داشبورد (پورت ۳۰۰۰) متصل است. لینک یکپارچه محصولات ترکیبی با الگوی <code dir="ltr" className="bg-slate-100 px-1 rounded font-mono">/sub/TOKEN</code> روی این دامنه صادر می‌شود.</p>
+              </div>
+
+              <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1">پاداش معرفی زیرمجموعه (تومان)</label>
                 <input 
                   type="number" 
@@ -4046,15 +4107,19 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
     panel5InboundIds: [] as number[],
     limitIp: 1,
     categoryId: '',
-    isPayAsYouGo: false
+    isPayAsYouGo: false,
+    comboSubMode: 'unified',
+    comboSubDomain: ''
   });
+  const [globalUnifiedSubDomain, setGlobalUnifiedSubDomain] = useState<string>('');
   const [newCatName, setNewCatName] = useState('');
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [bulkInboundIds, setBulkInboundIds] = useState<number[]>([]);
   const [bulkRebeccaTags, setBulkRebeccaTags] = useState<string[]>([]);
   const [bulkPanel5Ids, setBulkPanel5Ids] = useState<number[]>([]);
-  const [bulkPanelType, setBulkPanelType] = useState<string>('');
+  const [bulkComboPanels, setBulkComboPanels] = useState<PanelKeyType[]>([]);
+  const [bulkComboSubMode, setBulkComboSubMode] = useState<string>('');
 
   const loadProductsData = async (attempt: number = 0, silent: boolean = false) => {
     if (!silent) {
@@ -4070,6 +4135,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
       if (s && Array.isArray(s.products)) {
         setProducts(s.products);
         setCategories(Array.isArray(s.categories) ? s.categories : []);
+        setGlobalUnifiedSubDomain(s.unifiedSubDomain || s.portalDomain || '');
       } else {
         throw new Error(s?.message || 'پاسخ نامعتبر از سرور');
       }
@@ -4245,7 +4311,9 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
       panel5InboundIds: p.panel5InboundIds || (p.panel5InboundId ? [Number(p.panel5InboundId)] : []),
       limitIp: p.limitIp !== undefined ? p.limitIp : 1,
       categoryId: p.categoryId || '',
-      isPayAsYouGo: p.isPayAsYouGo || false
+      isPayAsYouGo: p.isPayAsYouGo || false,
+      comboSubMode: p.comboSubMode || 'unified',
+      comboSubDomain: p.comboSubDomain || ''
     });
   };
 
@@ -4266,7 +4334,9 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
       panel5InboundIds: [],
       limitIp: 1,
       categoryId: '',
-      isPayAsYouGo: false
+      isPayAsYouGo: false,
+      comboSubMode: 'unified',
+      comboSubDomain: ''
     });
   };
 
@@ -4366,178 +4436,121 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
          <h2 className="text-lg font-bold mb-4 flex items-center gap-2"><Plus className="w-5 h-5 text-indigo-600"/> {editingProductId ? 'ویرایش و اصلاح جزئیات محصول انتخابی' : 'تعریف پکیج و محصول جدید (سنایی، ربکا، اوشن، پنل ۴ و ۵)'}</h2>
          
          <div className="space-y-4">
-           {/* Panel Selection Selector */}
-            <div className="bg-slate-50 p-4 rounded-lg border border-slate-200">
-              <label className="block text-xs font-bold text-slate-800 mb-2">🌐 پنل یا ترکیب پنل‌های ارائه‌دهنده سرویس (نوع سرور ساخت اکانت):</label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'sanaei' ? 'bg-blue-50 border-blue-500 text-blue-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'sanaei'} 
-                    onChange={() => setForm({ ...form, panelType: 'sanaei' })} 
-                    className="text-blue-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">🔵 فقط پنل سنایی (X-UI)</div>
-                    <div className="text-[11px] text-slate-500">ساخت اتوماتیک روی سرور سنایی</div>
-                  </div>
-                </label>
-
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'rebecca' ? 'bg-purple-50 border-purple-500 text-purple-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'rebecca'} 
-                    onChange={() => setForm({ ...form, panelType: 'rebecca' })} 
-                    className="text-purple-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">🟣 فقط پنل ربکا (Rebecca)</div>
-                    <div className="text-[11px] text-slate-500">ساخت اتوماتیک روی سرور ربکا</div>
-                  </div>
-                </label>
-
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'mrocean' ? 'bg-cyan-50 border-cyan-500 text-cyan-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'mrocean'} 
-                    onChange={() => setForm({ ...form, panelType: 'mrocean' })} 
-                    className="text-cyan-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">🌊 فقط پنل مستر اوشن</div>
-                    <div className="text-[11px] text-slate-500">ساخت روی نمایندگی Mr Ocean</div>
-                  </div>
-                </label>
-
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'panel4' ? 'bg-amber-50 border-amber-500 text-amber-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'panel4'} 
-                    onChange={() => setForm({ ...form, panelType: 'panel4' })} 
-                    className="text-amber-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">🔸 فقط پنل ۴ (Panel 4)</div>
-                    <div className="text-[11px] text-slate-500">ساخت اتوماتیک روی سرور پنل ۴</div>
-                  </div>
-                </label>
-
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'panel5' ? 'bg-emerald-50 border-emerald-500 text-emerald-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'panel5'} 
-                    onChange={() => setForm({ ...form, panelType: 'panel5' })} 
-                    className="text-emerald-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">🛡️ فقط پنل ۵ (پاسارگاد)</div>
-                    <div className="text-[11px] text-slate-500">ساخت اتوماتیک روی پنل پاسارگاد</div>
-                  </div>
-                </label>
-
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'sanaei_rebecca' || form.panelType === 'both' ? 'bg-indigo-50 border-indigo-500 text-indigo-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'sanaei_rebecca' || form.panelType === 'both'} 
-                    onChange={() => setForm({ ...form, panelType: 'sanaei_rebecca' })} 
-                    className="text-indigo-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">⚡️ سنایی + ربکا (Dual)</div>
-                    <div className="text-[11px] text-slate-500">تولید همزمان سنایی و ربکا</div>
-                  </div>
-                </label>
-
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'sanaei_panel4' ? 'bg-amber-50 border-amber-500 text-amber-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'sanaei_panel4'} 
-                    onChange={() => setForm({ ...form, panelType: 'sanaei_panel4' })} 
-                    className="text-amber-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">⚡️ سنایی + پنل ۴</div>
-                    <div className="text-[11px] text-slate-500">تولید همزمان سنایی و پنل ۴</div>
-                  </div>
-                </label>
-
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'sanaei_panel5' ? 'bg-emerald-50 border-emerald-500 text-emerald-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'sanaei_panel5'} 
-                    onChange={() => setForm({ ...form, panelType: 'sanaei_panel5' })} 
-                    className="text-emerald-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">⚡️ سنایی + پاسارگاد</div>
-                    <div className="text-[11px] text-slate-500">تولید همزمان سنایی و پنل ۵</div>
-                  </div>
-                </label>
-
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'panel4_panel5' ? 'bg-teal-50 border-teal-500 text-teal-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'panel4_panel5'} 
-                    onChange={() => setForm({ ...form, panelType: 'panel4_panel5' })} 
-                    className="text-teal-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">⚡️ پنل ۴ + پاسارگاد</div>
-                    <div className="text-[11px] text-slate-500">تولید همزمان پنل ۴ و پنل ۵</div>
-                  </div>
-                </label>
-
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'sanaei_mrocean' ? 'bg-teal-50 border-teal-500 text-teal-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'sanaei_mrocean'} 
-                    onChange={() => setForm({ ...form, panelType: 'sanaei_mrocean' })} 
-                    className="text-teal-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">⚡️ سنایی + مستر اوشن</div>
-                    <div className="text-[11px] text-slate-500">تولید همزمان سنایی و اوشن</div>
-                  </div>
-                </label>
-
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${form.panelType === 'rebecca_mrocean' ? 'bg-fuchsia-50 border-fuchsia-500 text-fuchsia-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'rebecca_mrocean'} 
-                    onChange={() => setForm({ ...form, panelType: 'rebecca_mrocean' })} 
-                    className="text-fuchsia-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">⚡️ ربکا + مستر اوشن</div>
-                    <div className="text-[11px] text-slate-500">تولید همزمان ربکا و اوشن</div>
-                  </div>
-                </label>
-
-                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition md:col-span-2 lg:col-span-2 ${form.panelType === 'all' ? 'bg-emerald-50 border-emerald-500 text-emerald-900 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                  <input 
-                    type="radio" 
-                    name="panelType" 
-                    checked={form.panelType === 'all'} 
-                    onChange={() => setForm({ ...form, panelType: 'all' })} 
-                    className="text-emerald-600"
-                  />
-                  <div className="text-xs">
-                    <div className="font-bold flex items-center gap-1">🚀 هر ۵ پنل همزمان (All 5 Panels)</div>
-                    <div className="text-[11px] text-slate-500">سنایی + ربکا + مستر اوشن + پنل ۴ + پاسارگاد به صورت تجمیعی</div>
-                  </div>
-                </label>
+           {/* Flexible Multi-Panel Combo Selector */}
+            <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="block text-xs font-bold text-slate-800">🌐 انتخاب پنل یا ساخت ترکیب دلخواه (۱ تا ۵ پنل همزمان):</label>
+                  <p className="text-[11px] text-slate-500 mt-0.5">هر ۲، ۳، ۴ یا ۵ پنلی را که می‌خواهید تیک بزنید (مثلاً پنل ۴ + مستر اوشن یا هر ترکیب دیگر).</p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, panelType: 'all' })}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition ${form.panelType === 'all' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-700 border-emerald-300 hover:bg-emerald-50'}`}
+                  >
+                    🚀 انتخاب همه ۵ پنل
+                  </button>
+                  <span className="text-[11px] font-bold bg-indigo-100 text-indigo-800 px-2.5 py-1 rounded-md">
+                    {formatPanelComboLabel(form.panelType)}
+                  </span>
+                </div>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                {PANEL_DEFS.map(pd => {
+                  const activePanels = getActivePanelsFromType(form.panelType);
+                  const isChecked = activePanels.includes(pd.key);
+                  return (
+                    <label
+                      key={pd.key}
+                      className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition select-none ${isChecked ? `${pd.activeCard} font-bold shadow-xs` : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={e => {
+                          let next = [...activePanels];
+                          if (e.target.checked) {
+                            if (!next.includes(pd.key)) next.push(pd.key);
+                          } else {
+                            if (next.length <= 1) return; // Keep at least 1 panel selected
+                            next = next.filter(k => k !== pd.key);
+                          }
+                          const nextType = buildPanelTypeFromList(next);
+                          const validSingleModes = new Set(['unified', 'all_separate', ...next]);
+                          const nextMode = validSingleModes.has(form.comboSubMode) ? form.comboSubMode : 'unified';
+                          setForm({ ...form, panelType: nextType, comboSubMode: nextMode });
+                        }}
+                        className={`rounded border-slate-300 w-4 h-4 ${pd.checkboxText}`}
+                      />
+                      <div className="text-xs min-w-0">
+                        <div className="font-bold flex items-center gap-1 truncate">{pd.icon} {pd.short}</div>
+                        <div className="text-[10px] text-slate-500 truncate">{pd.label}</div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {/* Combo Subscription Link & Cumulative Watchdog Settings (shown when 2+ panels selected) */}
+              {getActivePanelsFromType(form.panelType).length > 1 && (
+                <div className="bg-indigo-50/70 border border-indigo-200 rounded-lg p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+                      🔗 تنظیمات لینک ساب و مانیتورینگ تجمیعی محصول ترکیبی ({getActivePanelsFromType(form.panelType).length} پنل)
+                    </span>
+                    <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-md border border-emerald-200">
+                      ✅ پایش مصرف تجمیعی و استپ همزمان کل پنل‌ها فعال
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-indigo-950 mb-1">نحوه تحویل لینک ساب به مشتری / همکار:</label>
+                      <select
+                        value={form.comboSubMode || 'unified'}
+                        onChange={e => setForm({ ...form, comboSubMode: e.target.value })}
+                        className="w-full px-3 py-2 border border-indigo-200 rounded-md bg-white text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="unified">🌐 لینک یکپارچه ترکیبی (/sub/TOKEN - ادغام همه پنل‌های انتخابی)</option>
+                        <option value="all_separate">📑 ارسال جداگانه لینک همه پنل‌های انتخابی</option>
+                        {getActivePanelsFromType(form.panelType).map(pk => {
+                          const pDef = PANEL_DEFS.find(d => d.key === pk);
+                          return (
+                            <option key={pk} value={pk}>
+                              {pDef?.icon} فقط لینک ساب {pDef?.label} ارسال شود
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-indigo-950 mb-1">
+                        دامنه ساب ترکیبی (اختیاری - پیش‌فرض: <span dir="ltr" className="font-mono text-indigo-700">{globalUnifiedSubDomain || 'تنظیم نشده در تنظیمات عمومی'}</span>)
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={form.comboSubDomain || ''}
+                        onChange={e => setForm({ ...form, comboSubDomain: e.target.value })}
+                        placeholder={globalUnifiedSubDomain || 'https://templatetesti.shop'}
+                        className="w-full px-3 py-2 border border-indigo-200 rounded-md bg-white text-xs font-mono text-left focus:ring-2 focus:ring-indigo-500"
+                      />
+                      {(form.comboSubDomain || globalUnifiedSubDomain) && (form.comboSubMode || 'unified') === 'unified' && (
+                        <p className="text-[10px] text-indigo-700 mt-1 font-mono" dir="ltr">
+                          Preview: {(form.comboSubDomain || globalUnifiedSubDomain).replace(/\/+$/, '').replace(/\/sub$/i, '')}/sub/TOKEN
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-indigo-800 leading-relaxed">
+                    💡 بات بدون دست زدن به محدودیت تکی سرورها، مصرف کاربر را روی تمام پنل‌های عضو این پکیج رصد می‌کند؛ هر زمان <b>جمع جبری مصرف کل پنل‌ها</b> به حجم محصول ({form.isPayAsYouGo ? 'PAYG' : `${form.volumeGb} GB`}) برسد، تمام پنل‌ها به‌صورت خودکار و همزمان متوقف می‌شوند.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Row 1 fields */}
@@ -4581,7 +4594,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
            </div>
 
            {/* Sanaei Inbounds Section */}
-           {['sanaei', 'both', 'sanaei_rebecca', 'sanaei_mrocean', 'sanaei_panel4', 'sanaei_panel5', 'all'].includes(form.panelType) && (
+           {hasPanelToken(form.panelType, 'sanaei') && (
              <div className="p-3 bg-blue-50/50 rounded-lg border border-blue-200">
                <label className="block text-xs font-bold text-blue-900 mb-1.5">🔵 اینباندهای پنل سنایی (X-UI) برای این پکیج:</label>
                {inbounds.length > 0 ? (
@@ -4641,7 +4654,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
            )}
 
            {/* Rebecca Inbounds Section */}
-           {['rebecca', 'both', 'sanaei_rebecca', 'rebecca_mrocean', 'rebecca_panel4', 'rebecca_panel5', 'all'].includes(form.panelType) && (
+           {hasPanelToken(form.panelType, 'rebecca') && (
              <div className="p-3 bg-purple-50/50 rounded-lg border border-purple-200">
                <label className="block text-xs font-bold text-purple-900 mb-1.5">🟣 اینباندهای پنل ربکا (Rebecca Inbounds):</label>
                {rebeccaInbounds.length > 0 ? (
@@ -4679,7 +4692,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
            )}
 
            {/* Panel 4 Inbounds Section */}
-           {['panel4', 'sanaei_panel4', 'rebecca_panel4', 'mrocean_panel4', 'panel4_panel5', 'all'].includes(form.panelType) && (
+           {hasPanelToken(form.panelType, 'panel4') && (
              <div className="p-3 bg-amber-50/50 rounded-lg border border-amber-200">
                <label className="block text-xs font-bold text-amber-900 mb-1.5 flex items-center justify-between">
                  <span>🔸 تخصیص سرویس‌ها/اینباندهای پنل ۴ (Panel 4 Services):</span>
@@ -4733,7 +4746,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
            )}
 
            {/* Panel 5 (PasarGuard) Groups Section */}
-           {['panel5', 'sanaei_panel5', 'rebecca_panel5', 'mrocean_panel5', 'panel4_panel5', 'all'].includes(form.panelType) && (
+           {hasPanelToken(form.panelType, 'panel5') && (
              <div className="p-3 bg-emerald-50/50 rounded-lg border border-emerald-200">
                <label className="block text-xs font-bold text-emerald-900 mb-1.5 flex items-center justify-between">
                  <span>🛡️ انتخاب گروه‌های پنل ۵ (پاسارگاد / PasarGuard):</span>
@@ -4861,25 +4874,50 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                  تنظیمات گروهی محصولات انتخاب شده ({selectedProductIds.length} محصول)
                </h3>
 
-               {/* Bulk Panel Type */}
-               <div className="flex items-center gap-4 text-xs">
-                 <span className="font-bold text-slate-700">تغییر پنل ارائه‌دهنده:</span>
-                 <select 
-                   value={bulkPanelType} 
-                   onChange={e => setBulkPanelType(e.target.value as any)}
-                   className="px-3 py-1.5 border rounded-md bg-white text-xs"
-                 >
-                   <option value="">بدون تغییر پنل</option>
-                   <option value="sanaei">🔵 پنل سنایی (X-UI)</option>
-                   <option value="rebecca">🟣 پنل ربکا (Rebecca)</option>
-                   <option value="mrocean">🌊 پنل مستر اوشن (MR OCEAN)</option>
-                   <option value="panel4">🔸 پنل ۴ (Panel 4)</option>
-                   <option value="panel5">🛡️ پنل ۵ (پاسارگاد / PasarGuard)</option>
-                   <option value="sanaei_rebecca">🌐 سنایی + ربکا همزمان</option>
-                   <option value="sanaei_panel5">🔵🛡️ سنایی + پاسارگاد همزمان</option>
-                   <option value="panel4_panel5">🔸🛡️ پنل ۴ + پاسارگاد همزمان</option>
-                   <option value="all">🚀 همه پنل‌ها همزمان</option>
-                 </select>
+               {/* Bulk Flexible Multi-Panel Type & Combo Sub Mode */}
+               <div className="space-y-2.5 bg-white p-3 rounded-lg border border-slate-200 text-xs">
+                 <div className="flex flex-wrap items-center justify-between gap-2">
+                   <span className="font-bold text-slate-700">تغییر گروهی پنل یا ترکیب پنل‌ها (برای تغییر پنل، موارد دلخواه را تیک بزنید):</span>
+                   {bulkComboPanels.length > 0 && (
+                     <button type="button" onClick={() => setBulkComboPanels([])} className="text-[11px] text-rose-600 hover:underline">
+                       پاک کردن انتخاب پنل‌ها (بدون تغییر پنل)
+                     </button>
+                   )}
+                 </div>
+                 <div className="flex flex-wrap gap-2">
+                   {PANEL_DEFS.map(pd => {
+                     const checked = bulkComboPanels.includes(pd.key);
+                     return (
+                       <label key={pd.key} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border cursor-pointer ${checked ? `${pd.activeCard} font-bold` : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                         <input
+                           type="checkbox"
+                           checked={checked}
+                           onChange={e => {
+                             if (e.target.checked) setBulkComboPanels([...bulkComboPanels, pd.key]);
+                             else setBulkComboPanels(bulkComboPanels.filter(k => k !== pd.key));
+                           }}
+                           className="rounded border-slate-300"
+                         />
+                         <span>{pd.icon} {pd.short}</span>
+                       </label>
+                     );
+                   })}
+                 </div>
+                 <div className="flex flex-wrap items-center gap-2 pt-1">
+                   <span className="font-semibold text-slate-600">حالت لینک ساب ترکیبی:</span>
+                   <select
+                     value={bulkComboSubMode}
+                     onChange={e => setBulkComboSubMode(e.target.value)}
+                     className="px-2.5 py-1 border rounded-md bg-white text-xs"
+                   >
+                     <option value="">بدون تغییر حالت لینک ساب</option>
+                     <option value="unified">🌐 لینک یکپارچه ترکیبی (/sub/TOKEN)</option>
+                     <option value="all_separate">📑 ارسال همه لینک‌ها جداگانه</option>
+                     {PANEL_DEFS.map(pd => (
+                       <option key={pd.key} value={pd.key}>{pd.icon} فقط لینک ساب {pd.short}</option>
+                     ))}
+                   </select>
+                 </div>
                </div>
 
                {/* Bulk Sanaei inbounds */}
@@ -4986,7 +5024,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                        const payload: any = {
                          productIds: selectedProductIds
                        };
-                       if (bulkPanelType) payload.panelType = bulkPanelType;
+                       if (bulkComboPanels.length > 0) payload.panelType = buildPanelTypeFromList(bulkComboPanels);
+                       if (bulkComboSubMode) payload.comboSubMode = bulkComboSubMode;
                        if (bulkInboundIds.length > 0) {
                          payload.inboundIds = bulkInboundIds;
                          payload.inboundId = bulkInboundIds[0];
@@ -5011,7 +5050,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                          setBulkInboundIds([]);
                          setBulkRebeccaTags([]);
                          setBulkPanel5Ids([]);
-                         setBulkPanelType('');
+                         setBulkComboPanels([]);
+                         setBulkComboSubMode('');
                          alert('✅ تنظیمات محصولات با موفقیت به صورت گروهی تغییر یافت.');
                        } else {
                          alert('خطا در اعمال تغییرات: ' + data.message);
@@ -5055,34 +5095,14 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                  </div>
 
                  <div className="flex flex-wrap items-center gap-1.5 mb-3">
-                   {panelType === 'both' && (
-                     <span className="text-[11px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
-                       🌐 هر دو پنل (دوگانه)
+                   {PANEL_DEFS.map(pd => hasPanelToken(panelType, pd.key) && (
+                     <span key={pd.key} className={`text-[11px] ${pd.badgeBg} font-bold px-2 py-0.5 rounded flex items-center gap-1`}>
+                       {pd.icon} {pd.short}
                      </span>
-                   )}
-                   {['rebecca', 'sanaei_rebecca', 'rebecca_mrocean', 'rebecca_panel4', 'rebecca_panel5', 'all'].includes(panelType) && (
-                     <span className="text-[11px] bg-purple-100 text-purple-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
-                       🟣 پنل ربکا
-                     </span>
-                   )}
-                   {['mrocean', 'sanaei_mrocean', 'rebecca_mrocean', 'mrocean_panel4', 'mrocean_panel5', 'all'].includes(panelType) && (
-                     <span className="text-[11px] bg-cyan-100 text-cyan-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
-                       🌊 پنل مستر اوشن
-                     </span>
-                   )}
-                   {['panel4', 'sanaei_panel4', 'rebecca_panel4', 'mrocean_panel4', 'panel4_panel5', 'all'].includes(panelType) && (
-                     <span className="text-[11px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
-                       🔸 پنل ۴
-                     </span>
-                   )}
-                   {['panel5', 'sanaei_panel5', 'rebecca_panel5', 'mrocean_panel5', 'panel4_panel5', 'all'].includes(panelType) && (
-                     <span className="text-[11px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
-                       🛡️ پاسارگاد (پنل ۵)
-                     </span>
-                   )}
-                   {['sanaei', 'sanaei_rebecca', 'sanaei_mrocean', 'sanaei_panel4', 'sanaei_panel5', 'all'].includes(panelType) && (
-                     <span className="text-[11px] bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
-                       🔵 پنل سنایی
+                   ))}
+                   {getActivePanelsFromType(panelType).length > 1 && (
+                     <span className="text-[11px] bg-indigo-100 text-indigo-800 font-bold px-2 py-0.5 rounded flex items-center gap-1">
+                       {p.comboSubMode === 'all_separate' ? '📑 ساب جداگانه' : (p.comboSubMode && p.comboSubMode !== 'unified' ? `🔗 ساب ${PANEL_DEFS.find(d => d.key === p.comboSubMode)?.short || p.comboSubMode}` : '🌐 ساب یکپارچه')}
                      </span>
                    )}
                    {p.categoryId && (
@@ -5099,7 +5119,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                    <div className="flex justify-between border-b pb-1"><span>میزان حجم:</span><span className="font-bold text-slate-800">{p.isPayAsYouGo ? 'نامحدود (PAYG)' : p.volumeGb === 0 ? 'نامحدود' : `${p.volumeGb} GB`}</span></div>
                    <div className="flex justify-between border-b pb-1"><span>مدت زمان:</span><span className="font-bold text-slate-800">{p.isPayAsYouGo ? 'نامحدود' : p.durationDays === 0 ? 'نامحدود' : `${p.durationDays} روز`}</span></div>
                    <div className="flex justify-between border-b pb-1"><span>محدودیت IP:</span><span className="font-bold text-slate-800">{p.limitIp || 0}</span></div>
-                   {['sanaei', 'both', 'sanaei_rebecca', 'sanaei_mrocean', 'sanaei_panel4', 'sanaei_panel5', 'all'].includes(panelType) && (
+                   {hasPanelToken(panelType, 'sanaei') && (
                      <div className="flex justify-between pb-1 border-b">
                        <span>اینباندهای سنایی:</span>
                        <span className="font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded text-[11px]">
@@ -5109,7 +5129,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                        </span>
                      </div>
                    )}
-                   {['panel4', 'sanaei_panel4', 'rebecca_panel4', 'mrocean_panel4', 'panel4_panel5', 'all'].includes(panelType) && (
+                   {hasPanelToken(panelType, 'panel4') && (
                      <div className="flex justify-between pb-1 border-b">
                        <span>اینباندهای پنل ۴:</span>
                        <span className="font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded text-[11px]">
@@ -5119,7 +5139,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                        </span>
                      </div>
                    )}
-                   {['panel5', 'sanaei_panel5', 'rebecca_panel5', 'mrocean_panel5', 'panel4_panel5', 'all'].includes(panelType) && (
+                   {hasPanelToken(panelType, 'panel5') && (
                      <div className="flex justify-between pb-1 border-b">
                        <span>گروه‌های پاسارگاد (پنل ۵):</span>
                        <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
@@ -5129,15 +5149,15 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                        </span>
                      </div>
                    )}
-                   {panelType === 'mrocean' && (
+                   {hasPanelToken(panelType, 'mrocean') && (
                      <div className="flex justify-between pb-1 border-b">
-                       <span>پنل سازنده:</span>
+                       <span>پنل مستر اوشن:</span>
                        <span className="font-bold text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded text-[11px]">
-                         نمایندگی مستر اوشن (MR OCEAN)
+                         نمایندگی MR OCEAN
                        </span>
                      </div>
                    )}
-                   {['rebecca', 'both', 'sanaei_rebecca', 'rebecca_mrocean', 'rebecca_panel4', 'rebecca_panel5', 'all'].includes(panelType) && (
+                   {hasPanelToken(panelType, 'rebecca') && (
                      <div className="flex justify-between pb-1">
                        <span>اینباندهای ربکا:</span>
                        <span className="font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded text-[11px]">

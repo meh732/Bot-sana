@@ -5,7 +5,7 @@ import { rebecca } from './rebecca.js';
 import { mrocean } from './mrocean.js';
 import { panel4 } from './panel4.js';
 import { panel5 } from './panel5.js';
-import { multiPanel } from './multiPanel.js';
+import { multiPanel, isComboPanelType, isComboPurchase } from './multiPanel.js';
 import { encryptData, decryptData } from './crypto.js';
 import fs from 'fs';
 import path from 'path';
@@ -331,6 +331,9 @@ export async function executeSellerPortalPurchase(sellerChatId: number, productI
     price: isPAYG ? 0 : finalPrice,
     subId: clientResult.subId,
     subUrl: finalSubUrl,
+    unifiedSubToken: clientResult.unifiedSubToken,
+    unifiedSubUrl: clientResult.unifiedSubUrl,
+    comboSubMode: clientResult.comboSubMode,
     sanaeiSubUrl: clientResult.sanaeiSubUrl,
     rebeccaSubUrl: clientResult.rebeccaSubUrl,
     mroceanSubUrl: clientResult.mroceanSubUrl,
@@ -468,6 +471,9 @@ export async function executeSellerCustomVolumePurchase(params: {
     price: finalPrice,
     subId: clientResult.subId,
     subUrl: clientResult.subUrl,
+    unifiedSubToken: clientResult.unifiedSubToken,
+    unifiedSubUrl: clientResult.unifiedSubUrl,
+    comboSubMode: clientResult.comboSubMode,
     sanaeiSubUrl: clientResult.sanaeiSubUrl,
     rebeccaSubUrl: clientResult.rebeccaSubUrl,
     mroceanSubUrl: clientResult.mroceanSubUrl,
@@ -639,9 +645,7 @@ function getProductButtonText(user: any, p: any): string {
     const unit = isPayG ? 'تومان/گیگ' : 'تومان';
     let badge = '';
     if (p.panelType === 'all') badge = '🚀 ';
-    else if (p.panelType === 'both' || p.panelType === 'sanaei_rebecca') badge = '⚡️ ';
-    else if (p.panelType === 'sanaei_mrocean' || p.panelType === 'rebecca_mrocean') badge = '⚡️ ';
-    else if (p.panelType === 'sanaei_panel4' || p.panelType === 'rebecca_panel4' || p.panelType === 'mrocean_panel4' || String(p.panelType || '').includes('_panel5') || String(p.panelType || '').includes('panel5_')) badge = '⚡️ ';
+    else if (isComboPanelType(p.panelType)) badge = '⚡️ ';
     else if (p.panelType === 'panel5') badge = '🛡️ ';
     else if (p.panelType === 'panel4') badge = '🔸 ';
     else if (p.panelType === 'mrocean') badge = '🌊 ';
@@ -835,10 +839,12 @@ async function fetchSubscriptionLiveInfo(subUrl: string): Promise<{
 export async function getPurchaseLiveUsedBytes(purchase: any): Promise<number> {
   if (!purchase) return 0;
   let liveUsed = 0;
+  const isCombo = isComboPurchase(purchase);
 
-  // 1. Try querying live subscription URL if present
+  // 1. Try querying live subscription URL if single-panel OR using unified sub URL
   let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || '').trim();
-  if (effectiveSubUrl) {
+  const canQueryLiveSubDirectly = !isCombo || (purchase.unifiedSubUrl && effectiveSubUrl === purchase.unifiedSubUrl);
+  if (effectiveSubUrl && canQueryLiveSubDirectly) {
     if (effectiveSubUrl.includes('/sub/sub/')) {
       effectiveSubUrl = effectiveSubUrl.replace(/\/sub\/sub\//g, '/sub/');
     }
@@ -850,8 +856,8 @@ export async function getPurchaseLiveUsedBytes(purchase: any): Promise<number> {
     } catch {}
   }
 
-  // Direct Panel 5 lookup fallback if liveSub missed
-  if (liveUsed <= 0 && (purchase.panelType === 'panel5' || purchase.panel5SubUrl) && purchase.id) {
+  // Direct Panel 5 lookup fallback for single Panel 5 purchase
+  if (!isCombo && liveUsed <= 0 && (purchase.panelType === 'panel5' || purchase.panel5SubUrl) && purchase.id) {
     try {
       const p5User = await panel5.getClient(purchase.id);
       if (p5User && typeof p5User.totalUsed === 'number' && p5User.totalUsed > 0) {
@@ -860,25 +866,13 @@ export async function getPurchaseLiveUsedBytes(purchase: any): Promise<number> {
     } catch {}
   }
 
-  // 2. Try querying multiPanel.getAllClientsWithTraffic
-  if (liveUsed <= 0) {
+  // 2. Query multiPanel.getAllClientsWithTraffic and aggregate across all panels of the purchase
+  if (liveUsed <= 0 || isCombo) {
     try {
       const allClients = await multiPanel.getAllClientsWithTraffic(true);
-      const cleanPId = purchase.id ? String(purchase.id).trim().toLowerCase() : '';
-      const targetSubId = (purchase.subId ? String(purchase.subId).trim().toLowerCase() : null) ||
-                          rebecca.extractSubToken(purchase.subUrl) || 
-                          rebecca.extractSubToken(purchase.sanaeiSubUrl);
-
-      const client = allClients.find((cl: any) => {
-        const clSubId = cl.subId ? String(cl.subId).trim().toLowerCase() : '';
-        const clId = cl.id ? String(cl.id).trim().toLowerCase() : '';
-        const clEmail = cl.email ? String(cl.email).trim().toLowerCase() : '';
-        return (targetSubId && (clSubId === targetSubId || clId === targetSubId)) ||
-               (cleanPId && (clEmail === cleanPId || clId === cleanPId));
-      });
-
-      if (client && typeof client.totalUsed === 'number' && client.totalUsed > 0) {
-        liveUsed = client.totalUsed;
+      const agg = multiPanel.aggregatePurchaseTraffic(purchase, allClients);
+      if (agg.matchedClients.length > 0 && agg.totalUsed > liveUsed) {
+        liveUsed = agg.totalUsed;
       }
     } catch {}
   }
@@ -1083,8 +1077,10 @@ async function sendServiceInfo(chatId: number, purchase: any) {
       effectiveSubUrl = effectiveSubUrl.replace(/\/sub\/sub\//g, '/sub/');
     }
 
-    // 0. FIRST & FASTEST: Query the subscription link directly for live userinfo headers!
-    if (effectiveSubUrl) {
+    const isCombo = isComboPurchase(purchase);
+
+    // 0. FIRST & FASTEST: Query the subscription link directly for single-panel purchases
+    if (effectiveSubUrl && !isCombo) {
       try {
         const liveSub = await fetchSubscriptionLiveInfo(effectiveSubUrl);
         if (liveSub) {
@@ -1096,14 +1092,14 @@ async function sendServiceInfo(chatId: number, purchase: any) {
             totalUsed: liveSub.totalUsed,
             total: liveSub.total,
             expiryTime: liveSub.expiryTime,
-            enable: true,
+            enable: !purchase.disabled && !purchase.comboQuotaStopped,
             fromLiveSub: true
           };
         }
       } catch (e: any) {}
     }
 
-    // 1. ONLY query panel APIs if live subscription header did not return client info
+    // 1. Query panel APIs if combo (needs cumulative sum across all panels) or if live subscription missed
     let allClients: any[] = [];
     if (!clientObj) {
       try {
@@ -1114,33 +1110,29 @@ async function sendServiceInfo(chatId: number, purchase: any) {
     }
 
     if (!clientObj && allClients && allClients.length > 0) {
-      if (targetSubId) {
-        clientObj = allClients.find((cl: any) => {
-          const clSubId = cl.subId ? String(cl.subId).trim().toLowerCase() : '';
-          const clToken = cl.token ? String(cl.token).trim().toLowerCase() : '';
-          const clId = cl.id ? String(cl.id).trim().toLowerCase() : '';
-          return (clSubId && clSubId === targetSubId) || 
-                 (clToken && clToken === targetSubId) || 
-                 (clId && clId === targetSubId);
-        });
+      const agg = multiPanel.aggregatePurchaseTraffic(purchase, allClients);
+      if (agg.matchedClients.length > 0) {
+        const productTotalBytes = (!purchase.isPayAsYouGo && purchase.volumeGb && Number(purchase.volumeGb) > 0)
+          ? Math.round(Number(purchase.volumeGb) * 1024 * 1024 * 1024)
+          : agg.maxTotalLimit;
+        clientObj = {
+          id: purchase.id || targetSubId,
+          subId: targetSubId || purchase.id,
+          up: agg.totalUp,
+          down: agg.totalDown,
+          totalUsed: agg.totalUsed,
+          total: productTotalBytes,
+          expiryTime: agg.minExpiryTime,
+          enable: agg.anyEnabled && !purchase.disabled && !purchase.comboQuotaStopped,
+          perPanelUsedBytes: agg.perPanelUsedBytes,
+          matchedPanelsCount: agg.matchedClients.length
+        };
+        if (isCombo) {
+          purchase.perPanelUsedBytes = agg.perPanelUsedBytes;
+        }
       }
 
-      // 2. Second priority: Match by subUrl containment
-      if (!clientObj && targetSubId) {
-        clientObj = allClients.find((cl: any) => {
-          const clSub = (cl.subUrl || '').toLowerCase();
-          return clSub && clSub.includes(targetSubId);
-        });
-      }
-      if (!clientObj && effectiveSubUrl) {
-        const cleanSubUrlLower = effectiveSubUrl.toLowerCase();
-        clientObj = allClients.find((cl: any) => {
-          const clSubId = cl.subId ? String(cl.subId).trim().toLowerCase() : '';
-          return clSubId && cleanSubUrlLower.includes(clSubId);
-        });
-      }
-
-      // 3. Third priority: Direct API lookups for Rebecca & Panel 5 (PasarGuard)
+      // 3. Fallback: Direct API lookups for Rebecca & Panel 5 (PasarGuard) when not matched in bulk list
       if (!clientObj && (purchase.panelType === 'rebecca' || purchase.rebeccaSubUrl)) {
         try {
           const rebUser = await rebecca.getClient(purchase.id || targetSubId);
@@ -1173,15 +1165,26 @@ async function sendServiceInfo(chatId: number, purchase: any) {
           }
         } catch (e) {}
       }
+    }
 
-      // 4. Strict Fourth priority: Match by unique client email or username, BUT ONLY if email is not generic and is at least 6 characters
-      if (!clientObj && cleanPId && cleanPId.length >= 6 && !['test', 'free', 'admin', 'user'].includes(cleanPId)) {
-        clientObj = allClients.find((cl: any) => {
-          const clEmail = cl.email ? String(cl.email).trim().toLowerCase() : '';
-          const clUsername = cl.username ? String(cl.username).trim().toLowerCase() : '';
-          return clEmail === cleanPId || clUsername === cleanPId;
-        });
-      }
+    // Fallback for combo if bulk API failed completely but unifiedSubUrl is reachable
+    if (!clientObj && isCombo && purchase.unifiedSubUrl) {
+      try {
+        const liveSub = await fetchSubscriptionLiveInfo(purchase.unifiedSubUrl);
+        if (liveSub) {
+          clientObj = {
+            id: purchase.id || targetSubId,
+            subId: targetSubId || purchase.id,
+            up: liveSub.upload,
+            down: liveSub.download,
+            totalUsed: liveSub.totalUsed,
+            total: liveSub.total,
+            expiryTime: liveSub.expiryTime,
+            enable: !purchase.disabled && !purchase.comboQuotaStopped,
+            fromLiveSub: true
+          };
+        }
+      } catch {}
     }
 
     // Clean up any previously stored duplicate /sub/sub/ or trailing slashes
@@ -1273,6 +1276,7 @@ async function sendServiceInfo(chatId: number, purchase: any) {
           pItem.rebeccaSubUrl = purchase.rebeccaSubUrl;
           if (purchase.panel4SubUrl) pItem.panel4SubUrl = purchase.panel4SubUrl;
           if (purchase.panel5SubUrl) pItem.panel5SubUrl = purchase.panel5SubUrl;
+          if (purchase.perPanelUsedBytes) pItem.perPanelUsedBytes = purchase.perPanelUsedBytes;
           if (purchase.lastUsedBytes !== undefined) pItem.lastUsedBytes = purchase.lastUsedBytes;
           db.saveUser(currentUser);
         }
@@ -1438,38 +1442,60 @@ async function sendServiceInfo(chatId: number, purchase: any) {
 
     // 3. CONNECTION & STATUS
     let statusText = '🟢 فعال و متصل';
-    if (clientObj && clientObj.enable === false) {
+    if (purchase.comboQuotaStopped) {
+      statusText = '🔴 متوقف شده (اتمام حجم تجمیعی محصول در همه پنل‌ها)';
+    } else if (clientObj && clientObj.enable === false) {
       statusText = '🔴 غیرفعال (مسدود شده در سرور)';
     } else if (isExpired) {
       statusText = '⚠️ نیاز به تمدید (حجم پایان یافته یا منقضی)';
     }
 
-    // 4. Multi-panel links display
+    // 4. Multi-panel links display (respecting comboSubMode & unifiedSubUrl)
     let linksText = '';
-    const hasSanaei = !!(purchase.sanaeiSubUrl || (purchase.panelType === 'sanaei' && purchase.subUrl));
-    const hasRebecca = !!purchase.rebeccaSubUrl;
-    const hasMrOcean = !!purchase.mroceanSubUrl;
+    const singlePanelModes = new Set(['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5']);
+    const cSubMode = String(purchase.comboSubMode || '');
 
-    if (purchase.sanaeiSubUrl) {
-      linksText += `🔵 <b>لینک سابسکریپشن سرور سنایی:</b>\n<code>${escapeHtml(purchase.sanaeiSubUrl)}</code>\n\n`;
-    }
-    if (purchase.rebeccaSubUrl) {
-      linksText += `🟣 <b>لینک سابسکریپشن سرور ربکا:</b>\n<code>${escapeHtml(purchase.rebeccaSubUrl)}</code>\n\n`;
-    }
-    if (purchase.mroceanSubUrl) {
-      linksText += `🌊 <b>لینک سابسکریپشن مستر اوشن:</b>\n<code>${escapeHtml(purchase.mroceanSubUrl)}</code>\n\n`;
-    }
-    if (purchase.panel4SubUrl) {
-      linksText += `🔸 <b>لینک سابسکریپشن پنل ۴:</b>\n<code>${escapeHtml(purchase.panel4SubUrl)}</code>\n\n`;
-    }
-    if (purchase.panel5SubUrl) {
-      linksText += `🛡️ <b>لینک سابسکریپشن پاسارگاد (پنل ۵):</b>\n<code>${escapeHtml(purchase.panel5SubUrl)}</code>\n\n`;
+    if (purchase.unifiedSubUrl && cSubMode !== 'all_separate' && !singlePanelModes.has(cSubMode)) {
+      linksText = `🌐 <b>لینک سابسکریپشن یکپارچه (ترکیبی):</b>\n<code>${escapeHtml(purchase.unifiedSubUrl)}</code>\n\n`;
+      subUrl = purchase.unifiedSubUrl;
+    } else if (singlePanelModes.has(cSubMode) && purchase.subUrl) {
+      linksText = `🔗 <b>لینک سابسکریپشن منتخب سرویس:</b>\n<code>${escapeHtml(purchase.subUrl)}</code>\n\n`;
+    } else {
+      if (purchase.unifiedSubUrl) {
+        linksText += `🌐 <b>لینک یکپارچه ترکیبی (همه سرورها):</b>\n<code>${escapeHtml(purchase.unifiedSubUrl)}</code>\n\n`;
+      }
+      if (purchase.sanaeiSubUrl) {
+        linksText += `🔵 <b>لینک سابسکریپشن سرور سنایی:</b>\n<code>${escapeHtml(purchase.sanaeiSubUrl)}</code>\n\n`;
+      }
+      if (purchase.rebeccaSubUrl) {
+        linksText += `🟣 <b>لینک سابسکریپشن سرور ربکا:</b>\n<code>${escapeHtml(purchase.rebeccaSubUrl)}</code>\n\n`;
+      }
+      if (purchase.mroceanSubUrl) {
+        linksText += `🌊 <b>لینک سابسکریپشن مستر اوشن:</b>\n<code>${escapeHtml(purchase.mroceanSubUrl)}</code>\n\n`;
+      }
+      if (purchase.panel4SubUrl) {
+        linksText += `🔸 <b>لینک سابسکریپشن پنل ۴:</b>\n<code>${escapeHtml(purchase.panel4SubUrl)}</code>\n\n`;
+      }
+      if (purchase.panel5SubUrl) {
+        linksText += `🛡️ <b>لینک سابسکریپشن پاسارگاد (پنل ۵):</b>\n<code>${escapeHtml(purchase.panel5SubUrl)}</code>\n\n`;
+      }
+      if (!linksText && subUrl) {
+        linksText = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(subUrl)}</code>\n\n`;
+      } else if (!linksText) {
+        linksText = `⚠️ <i>لینک سابسکریپشن در حال حاضر در دسترس نیست.</i>\n\n`;
+      }
     }
 
-    if (!linksText && subUrl) {
-      linksText = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(subUrl)}</code>\n\n`;
-    } else if (!linksText) {
-      linksText = `⚠️ <i>لینک سابسکریپشن در حال حاضر در دسترس نیست.</i>\n\n`;
+    let perPanelBreakdownLine = '';
+    const pMap = clientObj?.perPanelUsedBytes || purchase.perPanelUsedBytes;
+    if (isCombo && pMap && typeof pMap === 'object' && Object.keys(pMap).length > 1) {
+      const pLabels: Record<string, string> = { sanaei: 'سنایی', rebecca: 'ربکا', mrocean: 'اوشن', panel4: 'پنل۴', panel5: 'پاسارگاد' };
+      const parts = Object.entries(pMap).map(([k, bytes]) => {
+        const b = Number(bytes) || 0;
+        const val = b >= 1024 * 1024 * 1024 ? `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB` : `${(b / (1024 * 1024)).toFixed(1)} MB`;
+        return `${pLabels[k] || k}: ${val}`;
+      });
+      perPanelBreakdownLine = `▪️ <b>تفکیک مصرف پنل‌ها:</b> ${parts.join(' | ')}\n`;
     }
 
     const caption = `🔑 <b>اطلاعات کامل سرویس (${escapeHtml(purchase.name || 'سرویس اشتراکی')})</b>\n\n` +
@@ -1477,7 +1503,8 @@ async function sendServiceInfo(chatId: number, purchase: any) {
       `🔰 <b>وضعیت اکانت:</b> ${statusText}\n\n` +
       `📊 <b>اطلاعات حجم سرویس:</b>\n` +
       `▫️ <b>کل حجم:</b> ${totalVolStr}\n` +
-      `▫️ <b>حجم مصرف شده:</b> ${usedVolStr}\n` +
+      `▫️ <b>حجم مصرف شده${isCombo ? ' (تجمیعی)' : ''}:</b> ${usedVolStr}\n` +
+      perPanelBreakdownLine +
       `▫️ <b>حجم باقیمانده:</b> <b>${remainingVolStr}</b>\n` +
       (progressBar ? `${progressBar}\n\n` : '\n') +
       `⏳ <b>اطلاعات زمان و انقضا:</b>\n` +
@@ -1561,24 +1588,35 @@ export async function sendCleanCustomerConfigMessage(chatId: number, purchase: a
       : (purchase.durationDays ? `${purchase.durationDays} روز` : 'نامحدود');
 
     let subLinks = '';
-    if (purchase.sanaeiSubUrl) {
-      subLinks += `🔵 <b>لینک اتصال سرور ۱:</b>\n<code>${escapeHtml(purchase.sanaeiSubUrl)}</code>\n\n`;
-    }
-    if (purchase.rebeccaSubUrl) {
-      subLinks += `🟣 <b>لینک اتصال سرور ۲:</b>\n<code>${escapeHtml(purchase.rebeccaSubUrl)}</code>\n\n`;
-    }
-    if (purchase.mroceanSubUrl) {
-      subLinks += `🌊 <b>لینک اتصال سرور ۳:</b>\n<code>${escapeHtml(purchase.mroceanSubUrl)}</code>\n\n`;
-    }
-    if (purchase.panel4SubUrl) {
-      subLinks += `🔸 <b>لینک اتصال سرور ۴ (پنل ۴):</b>\n<code>${escapeHtml(purchase.panel4SubUrl)}</code>\n\n`;
-    }
-    if (purchase.panel5SubUrl) {
-      subLinks += `🛡️ <b>لینک اتصال سرور ۵ (پاسارگاد):</b>\n<code>${escapeHtml(purchase.panel5SubUrl)}</code>\n\n`;
-    }
+    const singlePanelModes = new Set(['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5']);
+    const cSubMode = String(purchase.comboSubMode || '');
 
-    if (!subLinks && purchase.subUrl) {
+    if (purchase.unifiedSubUrl && cSubMode !== 'all_separate' && !singlePanelModes.has(cSubMode)) {
+      subLinks = `🌐 <b>لینک سابسکریپشن یکپارچه (ترکیبی):</b>\n<code>${escapeHtml(purchase.unifiedSubUrl)}</code>\n\n`;
+    } else if (singlePanelModes.has(cSubMode) && purchase.subUrl) {
       subLinks = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(purchase.subUrl)}</code>\n\n`;
+    } else {
+      if (purchase.unifiedSubUrl) {
+        subLinks += `🌐 <b>لینک یکپارچه ترکیبی:</b>\n<code>${escapeHtml(purchase.unifiedSubUrl)}</code>\n\n`;
+      }
+      if (purchase.sanaeiSubUrl) {
+        subLinks += `🔵 <b>لینک اتصال سرور ۱:</b>\n<code>${escapeHtml(purchase.sanaeiSubUrl)}</code>\n\n`;
+      }
+      if (purchase.rebeccaSubUrl) {
+        subLinks += `🟣 <b>لینک اتصال سرور ۲:</b>\n<code>${escapeHtml(purchase.rebeccaSubUrl)}</code>\n\n`;
+      }
+      if (purchase.mroceanSubUrl) {
+        subLinks += `🌊 <b>لینک اتصال سرور ۳:</b>\n<code>${escapeHtml(purchase.mroceanSubUrl)}</code>\n\n`;
+      }
+      if (purchase.panel4SubUrl) {
+        subLinks += `🔸 <b>لینک اتصال سرور ۴ (پنل ۴):</b>\n<code>${escapeHtml(purchase.panel4SubUrl)}</code>\n\n`;
+      }
+      if (purchase.panel5SubUrl) {
+        subLinks += `🛡️ <b>لینک اتصال سرور ۵ (پاسارگاد):</b>\n<code>${escapeHtml(purchase.panel5SubUrl)}</code>\n\n`;
+      }
+      if (!subLinks && purchase.subUrl) {
+        subLinks = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(purchase.subUrl)}</code>\n\n`;
+      }
     }
 
     const cleanMessage = `🔑 <b>اطلاعات اکانت و سرویس شما</b>\n\n` +
@@ -2257,6 +2295,9 @@ async function _runInitBotInternal() {
         price: isPAYG ? 0 : finalPrice,
         subId: clientResult.subId,
         subUrl: clientResult.subUrl,
+        unifiedSubToken: clientResult.unifiedSubToken,
+        unifiedSubUrl: clientResult.unifiedSubUrl,
+        comboSubMode: clientResult.comboSubMode,
         sanaeiSubUrl: clientResult.sanaeiSubUrl,
         rebeccaSubUrl: clientResult.rebeccaSubUrl,
         mroceanSubUrl: clientResult.mroceanSubUrl,
@@ -2495,15 +2536,13 @@ async function _runInitBotInternal() {
         const pVol = isCancelled ? (Number(p.cancellationUsedGb) || 0) : (p.volumeGb || 0);
         totalAllocatedGb += pVol;
 
-        const clientObj = Array.isArray(allClientsArray) ? allClientsArray.find(cl =>
-          (cl.email && p.id && String(cl.email).toLowerCase() === String(p.id).toLowerCase()) ||
-          (cl.id && p.id && String(cl.id).toLowerCase() === String(p.id).toLowerCase()) ||
-          (p.subUrl && cl.subId && String(p.subUrl).includes(String(cl.subId)))
-        ) : undefined;
+        const agg = Array.isArray(allClientsArray) && allClientsArray.length > 0
+          ? multiPanel.aggregatePurchaseTraffic(p, allClientsArray)
+          : null;
 
         let currentUsed = 0;
-        if (clientObj) {
-          currentUsed = (clientObj.up || 0) + (clientObj.down || 0);
+        if (agg && agg.matchedClients.length > 0) {
+          currentUsed = agg.totalUsed;
           totalUsedBytes += currentUsed;
         } else {
           currentUsed = (p.lastUsedBytes || 0);
@@ -5582,6 +5621,9 @@ async function _runInitBotInternal() {
           price: 0,
           subId: clientResult.subId,
           subUrl: clientResult.subUrl,
+          unifiedSubToken: clientResult.unifiedSubToken,
+          unifiedSubUrl: clientResult.unifiedSubUrl,
+          comboSubMode: clientResult.comboSubMode,
           sanaeiSubUrl: clientResult.sanaeiSubUrl,
           rebeccaSubUrl: clientResult.rebeccaSubUrl,
           mroceanSubUrl: clientResult.mroceanSubUrl,
@@ -6228,6 +6270,9 @@ async function _runInitBotInternal() {
           price: 0,
           subId: clientResult.subId,
           subUrl: clientResult.subUrl,
+          unifiedSubToken: clientResult.unifiedSubToken,
+          unifiedSubUrl: clientResult.unifiedSubUrl,
+          comboSubMode: clientResult.comboSubMode,
           sanaeiSubUrl: clientResult.sanaeiSubUrl,
           rebeccaSubUrl: clientResult.rebeccaSubUrl,
           mroceanSubUrl: clientResult.mroceanSubUrl,
@@ -8686,6 +8731,13 @@ async function _runInitBotInternal() {
         purchase.createdAt = new Date().toISOString();
         purchase.lastUsedBytes = 0;
         purchase.baseSettledBytes = 0;
+        purchase.disabled = false;
+        purchase.comboQuotaStopped = false;
+        purchase.comboQuotaStoppedAt = undefined;
+        purchase.expiredAt = undefined;
+        purchase.warnedData = false;
+        purchase.warnedTime = false;
+        purchase.perPanelUsedBytes = undefined;
         if (purchase.durationDays && purchase.durationDays > 0) {
           purchase.expiryDate = new Date(Date.now() + purchase.durationDays * 86400000).toISOString();
         }
@@ -9299,13 +9351,13 @@ async function _runInitBotInternal() {
     }
   }, 10 * 60 * 1000)); // Check every 10 minutes
 
-  // Real-time limit check & PAYG billing worker (checks every 2 minutes with mutex + event-loop yields)
+  // Real-time limit check, cumulative combo quota watchdog & PAYG billing worker (every 60s)
   activeIntervals.push(setInterval(async () => {
     if (isLimitWorkerRunning) return;
     isLimitWorkerRunning = true;
     try {
       const state = db.getState();
-      const allClientsArray = await multiPanel.getAllClientsWithTraffic();
+      const allClientsArray = await multiPanel.getAllClientsWithTraffic(true);
       if (!allClientsArray || allClientsArray.length === 0) return;
 
       const now = Date.now();
@@ -9320,18 +9372,54 @@ async function _runInitBotInternal() {
           let userChanged = false;
           
           for (const purchase of user.purchases) {
-              if (purchase.isDeleted) continue;
-              const c = allClientsArray.find(cl => 
-                (cl.email && purchase.id && cl.email.toLowerCase() === String(purchase.id).toLowerCase()) ||
-                (cl.id && purchase.id && cl.id.toLowerCase() === String(purchase.id).toLowerCase()) ||
-                (purchase.subUrl && cl.subId && purchase.subUrl.includes(cl.subId))
-              );
-              if (!c) continue;
+              if (purchase.isDeleted || purchase.isCancelled) continue;
+              const agg = multiPanel.aggregatePurchaseTraffic(purchase, allClientsArray);
+              if (agg.matchedClients.length === 0) continue;
 
-              const total = c.total || 0;
-              const used = (c.up || 0) + (c.down || 0);
-              const expiry = c.expiryTime || 0;
-              const enable = c.enable !== false;
+              const isCombo = isComboPurchase(purchase);
+              const used = agg.totalUsed;
+              const total = (!purchase.isPayAsYouGo && purchase.volumeGb && Number(purchase.volumeGb) > 0)
+                ? Math.round(Number(purchase.volumeGb) * 1024 * 1024 * 1024)
+                : agg.maxTotalLimit;
+              const expiry = agg.minExpiryTime;
+              const enable = agg.anyEnabled;
+
+              if (isCombo) {
+                const prevMap = purchase.perPanelUsedBytes || {};
+                const changedMap = Object.keys(agg.perPanelUsedBytes).some(k => prevMap[k] !== agg.perPanelUsedBytes[k]);
+                if (changedMap) {
+                  purchase.perPanelUsedBytes = agg.perPanelUsedBytes;
+                  userChanged = true;
+                }
+              }
+
+              // CUMULATIVE COMBO QUOTA AUTO-STOP WATCHDOG:
+              // Monitors algebraic sum of consumption across all panels in the combo;
+              // once total used reaches product volumeGb, stops ALL associated panels simultaneously.
+              if (!purchase.isPayAsYouGo && isCombo && total > 0 && used >= total) {
+                if (enable || !purchase.comboQuotaStopped) {
+                  try {
+                    await multiPanel.updateClientEnable(purchase, false);
+                    purchase.disabled = true;
+                    purchase.comboQuotaStopped = true;
+                    purchase.comboQuotaStoppedAt = new Date().toISOString();
+                    purchase.lastUsedBytes = used;
+                    userChanged = true;
+                    const totalGbStr = (total / (1024 * 1024 * 1024)).toFixed(2);
+                    const usedGbStr = (used / (1024 * 1024 * 1024)).toFixed(2);
+                    bot?.sendMessage(user.chatId,
+                      `🛑 <b>پایان حجم تجمیعی و توقف خودکار تمامی پنل‌ها</b>\n\n` +
+                      `📦 <b>سرویس:</b> ${escapeHtml(purchase.name || 'پکیج ترکیبی')}\n` +
+                      `🆔 <b>شناسه کانفیگ:</b> <code>${escapeHtml(String(purchase.id || ''))}</code>\n` +
+                      `📊 <b>مجموع مصرف ثبت‌شده در پنل‌ها:</b> ${usedGbStr} / ${totalGbStr} گیگابایت\n\n` +
+                      `🔒 مجموع مصرف کاربران روی تمام پنل‌های عضو این محصول به سقف حجم پکیج رسید و سرویس روی همه پنل‌ها به‌صورت همزمان متوقف گردید.`,
+                      { parse_mode: 'HTML' }
+                    ).catch(() => {});
+                  } catch (stopErr: any) {
+                    console.error('[Combo Watchdog] Failed to stop panels for', purchase.id, stopErr?.message);
+                  }
+                }
+              }
 
               // PAY AS YOU GO (مصرف آزاد / بدون محدودیت) Real-time billing
               if (purchase.isPayAsYouGo && enable) {
@@ -9522,7 +9610,7 @@ async function _runInitBotInternal() {
     } finally {
         isLimitWorkerRunning = false;
     }
-  }, 120 * 1000)); // Check every 2 minutes for PAYG billing & limits without overloading panel networks
+  }, 60 * 1000)); // Check every 60s for cumulative combo quota auto-stop, PAYG billing & limits
 }
 
 export async function checkPaygReactivation(user: any) {
@@ -9635,17 +9723,8 @@ export async function syncAllUsersAndSellersFinancials(): Promise<{ updatedCount
 
           for (const p of purchases) {
             const isCancelled = !!p.isCancelled;
-            const clientObj = allClientsArray.find(cl => 
-              (cl.email && p.id && cl.email.toLowerCase() === String(p.id).toLowerCase()) ||
-              (cl.id && p.id && cl.id.toLowerCase() === String(p.id).toLowerCase()) ||
-              (p.subUrl && cl.subId && p.subUrl.includes(cl.subId))
-            );
-            let currentUsed = 0;
-            if (clientObj) {
-              currentUsed = (clientObj.up || 0) + (clientObj.down || 0);
-            } else {
-              currentUsed = (p.lastUsedBytes || 0);
-            }
+            const agg = allClientsArray.length > 0 ? multiPanel.aggregatePurchaseTraffic(p, allClientsArray) : null;
+            const currentUsed = (agg && agg.matchedClients.length > 0) ? agg.totalUsed : (p.lastUsedBytes || 0);
 
             let orig = 0;
             let fin = 0;

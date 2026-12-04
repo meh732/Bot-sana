@@ -17,7 +17,7 @@ import {
   isConfirmedTelegramTokenRejected
 } from './bot.js';
 import { getTehranShamsiDayRange } from './accounting.js';
-import { multiPanel } from './multiPanel.js';
+import { multiPanel, isComboPurchase } from './multiPanel.js';
 import { rebecca } from './rebecca.js';
 import { xui } from './xui.js';
 import { panel5 } from './panel5.js';
@@ -853,8 +853,10 @@ class ResellerBotManager {
         effectiveSubUrl = effectiveSubUrl.replace(/\/sub\/sub\//g, '/sub/');
       }
 
-      // 1. Live subscription header inquiry FIRST (fast ~100ms)
-      if (effectiveSubUrl) {
+      const isCombo = isComboPurchase(purchase);
+
+      // 1. Live subscription header inquiry FIRST for single-panel purchases
+      if (effectiveSubUrl && !isCombo) {
         try {
           const liveSub = await fetchSubscriptionLiveInfo(effectiveSubUrl);
           if (liveSub) {
@@ -866,14 +868,14 @@ class ResellerBotManager {
               totalUsed: liveSub.totalUsed,
               total: liveSub.total,
               expiryTime: liveSub.expiryTime,
-              enable: true,
+              enable: !purchase.disabled && !purchase.comboQuotaStopped,
               fromLiveSub: true
             };
           }
         } catch (e) {}
       }
 
-      // 2. ONLY query multiPanel if live subscription header did not return client info
+      // 2. Query multiPanel for combo aggregation or if live subscription header missed
       let allClients: any[] = [];
       if (!clientObj) {
         try {
@@ -882,21 +884,42 @@ class ResellerBotManager {
       }
 
       if (!clientObj && allClients && allClients.length > 0) {
-        if (targetSubId) {
-          clientObj = allClients.find((cl: any) => {
-            const clSubId = cl.subId ? String(cl.subId).trim().toLowerCase() : '';
-            const clToken = cl.token ? String(cl.token).trim().toLowerCase() : '';
-            const clId = cl.id ? String(cl.id).trim().toLowerCase() : '';
-            return (clSubId && clSubId === targetSubId) || (clToken && clToken === targetSubId) || (clId && clId === targetSubId);
-          });
+        const agg = multiPanel.aggregatePurchaseTraffic(purchase, allClients);
+        if (agg.matchedClients.length > 0) {
+          const volGbNum = Number(order?.volumeGb || purchase.volumeGb || 0);
+          clientObj = {
+            id: purchase.id || targetSubId,
+            subId: targetSubId || purchase.id,
+            up: agg.totalUp,
+            down: agg.totalDown,
+            totalUsed: agg.totalUsed,
+            total: (!purchase.isPayAsYouGo && volGbNum > 0) ? Math.round(volGbNum * 1024 * 1024 * 1024) : agg.maxTotalLimit,
+            expiryTime: agg.minExpiryTime,
+            enable: agg.anyEnabled && !purchase.disabled && !purchase.comboQuotaStopped
+          };
+          if (isCombo) {
+            purchase.perPanelUsedBytes = agg.perPanelUsedBytes;
+          }
         }
-        if (!clientObj && cleanPId && cleanPId.length >= 4) {
-          clientObj = allClients.find((cl: any) => {
-            const clEmail = cl.email ? String(cl.email).trim().toLowerCase() : '';
-            const clUsername = cl.username ? String(cl.username).trim().toLowerCase() : '';
-            return clEmail === cleanPId || clUsername === cleanPId;
-          });
-        }
+      }
+
+      if (!clientObj && isCombo && purchase.unifiedSubUrl) {
+        try {
+          const liveSub = await fetchSubscriptionLiveInfo(purchase.unifiedSubUrl);
+          if (liveSub) {
+            clientObj = {
+              id: purchase.id || targetSubId,
+              subId: targetSubId || purchase.id,
+              up: liveSub.upload,
+              down: liveSub.download,
+              totalUsed: liveSub.totalUsed,
+              total: liveSub.total,
+              expiryTime: liveSub.expiryTime,
+              enable: !purchase.disabled && !purchase.comboQuotaStopped,
+              fromLiveSub: true
+            };
+          }
+        } catch (e) {}
       }
 
       if (!clientObj && (purchase.panel5Details?.username || purchase.panel5SubUrl || purchase.panelType === 'panel5')) {
@@ -1053,30 +1076,45 @@ class ResellerBotManager {
       }
 
       let statusText = '🟢 فعال و متصل';
-      if (clientObj && clientObj.enable === false) {
+      if (purchase.comboQuotaStopped) {
+        statusText = '🔴 متوقف شده (اتمام حجم تجمیعی)';
+      } else if (clientObj && clientObj.enable === false) {
         statusText = '🔴 غیرفعال';
       } else if (isExpired) {
         statusText = '⚠️ نیاز به تمدید (حجم یا زمان پایان یافته)';
       }
 
       let linksText = '';
-      if (purchase.sanaeiSubUrl) {
-        linksText += `🔵 <b>لینک سابسکریپشن سرور ۱:</b>\n<code>${escapeHtml(purchase.sanaeiSubUrl)}</code>\n\n`;
-      }
-      if (purchase.rebeccaSubUrl) {
-        linksText += `🟣 <b>لینک سابسکریپشن سرور ۲:</b>\n<code>${escapeHtml(purchase.rebeccaSubUrl)}</code>\n\n`;
-      }
-      if (purchase.mroceanSubUrl) {
-        linksText += `🌊 <b>لینک سابسکریپشن سرور ۳:</b>\n<code>${escapeHtml(purchase.mroceanSubUrl)}</code>\n\n`;
-      }
-      if (purchase.panel4SubUrl) {
-        linksText += `🔸 <b>لینک سابسکریپشن سرور ۴:</b>\n<code>${escapeHtml(purchase.panel4SubUrl)}</code>\n\n`;
-      }
-      if (purchase.panel5SubUrl) {
-        linksText += `🛡️ <b>لینک سابسکریپشن سرور ۵ (پاسارگاد):</b>\n<code>${escapeHtml(purchase.panel5SubUrl)}</code>\n\n`;
-      }
-      if (!linksText && effectiveSubUrl) {
-        linksText = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(effectiveSubUrl)}</code>\n\n`;
+      const singlePanelModes = new Set(['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5']);
+      const cSubMode = String(purchase.comboSubMode || '');
+
+      if (purchase.unifiedSubUrl && cSubMode !== 'all_separate' && !singlePanelModes.has(cSubMode)) {
+        linksText = `🌐 <b>لینک سابسکریپشن یکپارچه (ترکیبی):</b>\n<code>${escapeHtml(purchase.unifiedSubUrl)}</code>\n\n`;
+        effectiveSubUrl = purchase.unifiedSubUrl;
+      } else if (singlePanelModes.has(cSubMode) && purchase.subUrl) {
+        linksText = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(purchase.subUrl)}</code>\n\n`;
+      } else {
+        if (purchase.unifiedSubUrl) {
+          linksText += `🌐 <b>لینک یکپارچه ترکیبی:</b>\n<code>${escapeHtml(purchase.unifiedSubUrl)}</code>\n\n`;
+        }
+        if (purchase.sanaeiSubUrl) {
+          linksText += `🔵 <b>لینک سابسکریپشن سرور ۱:</b>\n<code>${escapeHtml(purchase.sanaeiSubUrl)}</code>\n\n`;
+        }
+        if (purchase.rebeccaSubUrl) {
+          linksText += `🟣 <b>لینک سابسکریپشن سرور ۲:</b>\n<code>${escapeHtml(purchase.rebeccaSubUrl)}</code>\n\n`;
+        }
+        if (purchase.mroceanSubUrl) {
+          linksText += `🌊 <b>لینک سابسکریپشن سرور ۳:</b>\n<code>${escapeHtml(purchase.mroceanSubUrl)}</code>\n\n`;
+        }
+        if (purchase.panel4SubUrl) {
+          linksText += `🔸 <b>لینک سابسکریپشن سرور ۴:</b>\n<code>${escapeHtml(purchase.panel4SubUrl)}</code>\n\n`;
+        }
+        if (purchase.panel5SubUrl) {
+          linksText += `🛡️ <b>لینک سابسکریپشن سرور ۵ (پاسارگاد):</b>\n<code>${escapeHtml(purchase.panel5SubUrl)}</code>\n\n`;
+        }
+        if (!linksText && effectiveSubUrl) {
+          linksText = `🔗 <b>لینک اختصاصی سابسکریپشن:</b>\n<code>${escapeHtml(effectiveSubUrl)}</code>\n\n`;
+        }
       }
 
       const displayTitle = order?.customName || purchase.customName || order?.productName || purchase.name || 'سرویس اختصاصی';
@@ -2592,6 +2630,9 @@ class ResellerBotManager {
               price: 0,
               subId: clientResult.subId,
               subUrl: mainSub,
+              unifiedSubToken: clientResult.unifiedSubToken,
+              unifiedSubUrl: clientResult.unifiedSubUrl,
+              comboSubMode: clientResult.comboSubMode,
               sanaeiSubUrl: clientResult.sanaeiSubUrl,
               rebeccaSubUrl: clientResult.rebeccaSubUrl,
               mroceanSubUrl: clientResult.mroceanSubUrl,
@@ -4091,6 +4132,9 @@ class ResellerBotManager {
               price: 0,
               subId: clientResult.subId,
               subUrl: mainSub,
+              unifiedSubToken: clientResult.unifiedSubToken,
+              unifiedSubUrl: clientResult.unifiedSubUrl,
+              comboSubMode: clientResult.comboSubMode,
               sanaeiSubUrl: clientResult.sanaeiSubUrl,
               rebeccaSubUrl: clientResult.rebeccaSubUrl,
               mroceanSubUrl: clientResult.mroceanSubUrl,
@@ -5872,6 +5916,10 @@ class ResellerBotManager {
         purchase.warnedData = false;
         purchase.warnedTime = false;
         purchase.disabled = false;
+        purchase.comboQuotaStopped = false;
+        purchase.comboQuotaStoppedAt = undefined;
+        purchase.expiredAt = undefined;
+        purchase.perPanelUsedBytes = undefined;
         purchase.volumeGb = volGb;
         purchase.durationDays = durDays;
         purchase.expiryDate = new Date(Date.now() + durDays * 86400000).toISOString();
