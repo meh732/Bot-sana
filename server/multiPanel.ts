@@ -1113,13 +1113,48 @@ export class MultiPanelService {
 
     if (effectiveIsPanel5) {
       try {
-        const p5Target = purchase.panelUsernames?.panel5 || purchase.panel5Details?.username || purchase.panel5Details?.email || purchase.id || '';
-        const p5Lines = await this.withTimeout(
-          panel5.getDirectConfigs(String(p5Target), subUrl || purchase.panel5SubUrl, purchase.panel5Details?.links),
-          Math.max(timeoutMs, 8000),
-          []
-        );
-        const realP5 = p5Lines.filter(l => !this.isDummyProxyLine(l));
+        const targets = [
+          purchase.panelUsernames?.panel5,
+          purchase.panel5Details?.username,
+          purchase.panel5Details?.email,
+          purchase.customName,
+          purchase.id
+        ].filter(Boolean);
+
+        let p5Lines: string[] = [];
+        for (const t of targets) {
+          p5Lines = await this.withTimeout(
+            panel5.getDirectConfigs(String(t), subUrl || purchase.panel5SubUrl, purchase.panel5Details?.links),
+            4000,
+            []
+          );
+          if (p5Lines.filter(l => !this.isDummyProxyLine(l)).length > 0) break;
+        }
+
+        let realP5 = p5Lines.filter(l => !this.isDummyProxyLine(l));
+        if (realP5.length === 0) {
+          try {
+            const volGb = Number(purchase.volumeGb) > 0 ? Number(purchase.volumeGb) : 25;
+            const durDays = Number(purchase.durationDays) > 0 ? Number(purchase.durationDays) : 30;
+            const fallbackUname = String(targets[0] || purchase.id || `u_${Date.now()}`);
+            const createdP5 = await panel5.addClient({
+              clientEmail: fallbackUname,
+              volumeGb: volGb,
+              durationDays: durDays,
+              chatId: String(purchase.id || '')
+            });
+            if (createdP5 && createdP5.links) {
+              purchase.panel5SubUrl = createdP5.subUrl || purchase.panel5SubUrl;
+              purchase.panel5Details = createdP5;
+              if (!purchase.panelUsernames) purchase.panelUsernames = {};
+              purchase.panelUsernames.panel5 = createdP5.username || createdP5.email || fallbackUname;
+              p5Lines = createdP5.links;
+              realP5 = p5Lines.filter(l => !this.isDummyProxyLine(l));
+            }
+          } catch (e: any) {
+            console.error('[Panel5 Auto-Heal Exception]:', e?.message || e);
+          }
+        }
         if (realP5.length > 0) return realP5;
         if (p5Lines.length > 0 && lines.length === 0) lines = p5Lines;
       } catch {}

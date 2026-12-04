@@ -1358,6 +1358,19 @@ export class Panel5Client {
           }
         }
       } catch {}
+
+      // Fallback: search users list
+      try {
+        const allClients = await this.getAllClientsWithTraffic();
+        const matched = allClients.find(c =>
+          c.username?.toLowerCase() === username.toLowerCase() ||
+          c.email?.toLowerCase() === username.toLowerCase() ||
+          c.id?.toLowerCase() === username.toLowerCase()
+        );
+        if (matched && matched.subUrl) {
+          pushUnique(fallbackCandidates, matched.subUrl);
+        }
+      } catch {}
     }
 
     // 2. Fetch candidate subscription URLs (direct panel URL first, then subUrlBase/hint)
