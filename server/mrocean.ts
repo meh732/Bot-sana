@@ -50,7 +50,13 @@ export class MrOceanClient {
   private lastPanelUrl: string = '';
   private lastPanelUser: string = '';
   private lastPanelPass: string = '';
-  private isAuthenticating: boolean = false;
+  private inflightAuthPromise: Promise<{
+    baseURL: string;
+    cookie: string;
+    csrfToken: string;
+    apiBase: string;
+    serviceId: number | string;
+  }> | null = null;
   private cachedDashboard: MrOceanDashboardData | null = null;
   private cachedDashboardTime: number = 0;
   private inflightDashboardPromise: Promise<MrOceanDashboardData> | null = null;
@@ -61,13 +67,13 @@ export class MrOceanClient {
       timeout: 10000,
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'application/json, text/plain, */*'
+        'Accept': 'application/json, text/plain, */*',
+        'Connection': 'close'
       },
       httpsAgent: new https.Agent({
         rejectUnauthorized: false,
-        keepAlive: true,
+        keepAlive: false,
         maxSockets: 15,
-        maxFreeSockets: 5,
         timeout: 10000
       })
     });
@@ -84,9 +90,31 @@ export class MrOceanClient {
 
   private isNetworkTimeoutOrRefused(err: any): boolean {
     const code = String(err?.code || '');
-    const msg = String(err?.message || '');
-    return ['ECONNREFUSED', 'ETIMEDOUT', 'ECONNABORTED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN'].includes(code) ||
-      msg.includes('timeout') || msg.includes('ECONNREFUSED') || msg.includes('ETIMEDOUT');
+    const msg = String(err?.message || '').toLowerCase();
+    return ['ECONNREFUSED', 'ETIMEDOUT', 'ECONNABORTED', 'ECONNRESET', 'EPIPE', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN'].includes(code) ||
+      msg.includes('timeout') || msg.includes('econnrefused') || msg.includes('etimedout') || msg.includes('socket hang up');
+  }
+
+  private isTransientGatewayStatus(status?: number): boolean {
+    if (!status) return false;
+    return [500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526].includes(status);
+  }
+
+  private isAuthExpiredStatus(status?: number): boolean {
+    return status === 401 || status === 403 || status === 419;
+  }
+
+  private formatGatewayOrJsonError(res: any, fallbackPrefix: string): string {
+    const status = res?.status;
+    if (status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 526)) {
+      return `سرور اصلی پنل مستر اوشن موقتاً از دسترس خارج است (خطای ${status} در سمت سرور مستر اوشن)`;
+    }
+    const data = res?.data;
+    if (data && typeof data === 'object') {
+      const msg = data.error || data.message || data.detail;
+      if (msg) return String(msg);
+    }
+    return `${fallbackPrefix}: ${status ?? 'نامشخص'}`;
   }
 
   private formatBaseUrl(rawUrl?: string): string {
@@ -165,37 +193,51 @@ export class MrOceanClient {
       throw new Error('مشخصات پنل نمایندگی مستر اوشن کامل نیست. نام کاربری و رمز عبور را در تنظیمات وارد نمایید.');
     }
 
-    if (this.isAuthenticating) {
-      // Small sleep to avoid parallel login hammering
-      await new Promise(r => setTimeout(r, 600));
-      if (this.sessionCookie && this.csrfToken && Date.now() < this.sessionExpiryTime) {
-        return {
-          baseURL,
-          cookie: this.sessionCookie,
-          csrfToken: this.csrfToken,
-          apiBase: this.apiBase,
-          serviceId: this.serviceId
-        };
-      }
+    if (!forceRefresh && this.inflightAuthPromise) {
+      return this.inflightAuthPromise;
     }
 
-    this.isAuthenticating = true;
-    try {
+    const runAuth = async () => {
       console.log(`[MrOcean] Authenticating with reseller panel at ${baseURL}/api/reseller-panel/login...`);
-      const loginRes = await this.client.post(`${baseURL}/api/reseller-panel/login`, {
-        username,
-        password
-      }, {
-        headers: { 'Content-Type': 'application/json' },
-        validateStatus: () => true
-      });
+      let loginRes: any = null;
+      let lastErr: any = null;
+
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) {
+          await new Promise(r => setTimeout(r, 600 * attempt));
+        }
+        try {
+          loginRes = await this.client.post(`${baseURL}/api/reseller-panel/login`, {
+            username,
+            password
+          }, {
+            headers: { 'Content-Type': 'application/json', 'Connection': 'close' },
+            validateStatus: () => true,
+            timeout: 10000
+          });
+          if (!this.isTransientGatewayStatus(loginRes?.status)) {
+            break;
+          }
+          console.warn(`[MrOcean] Transient HTTP ${loginRes.status} on login attempt ${attempt + 1}/3`);
+        } catch (err: any) {
+          lastErr = err;
+          if (!this.isNetworkTimeoutOrRefused(err) || attempt === 2) {
+            throw err;
+          }
+          console.warn(`[MrOcean] Network retry (${attempt + 1}/3) on login: ${err?.message}`);
+        }
+      }
+
+      if (!loginRes && lastErr) {
+        throw lastErr;
+      }
 
       if (loginRes.status === 429) {
         throw new Error('تعداد تلاش‌های ورود به پنل مستر اوشن بیش از حد مجاز است. لطفاً چند دقیقه صبر کنید.');
       }
 
       if (loginRes.status !== 200 || loginRes.data?.ok === false) {
-        const errMsg = loginRes.data?.error || loginRes.data?.message || `کد پاسخ ورود: ${loginRes.status}`;
+        const errMsg = this.formatGatewayOrJsonError(loginRes, 'کد پاسخ ورود');
         throw new Error(`خطا در ورود به پنل مستر اوشن: ${errMsg}`);
       }
 
@@ -206,17 +248,25 @@ export class MrOceanClient {
         throw new Error('کوکی ورود از پنل مستر اوشن دریافت نشد.');
       }
 
-      // Extract CSRF token and serviceId by fetching main dashboard HTML
-      const htmlRes = await this.client.get(`${baseURL}/`, {
-        headers: { 'Cookie': cookieHeader },
-        validateStatus: () => true
-      });
+      // Extract CSRF token and serviceId by fetching main dashboard HTML (best effort; fallback decodes cookie JWT)
+      let htmlRes: any = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) await new Promise(r => setTimeout(r, 400));
+        try {
+          htmlRes = await this.client.get(`${baseURL}/`, {
+            headers: { 'Cookie': cookieHeader, 'Connection': 'close' },
+            validateStatus: () => true,
+            timeout: 8000
+          });
+          if (htmlRes.status === 200) break;
+        } catch {}
+      }
 
       let extractedCsrf = '';
       let extractedServiceId: number | string = config.serviceId || '';
       let extractedApiBase = '';
 
-      if (htmlRes.status === 200 && typeof htmlRes.data === 'string') {
+      if (htmlRes?.status === 200 && typeof htmlRes.data === 'string') {
         const configMatch = htmlRes.data.match(/<script[^>]*id="mrocean-reseller-config"[^>]*>([\s\S]*?)<\/script>/i);
         if (configMatch) {
           try {
@@ -277,9 +327,15 @@ export class MrOceanClient {
         apiBase: this.apiBase,
         serviceId: this.serviceId
       };
-    } finally {
-      this.isAuthenticating = false;
-    }
+    };
+
+    const promise = runAuth().finally(() => {
+      if (this.inflightAuthPromise === promise) {
+        this.inflightAuthPromise = null;
+      }
+    });
+    this.inflightAuthPromise = promise;
+    return promise;
   }
 
   public async getDashboard(overrideConfig?: any, forceRefresh: boolean = false): Promise<MrOceanDashboardData> {
@@ -296,33 +352,31 @@ export class MrOceanClient {
 
     const runFetch = async (): Promise<MrOceanDashboardData> => {
       try {
-        const auth = await this.authenticate(overrideConfig);
-        const dashRes = await this.client.get(`${auth.apiBase}`, {
+        let auth = await this.authenticate(overrideConfig);
+        const fetchDash = async (a: typeof auth) => this.client.get(`${a.apiBase}`, {
           headers: {
-            'Cookie': auth.cookie,
-            'Accept': 'application/json'
+            'Cookie': a.cookie,
+            'Accept': 'application/json',
+            'Connection': 'close'
           },
           validateStatus: () => true,
           timeout: 8000
         });
 
-        let finalData: MrOceanDashboardData;
-        if (dashRes.status === 401) {
-          console.log('[MrOcean] Session expired on dashboard fetch. Re-authenticating...');
-          const reAuth = await this.authenticate(overrideConfig, true);
-          const retryRes = await this.client.get(`${reAuth.apiBase}`, {
-            headers: {
-              'Cookie': reAuth.cookie,
-              'Accept': 'application/json'
-            },
-            timeout: 8000
-          });
-          finalData = retryRes.data?.dashboard || retryRes.data;
-        } else if (dashRes.status !== 200) {
-          throw new Error(`خطا در بازخوانی داشبورد مستر اوشن: کد ${dashRes.status}`);
-        } else {
-          finalData = dashRes.data?.dashboard || dashRes.data;
+        let dashRes = await fetchDash(auth);
+        if (this.isAuthExpiredStatus(dashRes.status)) {
+          console.log(`[MrOcean] Auth status ${dashRes.status} on dashboard fetch. Re-authenticating...`);
+          auth = await this.authenticate(overrideConfig, true);
+          dashRes = await fetchDash(auth);
+        } else if (this.isTransientGatewayStatus(dashRes.status)) {
+          await new Promise(r => setTimeout(r, 600));
+          dashRes = await fetchDash(auth);
         }
+
+        if (dashRes.status !== 200) {
+          throw new Error(this.formatGatewayOrJsonError(dashRes, 'خطا در بازخوانی داشبورد مستر اوشن: کد'));
+        }
+        const finalData: MrOceanDashboardData = dashRes.data?.dashboard || dashRes.data;
 
         if (!overrideConfig && finalData) {
           this.cachedDashboard = finalData;
@@ -331,7 +385,7 @@ export class MrOceanClient {
         }
         return finalData;
       } catch (err: any) {
-        if (this.isNetworkTimeoutOrRefused(err)) {
+        if (this.isNetworkTimeoutOrRefused(err) || String(err?.message || '').includes('502')) {
           this.failureCooldownUntil = Date.now() + 25000;
         }
         throw err;
@@ -415,7 +469,7 @@ export class MrOceanClient {
       note = noteParam || '';
     }
 
-    const auth = await this.authenticate();
+    let auth = await this.authenticate();
     const cleanUsername = (username || '').trim().replace(/[^a-zA-Z0-9_]/g, '_');
     const isUnlimitedData = volumeGb <= 0;
     const isUnlimitedExpire = durationDays <= 0;
@@ -434,31 +488,44 @@ export class MrOceanClient {
       note: note || ''
     };
 
-    console.log(`[MrOcean] Creating user ${cleanUsername} (${volumeGb}GB, ${durationDays}d)...`);
-    let createRes = await this.client.post(`${auth.apiBase}/users`, payload, {
+    const sendCreate = async (a: typeof auth) => this.client.post(`${a.apiBase}/users`, payload, {
       headers: {
         'Content-Type': 'application/json',
-        'Cookie': auth.cookie,
-        'X-CSRF-Token': auth.csrfToken
+        'Cookie': a.cookie,
+        'X-CSRF-Token': a.csrfToken,
+        'Connection': 'close'
       },
-      validateStatus: () => true
+      validateStatus: () => true,
+      timeout: 12000
     });
 
-    if (createRes.status === 401) {
-      console.log('[MrOcean] 401 on user creation. Re-authenticating...');
-      const reAuth = await this.authenticate(undefined, true);
-      createRes = await this.client.post(`${reAuth.apiBase}/users`, payload, {
-        headers: {
-          'Content-Type': 'application/json',
-          'Cookie': reAuth.cookie,
-          'X-CSRF-Token': reAuth.csrfToken
-        },
-        validateStatus: () => true
-      });
+    console.log(`[MrOcean] Creating user ${cleanUsername} (${volumeGb}GB, ${durationDays}d)...`);
+    let createRes: any = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) {
+        await new Promise(r => setTimeout(r, 600 * attempt));
+      }
+      try {
+        createRes = await sendCreate(auth);
+        if (this.isAuthExpiredStatus(createRes.status)) {
+          console.log(`[MrOcean] Status ${createRes.status} on user creation. Re-authenticating...`);
+          auth = await this.authenticate(undefined, true);
+          createRes = await sendCreate(auth);
+        }
+        if (!this.isTransientGatewayStatus(createRes.status)) {
+          break;
+        }
+        console.warn(`[MrOcean] Transient HTTP ${createRes.status} creating user ${cleanUsername} (attempt ${attempt + 1}/3)`);
+      } catch (err: any) {
+        if (!this.isNetworkTimeoutOrRefused(err) || attempt === 2) {
+          throw err;
+        }
+        console.warn(`[MrOcean] Network retry (${attempt + 1}/3) creating user ${cleanUsername}: ${err?.message}`);
+      }
     }
 
-    if (createRes.status < 200 || createRes.status >= 300 || (createRes.data && createRes.data.ok === false)) {
-      const errMsg = createRes.data?.error || createRes.data?.message || `کد وضعیت: ${createRes.status}`;
+    if (!createRes || createRes.status < 200 || createRes.status >= 300 || (createRes.data && createRes.data.ok === false)) {
+      const errMsg = this.formatGatewayOrJsonError(createRes, 'کد وضعیت');
       throw new Error(`خطا در ایجاد کاربر در مستر اوشن: ${errMsg}`);
     }
 
@@ -546,15 +613,19 @@ export class MrOceanClient {
       headers: {
         'Content-Type': 'application/json',
         'Cookie': a.cookie,
-        'X-CSRF-Token': a.csrfToken
+        'X-CSRF-Token': a.csrfToken,
+        'Connection': 'close'
       },
       validateStatus: () => true,
       timeout: 8000
     });
 
     let res = await sendReq(auth);
-    if (res.status === 401 || res.status === 403 || res.status === 419) {
+    if (this.isAuthExpiredStatus(res.status)) {
       auth = await this.authenticate(undefined, true);
+      res = await sendReq(auth);
+    } else if (this.isTransientGatewayStatus(res.status)) {
+      await new Promise(r => setTimeout(r, 600));
       res = await sendReq(auth);
     }
 
