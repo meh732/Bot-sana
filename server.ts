@@ -4440,9 +4440,9 @@ async function startServer() {
       }, 6000);
     });
 
-    // Tune keepAliveTimeout below typical mobile VPN NAT idle timeouts so Chrome doesn't reuse half-open sockets
-    httpServer.keepAliveTimeout = 15000;
-    httpServer.headersTimeout = 16000;
+    // Keep keepAliveTimeout short so mobile Chrome over VPN/NAT does not reuse half-open sockets
+    httpServer.keepAliveTimeout = 5000;
+    httpServer.headersTimeout = 6000;
     httpServer.requestTimeout = 120000;
 
     httpServer.on('error', (err: any) => {

@@ -65,6 +65,9 @@ export class Panel6Client {
   private inflightInboundsPromise: Promise<any[]> | null = null;
   private failureCooldownUntil: number = 0;
   private resolvedBaseUrlMap: Map<string, string> = new Map();
+  private cachedClients: any[] | null = null;
+  private cachedClientsTime: number = 0;
+  private inflightClientsPromise: Promise<any[]> | null = null;
 
   constructor() {
     this.client = axios.create({
@@ -90,6 +93,8 @@ export class Panel6Client {
     this.jwtToken = '';
     this.tokenExpiryTime = 0;
     this.resolvedBaseUrlMap.clear();
+    this.cachedClients = null;
+    this.cachedClientsTime = 0;
   }
 
   private isNetworkTimeoutOrRefused(err: any): boolean {
@@ -1194,53 +1199,74 @@ export class Panel6Client {
   }
 
   public async getAllClientsWithTraffic(): Promise<any[]> {
-    try {
-      const panel = this.getEffectivePanelConfig();
-      const urlToUse = String(panel.url || '').trim();
-      if (!urlToUse || panel.enabled === false) return [];
-
-      const results: any[] = [];
-      const limit = 100;
-      let offset = 0;
-      let total = 0;
-      let pageCount = 0;
-
-      do {
-        const { res, baseURL } = await this.requestWithRetry((auth) => ({
-          method: 'GET',
-          url: `${auth.baseURL}/api/users?offset=${offset}&limit=${limit}`,
-          headers: auth.headers,
-          timeout: 8000
-        }));
-
-        if (res.status !== 200 || !res.data || typeof res.data !== 'object') {
-          break;
-        }
-
-        total = Number(res.data.total || 0);
-        const users = Array.isArray(res.data.users)
-          ? res.data.users
-          : (Array.isArray(res.data) ? res.data : (res.data.items || []));
-
-        if (!Array.isArray(users) || users.length === 0) {
-          break;
-        }
-
-        for (const u of users) {
-          if (!u?.username && !u?.email && !u?.id) continue;
-          results.push(this.mapPasarGuard2User(u, baseURL, panel.subUrlBase));
-        }
-
-        offset += users.length;
-        pageCount++;
-        if (users.length < limit) break;
-      } while (offset < total && pageCount < 50);
-
-      return results;
-    } catch (e: any) {
-      console.warn('[Panel6] getAllClientsWithTraffic note:', e.message);
-      return [];
+    const now = Date.now();
+    if (this.cachedClients && (now - this.cachedClientsTime < 35000)) {
+      return this.cachedClients;
     }
+    if (this.inflightClientsPromise) {
+      return this.inflightClientsPromise;
+    }
+
+    this.inflightClientsPromise = (async () => {
+      try {
+        const panel = this.getEffectivePanelConfig();
+        const urlToUse = String(panel.url || '').trim();
+        if (!urlToUse || panel.enabled === false) return [];
+
+        const results: any[] = [];
+        const limit = 100;
+        let offset = 0;
+        let total = 0;
+        let pageCount = 0;
+        const deadline = Date.now() + 4500;
+
+        do {
+          if (Date.now() >= deadline) break;
+          const remainingMs = Math.max(1500, Math.min(3500, deadline - Date.now()));
+          const { res, baseURL } = await this.requestWithRetry((auth) => ({
+            method: 'GET',
+            url: `${auth.baseURL}/api/users?offset=${offset}&limit=${limit}`,
+            headers: auth.headers,
+            timeout: remainingMs
+          }));
+
+          if (res.status !== 200 || !res.data || typeof res.data !== 'object') {
+            break;
+          }
+
+          total = Number(res.data.total || 0);
+          const users = Array.isArray(res.data.users)
+            ? res.data.users
+            : (Array.isArray(res.data) ? res.data : (res.data.items || []));
+
+          if (!Array.isArray(users) || users.length === 0) {
+            break;
+          }
+
+          for (const u of users) {
+            if (!u?.username && !u?.email && !u?.id) continue;
+            results.push(this.mapPasarGuard2User(u, baseURL, panel.subUrlBase));
+          }
+
+          offset += users.length;
+          pageCount++;
+          if (users.length < limit) break;
+        } while (offset < total && pageCount < 10);
+
+        if (results.length > 0) {
+          this.cachedClients = results;
+          this.cachedClientsTime = Date.now();
+        }
+        return results;
+      } catch (e: any) {
+        console.warn('[Panel6] getAllClientsWithTraffic note:', e.message);
+        return this.cachedClients || [];
+      } finally {
+        this.inflightClientsPromise = null;
+      }
+    })();
+
+    return this.inflightClientsPromise;
   }
 
   public async getOnlineUsers(): Promise<{ onlineCount: number; totalUsers: number; users: Panel6OnlineUser[] }> {

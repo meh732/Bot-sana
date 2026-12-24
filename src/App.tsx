@@ -2,6 +2,25 @@ import { useState, useEffect, useRef } from 'react';
 import { Save, RefreshCw, Send, Plus, Trash2, BatteryCharging, Settings2, Users as UsersIcon, Box, Download, Upload, Zap, CheckCircle, Percent, X, Edit2, Package, Menu, PanelLeftClose, PanelLeftOpen, ChevronRight, ChevronLeft, Lock } from 'lucide-react';
 import { SellerPortalView } from './SellerPortalView';
 
+async function fetchWithRetry(url: string, init?: RequestInit, retries: number = 2): Promise<Response> {
+  let lastErr: any;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fetch(url, {
+        cache: 'no-store',
+        ...init,
+      });
+    } catch (err: any) {
+      lastErr = err;
+      const msg = String(err?.message || '');
+      const isTransient = err?.name === 'TypeError' || msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('Load failed');
+      if (!isTransient || attempt >= retries) break;
+      await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  }
+  throw lastErr;
+}
+
 const PANEL_DEFS = [
   { key: 'sanaei', label: 'پنل سنایی (X-UI)', short: 'سنایی', icon: '🔵', badgeBg: 'bg-blue-100 text-blue-800', activeCard: 'bg-blue-50 border-blue-500 text-blue-900', checkboxText: 'text-blue-600' },
   { key: 'rebecca', label: 'پنل ربکا (Rebecca)', short: 'ربکا', icon: '🟣', badgeBg: 'bg-purple-100 text-purple-800', activeCard: 'bg-purple-50 border-purple-500 text-purple-900', checkboxText: 'text-purple-600' },
@@ -4643,6 +4662,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
   const [globalUnifiedSubDomain, setGlobalUnifiedSubDomain] = useState<string>('');
   const [newCatName, setNewCatName] = useState('');
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [savingProduct, setSavingProduct] = useState(false);
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [bulkInboundIds, setBulkInboundIds] = useState<number[]>([]);
   const [bulkRebeccaTags, setBulkRebeccaTags] = useState<string[]>([]);
@@ -4794,6 +4814,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
   };
 
   const addProduct = async () => {
+    if (savingProduct) return;
+    setSavingProduct(true);
     try {
       const payload = {
         ...form,
@@ -4810,11 +4832,11 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
         panelType: form.panelType,
         categoryId: form.categoryId || undefined
       };
-      const res = await fetch('/api/products', {
+      const res = await fetchWithRetry('/api/products', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      });
+      }, 2);
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setProducts(data.products);
@@ -4823,7 +4845,9 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
         alert('❌ خطا در ذخیره محصول: ' + (data?.message || `کد ${res.status}`));
       }
     } catch (e: any) {
-      alert('خطای شبکه: ' + (e?.message || 'ارتباط با سرور برقرار نشد.'));
+      alert('خطای شبکه: ' + (e?.message || 'ارتباط با سرور برقرار نشد.') + '\nلطفاً اینترنت/VPN را بررسی کرده و دوباره ذخیره را بزنید.');
+    } finally {
+      setSavingProduct(false);
     }
   };
 
@@ -4881,7 +4905,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
   const deleteProduct = async (id: string) => {
     if(!confirm('آیا از حذف این محصول مطمئن هستید؟')) return;
     try {
-      const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
+      const res = await fetchWithRetry(`/api/products/${id}`, { method: 'DELETE' }, 2);
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setProducts(products.filter(p => p.id !== id));
@@ -4896,11 +4920,11 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
   const toggleProductStatus = async (p: any) => {
     try {
       const payload = { ...p, disabled: !p.disabled };
-      const res = await fetch('/api/products', {
+      const res = await fetchWithRetry('/api/products', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(payload)
-      });
+      }, 2);
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setProducts(data.products);
@@ -5466,8 +5490,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                 انصراف از ویرایش
               </button>
             )}
-            <button onClick={addProduct} className={`w-full sm:w-auto ${editingProductId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white px-6 py-2.5 rounded-lg font-bold text-sm transition shadow-sm`}>
-               {editingProductId ? '💾 ذخیره تغییرات محصول' : '➕ ثبت و افزودن محصول'}
+            <button onClick={addProduct} disabled={savingProduct} className={`w-full sm:w-auto ${editingProductId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700'} disabled:opacity-60 text-white px-6 py-2.5 rounded-lg font-bold text-sm transition shadow-sm`}>
+               {savingProduct ? '⏳ در حال ذخیره...' : (editingProductId ? '💾 ذخیره تغییرات محصول' : '➕ ثبت و افزودن محصول')}
             </button>
          </div>
        </div>

@@ -2065,7 +2065,7 @@ async function _runInitBotInternal() {
 
     bot = new TelegramBot(rawToken, { 
       polling: {
-        interval: 350,
+        interval: 150,
         autoStart: true,
         params: {
           timeout: 20,
@@ -2097,7 +2097,7 @@ async function _runInitBotInternal() {
           lastPollingActivityAt = Date.now();
           if (consecutivePollingErrors > 0) {
             consecutivePollingErrors = 0;
-            if (pollingObj.options) pollingObj.options.interval = 350;
+            if (pollingObj.options) pollingObj.options.interval = 150;
           }
           return res;
         });
@@ -4225,20 +4225,23 @@ async function _runInitBotInternal() {
        }
 
        if (!isCacheValid || text === '✅ عضو شدم') {
-         let unjoinedChannels: any[] = [];
-         for (const channel of state.forceJoinChannels) {
-             if (!channel.id) continue;
+         const channelResults = await Promise.all(
+           state.forceJoinChannels.map(async (channel) => {
+             if (!channel?.id) return null;
              const chId = sanitizeChannelId(channel.id);
-             if (!chId) continue;
+             if (!chId) return null;
              try {
-                const member = await withTimeoutSafe(bot!.getChatMember(chId, chatId), 3500);
-                if (member.status === 'left' || member.status === 'kicked') {
-                   unjoinedChannels.push(channel);
-                }
+               const member = await withTimeoutSafe(bot!.getChatMember(chId, chatId), 3000);
+               if (member.status === 'left' || member.status === 'kicked') {
+                 return channel;
+               }
              } catch (e) {
-                console.error(`[ForceJoin Check Ignored] ${chId}:`, (e as any)?.message);
+               console.error(`[ForceJoin Check Ignored] ${chId}:`, (e as any)?.message);
              }
-         }
+             return null;
+           })
+         );
+         let unjoinedChannels: any[] = channelResults.filter(Boolean);
 
          if (unjoinedChannels.length === 0) {
            forceJoinCache.set(chatId, { isJoined: true, timestamp: now });
@@ -10011,7 +10014,7 @@ async function _runInitBotInternal() {
     }
   }, 10 * 60 * 1000)); // Check every 10 minutes
 
-  // Real-time limit check, cumulative combo quota watchdog & PAYG billing worker (every 60s)
+  // Real-time limit check, cumulative combo quota watchdog & PAYG billing worker (every 90s)
   activeIntervals.push(setInterval(async () => {
     if (isLimitWorkerRunning) return;
     isLimitWorkerRunning = true;
@@ -10022,12 +10025,12 @@ async function _runInitBotInternal() {
     } finally {
       isLimitWorkerRunning = false;
     }
-  }, 60 * 1000)); // Check every 60s for cumulative combo quota auto-stop, PAYG billing & limits
+  }, 90 * 1000)); // Check every 90s so background polling never saturates VPS or slows Telegram replies
 }
 
 export async function runLimitAndComboWatchdogTick(): Promise<void> {
   const state = db.getState();
-  const allClientsArray = await multiPanel.getAllClientsWithTraffic(true);
+  const allClientsArray = await multiPanel.getAllClientsWithTraffic(false);
   if (!allClientsArray || allClientsArray.length === 0) return;
 
   const now = Date.now();

@@ -1036,12 +1036,15 @@ export class Panel4Client {
       try {
         let page = 1;
         let total = 0;
+        const deadline = Date.now() + 4500;
         do {
+          if (Date.now() >= deadline) break;
+          const remainingMs = Math.max(1500, Math.min(3500, deadline - Date.now()));
           const res = await this.requestWithRetry((auth) => ({
             method: 'GET',
             url: `${auth.baseURL}/api/subscriptions?page=${page}&limit=100`,
             headers: auth.headers,
-            timeout: 8000
+            timeout: remainingMs
           }));
 
           if (res.status === 200 && res.data && typeof res.data === 'object') {
@@ -1104,7 +1107,7 @@ export class Panel4Client {
           } else {
             break;
           }
-        } while (results.length < total && page <= 20);
+        } while (results.length < total && page <= 10);
 
         if (results.length > 0) return results;
       } catch (e) {}
