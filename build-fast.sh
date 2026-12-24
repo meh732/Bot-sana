@@ -64,7 +64,8 @@ if GOMAXPROCS=1 GOGC=30 $ESBUILD_BIN src/main.tsx \
   --define:process.env.NODE_ENV='"production"' \
   --outfile=dist/assets/app.js; then
 
-  cat > dist/index.html << 'EOF'
+  ASSET_VER="$(date +%s)"
+  cat > dist/index.html << EOF
 <!doctype html>
 <html lang="fa">
   <head>
@@ -72,11 +73,11 @@ if GOMAXPROCS=1 GOGC=30 $ESBUILD_BIN src/main.tsx \
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sanaei Telegram Bot Dashboard</title>
     <meta name="description" content="Admin dashboard and server integration with X-UI Sanaei panel, featuring a completely automated Telegram bot for account distribution, subscriptions, and billing." />
-    <link rel="stylesheet" href="/assets/app.css" />
+    <link rel="stylesheet" href="/assets/app.css?v=${ASSET_VER}" />
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/assets/app.js"></script>
+    <script type="module" src="/assets/app.js?v=${ASSET_VER}"></script>
   </body>
 </html>
 EOF

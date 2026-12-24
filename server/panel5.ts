@@ -64,6 +64,7 @@ export class Panel5Client {
   private cachedInboundsTime: number = 0;
   private inflightInboundsPromise: Promise<any[]> | null = null;
   private failureCooldownUntil: number = 0;
+  private resolvedBaseUrlMap: Map<string, string> = new Map();
 
   constructor() {
     this.client = axios.create({
@@ -88,6 +89,7 @@ export class Panel5Client {
     this.failureCooldownUntil = 0;
     this.jwtToken = '';
     this.tokenExpiryTime = 0;
+    this.resolvedBaseUrlMap.clear();
   }
 
   private isNetworkTimeoutOrRefused(err: any): boolean {
@@ -144,6 +146,9 @@ export class Panel5Client {
       formattedUrl = 'https://' + formattedUrl;
     }
 
+    // Drop query string and hash fragment if pasted from browser
+    formattedUrl = formattedUrl.split('?')[0].split('#')[0];
+
     let baseURL = formattedUrl.endsWith('/') ? formattedUrl.slice(0, -1) : formattedUrl;
 
     const commonSuffixes = [
@@ -169,6 +174,28 @@ export class Panel5Client {
       }
     }
     return baseURL;
+  }
+
+  private getOriginUrl(url: string): string {
+    try {
+      return new URL(url).origin;
+    } catch {
+      return url;
+    }
+  }
+
+  private isHtmlOrNotFound(res: AxiosResponse): boolean {
+    if (!res) return true;
+    if (res.status === 404 || res.status === 405) return true;
+    const ct = String(res.headers?.['content-type'] || '').toLowerCase();
+    if (ct.includes('text/html')) return true;
+    if (typeof res.data === 'string') {
+      const trimmed = res.data.trim().toLowerCase();
+      if (trimmed.startsWith('<!doctype') || trimmed.startsWith('<html') || trimmed.includes('<head>')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public resolveSubUrl(rawSubUrl: string, baseURL: string, subUrlBase?: string, username?: string): string {
@@ -269,27 +296,42 @@ export class Panel5Client {
     return panel;
   }
 
-  private async loginWithPassword(baseURL: string, username: string, password: string): Promise<string> {
+  private async loginWithPassword(baseURL: string, username: string, password: string, cacheKey?: string): Promise<{ token: string; baseURL: string }> {
     const params = new URLSearchParams();
     params.append('grant_type', 'password');
     params.append('username', username);
     params.append('password', password);
 
-    const res = await this.client.post(`${baseURL}/api/admin/token`, params, {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      validateStatus: () => true,
-      timeout: 8000
-    });
+    const candidates = [baseURL];
+    const origin = this.getOriginUrl(baseURL);
+    if (origin && origin !== baseURL) candidates.push(origin);
 
-    if (res.status >= 200 && res.status < 300 && res.data?.access_token) {
-      const tok = String(res.data.access_token).trim();
-      this.jwtToken = tok;
-      this.tokenExpiryTime = this.extractJwtExpiryMs(tok);
-      return tok;
+    let lastDetail = '';
+    for (const candidateBase of candidates) {
+      const res = await this.client.post(`${candidateBase}/api/admin/token`, params, {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        validateStatus: () => true,
+        timeout: 8000
+      });
+
+      if (res.status >= 200 && res.status < 300 && res.data?.access_token) {
+        const tok = String(res.data.access_token).trim();
+        this.jwtToken = tok;
+        this.tokenExpiryTime = this.extractJwtExpiryMs(tok);
+        if (cacheKey) this.resolvedBaseUrlMap.set(cacheKey, candidateBase);
+        return { token: tok, baseURL: candidateBase };
+      }
+
+      if (this.isHtmlOrNotFound(res) && candidateBase !== origin) {
+        lastDetail = `کد وضعیت ${res.status}`;
+        continue;
+      }
+
+      lastDetail = (res.data && typeof res.data === 'object' ? (res.data.detail || res.data.message) : '') || `کد وضعیت ${res.status}`;
+      break;
     }
 
-    const detail = res.data?.detail || res.data?.message || `کد وضعیت ${res.status}`;
-    throw new Error(`عدم موفقیت در ورود به پنل ۵ (پاسارگاد): ${detail}`);
+    throw new Error(`عدم موفقیت در ورود به پنل ۵ (پاسارگاد): ${lastDetail}`);
   }
 
   private async getAuthOptions(
@@ -318,13 +360,15 @@ export class Panel5Client {
     ) {
       this.jwtToken = '';
       this.tokenExpiryTime = 0;
+      this.resolvedBaseUrlMap.delete(this.lastPanelUrl);
       this.lastPanelUrl = normUrl;
       this.lastPanelUser = normUser;
       this.lastPanelPass = normPass;
       this.lastPanelApiKey = normApiKey;
     }
 
-    const baseURL = this.formatBaseUrl(normUrl);
+    const formattedBase = this.formatBaseUrl(normUrl);
+    const baseURL = this.resolvedBaseUrlMap.get(normUrl) || formattedBase;
     const now = Date.now();
 
     // 1. Prefer API Key header (x-api-key) unless JWT refresh was explicitly forced
@@ -346,11 +390,11 @@ export class Panel5Client {
       const isExpired = !this.jwtToken || (this.tokenExpiryTime > 0 && now >= this.tokenExpiryTime);
       if (forceRefreshJwt || isExpired) {
         const doLogin = async () => {
-          const tok = await this.loginWithPassword(baseURL, normUser, normPass);
+          const loginResult = await this.loginWithPassword(baseURL, normUser, normPass, normUrl);
           return {
-            baseURL,
+            baseURL: loginResult.baseURL,
             headers: {
-              'Authorization': `Bearer ${tok}`,
+              'Authorization': `Bearer ${loginResult.token}`,
               'Accept': 'application/json'
             },
             apiKey: normApiKey,
@@ -403,10 +447,30 @@ export class Panel5Client {
     panelOverride?: any
   ): Promise<{ res: AxiosResponse; baseURL: string }> {
     let auth = await this.getAuthOptions(panelOverride, false);
+    const panelCfg = this.getEffectivePanelConfig(panelOverride);
+    const cacheKey = String(panelCfg.url || '').trim();
+    let effectiveBaseURL = auth.baseURL;
+
     let res = await this.client.request({
       ...configBuilder(auth),
       validateStatus: () => true
     });
+
+    // If a custom dashboard subpath (e.g. /djpanel88/) returned 404 or HTML, retry against origin
+    const origin = this.getOriginUrl(effectiveBaseURL);
+    if (this.isHtmlOrNotFound(res) && origin && origin !== effectiveBaseURL) {
+      const originAuth = { ...auth, baseURL: origin };
+      const originRes = await this.client.request({
+        ...configBuilder(originAuth),
+        validateStatus: () => true
+      });
+      if (!this.isHtmlOrNotFound(originRes)) {
+        res = originRes;
+        auth = originAuth;
+        effectiveBaseURL = origin;
+        if (cacheKey) this.resolvedBaseUrlMap.set(cacheKey, origin);
+      }
+    }
 
     // If x-api-key or stale JWT fails with 401/403, try refreshing JWT with username/password (or vice-versa)
     if (res.status === 401 || res.status === 403) {
@@ -421,11 +485,12 @@ export class Panel5Client {
             return { res: jwtRes, baseURL: jwtAuth.baseURL };
           }
           res = jwtRes;
+          effectiveBaseURL = jwtAuth.baseURL;
         } catch {}
       }
       if ((res.status === 401 || res.status === 403) && auth.apiKey) {
         const keyAuth = {
-          baseURL: auth.baseURL,
+          baseURL: effectiveBaseURL,
           headers: {
             'x-api-key': auth.apiKey,
             'Accept': 'application/json'
@@ -438,7 +503,7 @@ export class Panel5Client {
       }
     }
 
-    return { res, baseURL: auth.baseURL };
+    return { res, baseURL: effectiveBaseURL };
   }
 
   public async getAdminInfo(panelOverride?: any): Promise<Panel5AdminInfo | null> {
@@ -491,6 +556,14 @@ export class Panel5Client {
       ]);
 
       if (!inbounds || inbounds.length === 0) {
+        if (!adminInfo) {
+          return {
+            success: false,
+            message: 'خطا در دسترسی به API پنل ۵ (پاسارگاد). لطفاً آدرس پنل و کلید API یا نام کاربری و رمز عبور را بررسی کنید.',
+            adminInfo,
+            systemStats
+          };
+        }
         return {
           success: false,
           message: 'اتصال به پنل ۵ برقرار شد اما هیچ گروه/سرویس فعالی یافت نشد. لطفاً دسترسی گروه‌ها را بررسی کنید.',
@@ -499,9 +572,13 @@ export class Panel5Client {
         };
       }
 
-      const usedGb = adminInfo?.used_traffic ? (adminInfo.used_traffic / (1024 ** 3)).toFixed(2) : null;
-      const limitGb = adminInfo?.data_limit ? (adminInfo.data_limit / (1024 ** 3)).toFixed(2) : null;
-      const quotaNote = limitGb && usedGb ? ` | سهمیه مصرفی: ${usedGb} از ${limitGb} گیگ` : '';
+      const usedGb = typeof adminInfo?.used_traffic === 'number' && !Number.isNaN(adminInfo.used_traffic)
+        ? (adminInfo.used_traffic / (1024 ** 3)).toFixed(2)
+        : null;
+      const limitGb = typeof adminInfo?.data_limit === 'number' && adminInfo.data_limit > 0
+        ? (adminInfo.data_limit / (1024 ** 3)).toFixed(2)
+        : null;
+      const quotaNote = limitGb && usedGb !== null ? ` | سهمیه مصرفی: ${usedGb} از ${limitGb} گیگ` : '';
 
       return {
         success: true,
