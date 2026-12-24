@@ -1027,17 +1027,14 @@ export class Panel5Client {
       timeout: 8000
     })).catch(() => null);
 
-    // 3. Apply new data_limit & on-hold duration
+    // 3. Apply new data_limit, active status & fresh expiry duration from now
+    const nowSec = Math.floor(Date.now() / 1000);
     const updatePayload: Record<string, any> = {
       data_limit: totalBytes,
-      status: safeDays > 0 ? 'on_hold' : 'active',
-      data_limit_reset_strategy: 'no_reset'
+      status: 'active',
+      data_limit_reset_strategy: 'no_reset',
+      expire: safeDays > 0 ? nowSec + Math.round(safeDays * 86400) : null
     };
-    if (safeDays > 0) {
-      updatePayload.on_hold_expire_duration = Math.round(safeDays * 86400);
-    } else {
-      updatePayload.expire = null;
-    }
 
     const updateAttempt = await this.requestWithRetry((auth) => ({
       method: 'PUT',

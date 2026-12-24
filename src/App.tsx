@@ -8,6 +8,7 @@ const PANEL_DEFS = [
   { key: 'mrocean', label: 'مستر اوشن (MR OCEAN)', short: 'مستر اوشن', icon: '🌊', badgeBg: 'bg-cyan-100 text-cyan-800', activeCard: 'bg-cyan-50 border-cyan-500 text-cyan-900', checkboxText: 'text-cyan-600' },
   { key: 'panel4', label: 'پنل ۴ (Panel 4)', short: 'پنل ۴', icon: '🔸', badgeBg: 'bg-amber-100 text-amber-800', activeCard: 'bg-amber-50 border-amber-500 text-amber-900', checkboxText: 'text-amber-600' },
   { key: 'panel5', label: 'پنل ۵ (پاسارگاد)', short: 'پاسارگاد', icon: '🛡️', badgeBg: 'bg-emerald-100 text-emerald-800', activeCard: 'bg-emerald-50 border-emerald-500 text-emerald-900', checkboxText: 'text-emerald-600' },
+  { key: 'panel6', label: 'پنل ۶ (پاسارگاد ۲)', short: 'پاسارگاد ۲', icon: '🛡️', badgeBg: 'bg-lime-100 text-lime-800', activeCard: 'bg-lime-50 border-lime-500 text-lime-900', checkboxText: 'text-lime-600' },
 ] as const;
 
 type PanelKeyType = typeof PANEL_DEFS[number]['key'];
@@ -42,7 +43,7 @@ function buildPanelTypeFromList(keys: PanelKeyType[]): string {
 
 function formatPanelComboLabel(panelType?: string): string {
   const active = getActivePanelsFromType(panelType);
-  if (active.length === PANEL_DEFS.length) return '🚀 هر ۵ پنل همزمان';
+  if (active.length === PANEL_DEFS.length) return '🚀 هر ۶ پنل همزمان';
   return active.map(k => {
     const def = PANEL_DEFS.find(d => d.key === k);
     return def ? `${def.icon} ${def.short}` : k;
@@ -75,8 +76,11 @@ export default function App() {
   const switchTab = (tab: 'settings' | 'products' | 'users' | 'sellers') => {
     setActiveTab(tab);
     setVisitedTabs(prev => (prev[tab] ? prev : { ...prev, [tab]: true }));
-    if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      setSidebarCollapsed(true);
+    if (typeof window !== 'undefined') {
+      if (window.innerWidth < 768) {
+        setSidebarCollapsed(true);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
@@ -100,10 +104,10 @@ export default function App() {
         />
       )}
 
-      {/* Sidebar */}
+      {/* Sidebar (hidden completely on mobile when collapsed so content uses 100% phone width) */}
       <div 
         className={`bg-slate-900 h-full min-h-screen flex flex-col shadow-xl sticky top-0 transition-all duration-300 ease-in-out z-30 ${
-          sidebarCollapsed ? 'w-14 sm:w-20' : 'w-64 max-md:fixed max-md:inset-y-0 max-md:right-0'
+          sidebarCollapsed ? 'max-md:hidden w-14 sm:w-20' : 'w-64 max-md:fixed max-md:inset-y-0 max-md:right-0'
         }`}
       >
         {/* Sidebar Header */}
@@ -115,7 +119,7 @@ export default function App() {
             {!sidebarCollapsed && (
               <div className="flex flex-col whitespace-nowrap overflow-hidden">
                 <span className="text-white font-bold text-base tracking-tight truncate">مدیریت پنل هوشمند</span>
-                <span className="text-xs text-indigo-400 font-medium truncate">مدیریت ۵ پنل (سنایی، ربکا، اوشن، ۴ و ۵)</span>
+                <span className="text-xs text-indigo-400 font-medium truncate">مدیریت ۶ پنل (سنایی، ربکا، اوشن، ۴، ۵ و ۶)</span>
               </div>
             )}
           </div>
@@ -192,34 +196,36 @@ export default function App() {
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col h-full min-h-screen overflow-hidden min-w-0">
+      <div className="flex-1 flex flex-col min-h-screen min-w-0">
         {/* Header */}
-        <header className="bg-white h-16 border-b border-slate-200 px-4 sm:px-6 flex flex-shrink-0 items-center justify-between sticky top-0 z-10 w-full shadow-sm">
-          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+        <header className="bg-white h-14 sm:h-16 border-b border-slate-200 px-3 sm:px-6 flex flex-shrink-0 items-center justify-between sticky top-0 z-20 w-full shadow-sm">
+          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
             <button
               onClick={toggleSidebar}
-              className="p-2 rounded-lg text-slate-600 hover:text-indigo-600 hover:bg-slate-100 transition-colors flex-shrink-0"
+              className="p-2 rounded-xl text-slate-600 hover:text-indigo-600 hover:bg-slate-100 active:scale-95 transition-all flex-shrink-0"
               title={sidebarCollapsed ? "باز کردن سایدبار" : "بستن سایدبار"}
             >
-              {sidebarCollapsed ? <PanelLeftOpen className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              {sidebarCollapsed ? <Menu className="w-5 h-5" /> : <PanelLeftClose className="w-5 h-5" />}
             </button>
-            <h2 className="text-slate-800 font-bold text-base sm:text-lg md:text-xl truncate">داشبورد عملیات خودکار و فروش</h2>
+            <h2 className="text-slate-800 font-bold text-sm sm:text-lg md:text-xl truncate">
+              {activeTab === 'settings' ? 'تنظیمات ربات و پنل‌ها' : activeTab === 'products' ? 'مدیریت محصولات و پکیج‌ها' : activeTab === 'users' ? 'مشتریان عادی' : 'همکاران و نمایندگان'}
+            </h2>
           </div>
 
-          <div className="flex items-center gap-4 flex-shrink-0">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+            <div className="flex items-center gap-2.5 sm:gap-3">
               <div className="text-left hidden sm:block" dir="ltr">
                 <p className="text-sm font-semibold text-slate-800">مدیریت کل</p>
                 <p className="text-xs text-slate-500">Super Admin</p>
               </div>
-              <div className="w-10 h-10 bg-indigo-50 rounded-xl border border-indigo-200 flex items-center justify-center font-bold text-indigo-600 shadow-sm">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 bg-indigo-50 rounded-xl border border-indigo-200 flex items-center justify-center font-bold text-indigo-600 shadow-sm text-sm">
                 A
               </div>
             </div>
           </div>
         </header>
 
-        <main className="p-4 sm:p-6 md:p-8 flex flex-col gap-6 flex-1 overflow-y-auto w-full" dir="ltr">
+        <main className="p-2.5 sm:p-5 md:p-8 pb-24 md:pb-8 flex flex-col gap-4 sm:gap-6 flex-1 w-full" dir="ltr">
           {visitedTabs.settings && (
             <div className={activeTab === 'settings' ? 'block' : 'hidden'}>
               <SettingsView isActive={activeTab === 'settings'} />
@@ -242,6 +248,38 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1.5 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,0.08)]"
+        dir="rtl"
+      >
+        <div className="grid grid-cols-4 gap-1">
+          {[
+            { key: 'settings' as const, label: 'تنظیمات', icon: <Settings2 className="w-5 h-5" /> },
+            { key: 'products' as const, label: 'محصولات', icon: <Box className="w-5 h-5" /> },
+            { key: 'users' as const, label: 'مشتریان', icon: <UsersIcon className="w-5 h-5" /> },
+            { key: 'sellers' as const, label: 'همکاران', icon: <Package className="w-5 h-5" /> }
+          ].map(item => {
+            const active = activeTab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => switchTab(item.key)}
+                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-bold transition-all active:scale-95 ${
+                  active
+                    ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }
@@ -270,7 +308,19 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
   const [loadError, setLoadError] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const settingsMountedRef = useRef(false);
-  const [activeSection, setActiveSection] = useState<'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5' | 'general' | 'coupons' | 'backups'>('sanaei');
+  const settingsTopRef = useRef<HTMLDivElement>(null);
+  const ftOptFormRef = useRef<HTMLDivElement>(null);
+  const [activeSection, setActiveSection] = useState<'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5' | 'panel6' | 'general' | 'coupons' | 'backups'>('sanaei');
+  const goSection = (sec: 'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5' | 'panel6' | 'general' | 'coupons' | 'backups') => {
+    setActiveSection(sec);
+    requestAnimationFrame(() => {
+      if (settingsTopRef.current) {
+        settingsTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+  };
   const [inbounds, setInbounds] = useState<any[]>([]);
   const [rebeccaInbounds, setRebeccaInbounds] = useState<any[]>([]);
   const [rebeccaTesting, setRebeccaTesting] = useState(false);
@@ -303,6 +353,14 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
   const [panel5TestResult, setPanel5TestResult] = useState<any>(null);
   const [panel5Info, setPanel5Info] = useState<any>(null);
   const [panel5LoadingInfo, setPanel5LoadingInfo] = useState(false);
+
+  const [panel6Testing, setPanel6Testing] = useState(false);
+  const [panel6Saving, setPanel6Saving] = useState(false);
+  const [panel6Inbounds, setPanel6Inbounds] = useState<any[]>([]);
+  const [panel6LoadingInbounds, setPanel6LoadingInbounds] = useState(false);
+  const [panel6TestResult, setPanel6TestResult] = useState<any>(null);
+  const [panel6Info, setPanel6Info] = useState<any>(null);
+  const [panel6LoadingInfo, setPanel6LoadingInfo] = useState(false);
   const [adminIdsStr, setAdminIdsStr] = useState('');
 
   const [backupPassword, setBackupPassword] = useState('');
@@ -336,6 +394,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
   const [ftOptRebeccaTags, setFtOptRebeccaTags] = useState('');
   const [ftOptPanel4Ids, setFtOptPanel4Ids] = useState('');
   const [ftOptPanel5Ids, setFtOptPanel5Ids] = useState('');
+  const [ftOptPanel6Ids, setFtOptPanel6Ids] = useState('');
 
   const parsePanelTokensClient = (panelType?: string): string[] => {
     const raw = String(panelType || 'sanaei').trim().toLowerCase();
@@ -347,14 +406,15 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     if (tokens.has('mrocean') || tokens.has('all')) out.push('mrocean');
     if (tokens.has('panel4') || tokens.has('all')) out.push('panel4');
     if (tokens.has('panel5') || tokens.has('all')) out.push('panel5');
+    if (tokens.has('panel6') || tokens.has('all')) out.push('panel6');
     return out.length > 0 ? out : ['sanaei'];
   };
 
   const buildPanelTypeClient = (panels: string[]): string => {
-    const order = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'];
+    const order = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5', 'panel6'];
     const unique = order.filter(p => panels.includes(p));
     if (unique.length === 0) return 'sanaei';
-    if (unique.length === 5) return 'all';
+    if (unique.length === 6) return 'all';
     return unique.join('_');
   };
 
@@ -364,7 +424,8 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
       rebecca: '🟣 ربکا',
       mrocean: '🌊 مستر اوشن',
       panel4: '🔸 پنل ۴',
-      panel5: '🛡️ پاسارگاد (پنل ۵)'
+      panel5: '🛡️ پاسارگاد (پنل ۵)',
+      panel6: '🛡️ پاسارگاد ۲ (پنل ۶)'
     };
     const panels = parsePanelTokensClient(panelType);
     return panels.map(p => labels[p] || p).join(' + ');
@@ -402,6 +463,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     setFtOptRebeccaTags('');
     setFtOptPanel4Ids('');
     setFtOptPanel5Ids('');
+    setFtOptPanel6Ids('');
   };
 
   const handleSaveFreeTestOption = async () => {
@@ -421,6 +483,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     const parsedRebecca = ftOptRebeccaTags.split(',').map(s => s.trim()).filter(Boolean);
     const parsedP4 = ftOptPanel4Ids.split(',').map(s => s.trim()).filter(Boolean).map(s => isNaN(Number(s)) ? s : Number(s));
     const parsedP5 = ftOptPanel5Ids.split(',').map(s => s.trim()).filter(Boolean).map(s => Number(s)).filter(n => !isNaN(n));
+    const parsedP6 = ftOptPanel6Ids.split(',').map(s => s.trim()).filter(Boolean).map(s => Number(s)).filter(n => !isNaN(n));
 
     const newOpt = {
       id: editingFtOptId || `ft_${Date.now()}`,
@@ -433,6 +496,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
       rebeccaInboundTags: parsedRebecca.length > 0 ? parsedRebecca : undefined,
       panel4InboundIds: parsedP4.length > 0 ? parsedP4 : undefined,
       panel5InboundIds: parsedP5.length > 0 ? parsedP5 : undefined,
+      panel6InboundIds: parsedP6.length > 0 ? parsedP6 : undefined,
       enabled: true
     };
 
@@ -456,6 +520,10 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     setFtOptRebeccaTags(Array.isArray(opt.rebeccaInboundTags) ? opt.rebeccaInboundTags.join(', ') : '');
     setFtOptPanel4Ids(Array.isArray(opt.panel4InboundIds) ? opt.panel4InboundIds.join(', ') : '');
     setFtOptPanel5Ids(Array.isArray(opt.panel5InboundIds) ? opt.panel5InboundIds.join(', ') : '');
+    setFtOptPanel6Ids(Array.isArray(opt.panel6InboundIds) ? opt.panel6InboundIds.join(', ') : '');
+    setTimeout(() => {
+      ftOptFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
   };
 
   const handleToggleFreeTestOption = async (optId: string) => {
@@ -831,6 +899,15 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
           }
         })
         .catch(() => {});
+
+      fetch('/api/panel6-inbounds')
+        .then(r => r.json())
+        .then(data => {
+          if (data && data.success) {
+            setPanel6Inbounds(data.inbounds || []);
+          }
+        })
+        .catch(() => {});
     }, 350);
 
     return () => clearTimeout(prefetchTimer);
@@ -898,6 +975,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
           freeTestRebeccaTags: state.freeTestRebeccaTags || state.freeTestRebeccaInbounds || [],
           freeTestPanel4InboundIds: state.freeTestPanel4InboundIds || [],
           freeTestPanel5InboundIds: state.freeTestPanel5InboundIds || [],
+          freeTestPanel6InboundIds: state.freeTestPanel6InboundIds || [],
           freeTestOptions: Array.isArray(state.freeTestOptions) ? state.freeTestOptions : [],
           freeTestUseProductCategories: state.freeTestUseProductCategories !== false,
           freeTestSplitPanels: Boolean(state.freeTestSplitPanels),
@@ -1453,6 +1531,103 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     }
   };
 
+  const savePanel6Settings = async () => {
+    setPanel6Saving(true);
+    try {
+      const { res, data } = await fetchPanel5JsonWithRetry('/api/update-panel6', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.panel6 || {})
+      });
+      if (res.ok && data?.success) {
+        alert('✅ تنظیمات پنل ۶ (پاسارگاد ۲) با موفقیت ذخیره شد.');
+        const stateRes = await fetch('/api/state?slim=1', { cache: 'no-store' });
+        if (stateRes.ok) {
+          const updatedState = await stateRes.json().catch(() => null);
+          if (updatedState && typeof updatedState === 'object' && updatedState.panel) {
+            setState(updatedState);
+          }
+        }
+      } else {
+        alert('❌ خطا در ذخیره پنل ۶: ' + (data?.message || `کد ${res.status}`));
+      }
+    } catch (e: any) {
+      alert('خطای شبکه در ارتباط با سرور پنل: ' + (e?.message || 'Failed to fetch'));
+    } finally {
+      setPanel6Saving(false);
+    }
+  };
+
+  const testPanel6Connection = async () => {
+    setPanel6Testing(true);
+    setPanel6TestResult(null);
+    try {
+      const { res, data } = await fetchPanel5JsonWithRetry('/api/test-panel6-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.panel6 || {})
+      });
+      if (!data) {
+        setPanel6TestResult({
+          success: false,
+          message: `پاسخ نامعتبر از سرور (${res.status}). اگر روی VPS هستید دستور bash update.sh را اجرا کنید.`
+        });
+        return;
+      }
+      setPanel6TestResult(data);
+      if (data.success) {
+        if (Array.isArray(data.inbounds)) setPanel6Inbounds(data.inbounds);
+        else loadPanel6Inbounds();
+        if (data.adminInfo || data.systemStats) {
+          setPanel6Info({ adminInfo: data.adminInfo, systemStats: data.systemStats });
+        } else {
+          loadPanel6Info();
+        }
+      }
+    } catch (e: any) {
+      setPanel6TestResult({
+        success: false,
+        message: 'خطای شبکه در ارتباط با سرور ربات (' + (e?.message || 'Failed to fetch') + '). لطفاً اتصال اینترنت/VPN را بررسی کرده و دوباره امتحان کنید یا صفحه را رفرش نمایید.'
+      });
+    } finally {
+      setPanel6Testing(false);
+    }
+  };
+
+  const loadPanel6Inbounds = async () => {
+    setPanel6LoadingInbounds(true);
+    try {
+      const { data } = await fetchPanel5JsonWithRetry('/api/panel6-inbounds');
+      if (data?.success) {
+        setPanel6Inbounds(data.inbounds || []);
+      } else if (data?.message) {
+        setPanel6TestResult({ success: false, message: data.message });
+      }
+    } catch (e: any) {
+      console.error('Error fetching Panel 6 groups:', e);
+      setPanel6TestResult({ success: false, message: 'خطای شبکه در دریافت گروه‌های پنل ۶: ' + (e?.message || 'Failed to fetch') });
+    } finally {
+      setPanel6LoadingInbounds(false);
+    }
+  };
+
+  const loadPanel6Info = async () => {
+    setPanel6LoadingInfo(true);
+    try {
+      const { data } = await fetchPanel5JsonWithRetry('/api/panel6-info');
+      if (data?.success) {
+        setPanel6Info(data);
+      } else if (data?.message) {
+        setPanel6TestResult({ success: false, message: data.message });
+      }
+    } catch (e: any) {
+      console.error('Error fetching Panel 6 info:', e);
+      setPanel6TestResult({ success: false, message: 'خطای شبکه در دریافت آمار پنل ۶: ' + (e?.message || 'Failed to fetch') });
+    } finally {
+      setPanel6LoadingInfo(false);
+    }
+  };
+
   const rebeccaData = state.rebeccaPanel || {
     url: '',
     username: '',
@@ -1493,113 +1668,139 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
     enabled: true
   };
 
+  const panel6Data = state.panel6 || {
+    url: '',
+    username: '',
+    password: '',
+    apiKey: '',
+    subUrlBase: '',
+    inboundIds: [],
+    enabled: true
+  };
+
   return (
-    <div className="space-y-6 max-w-4xl mx-auto" dir="rtl">
-      {/* Settings Subtabs Bar */}
-      <div className="bg-white p-2 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap gap-2">
+    <div ref={settingsTopRef} className="space-y-4 sm:space-y-6 max-w-4xl mx-auto scroll-mt-16" dir="rtl">
+      {/* Settings Subtabs Bar (sticky single-line scroll strip on mobile, wrapped on desktop) */}
+      <div className="sticky top-14 md:static z-10 bg-white/95 backdrop-blur-md p-1.5 sm:p-2 rounded-2xl shadow-sm border border-slate-200 flex flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap gap-1.5 sm:gap-2">
         <button
-          onClick={() => setActiveSection('sanaei')}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2 transition-all ${
+          onClick={() => goSection('sanaei')}
+          className={`shrink-0 whitespace-nowrap md:flex-1 md:min-w-[130px] py-2 sm:py-2.5 px-3 sm:px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
             activeSection === 'sanaei'
               ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-indigo-600/30'
-              : 'text-slate-600 hover:bg-slate-100'
+              : 'text-slate-600 hover:bg-slate-100 bg-slate-50/70 md:bg-transparent'
           }`}
         >
-          <span className="w-2.5 h-2.5 rounded-full bg-blue-300"></span>
-          🔵 پنل سنایی (X-UI)
+          <span className="w-2 h-2 rounded-full bg-blue-300"></span>
+          🔵 سنایی
         </button>
 
         <button
-          onClick={() => setActiveSection('rebecca')}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2 transition-all ${
+          onClick={() => goSection('rebecca')}
+          className={`shrink-0 whitespace-nowrap md:flex-1 md:min-w-[130px] py-2 sm:py-2.5 px-3 sm:px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
             activeSection === 'rebecca'
               ? 'bg-gradient-to-r from-purple-600 to-indigo-700 text-white shadow-md shadow-purple-600/30'
-              : 'text-slate-600 hover:bg-slate-100'
+              : 'text-slate-600 hover:bg-slate-100 bg-slate-50/70 md:bg-transparent'
           }`}
         >
-          <span className="w-2.5 h-2.5 rounded-full bg-purple-300"></span>
-          🟣 پنل ربکا (Rebecca)
+          <span className="w-2 h-2 rounded-full bg-purple-300"></span>
+          🟣 ربکا
         </button>
 
         <button
           onClick={() => {
-            setActiveSection('mrocean');
+            goSection('mrocean');
             if (!mroceanDashboard) loadMrOceanDashboard();
           }}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2 transition-all ${
+          className={`shrink-0 whitespace-nowrap md:flex-1 md:min-w-[130px] py-2 sm:py-2.5 px-3 sm:px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
             activeSection === 'mrocean'
               ? 'bg-gradient-to-r from-cyan-600 to-teal-700 text-white shadow-md shadow-cyan-600/30'
-              : 'text-slate-600 hover:bg-slate-100'
+              : 'text-slate-600 hover:bg-slate-100 bg-slate-50/70 md:bg-transparent'
           }`}
         >
-          <span className="w-2.5 h-2.5 rounded-full bg-cyan-300"></span>
-          🌊 مستر اوشن (MR OCEAN)
+          <span className="w-2 h-2 rounded-full bg-cyan-300"></span>
+          🌊 مستر اوشن
         </button>
 
         <button
           onClick={() => {
-            setActiveSection('panel4');
+            goSection('panel4');
             loadPanel4Inbounds();
           }}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2 transition-all ${
+          className={`shrink-0 whitespace-nowrap md:flex-1 md:min-w-[130px] py-2 sm:py-2.5 px-3 sm:px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
             activeSection === 'panel4'
               ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-600/30'
-              : 'text-slate-600 hover:bg-slate-100'
+              : 'text-slate-600 hover:bg-slate-100 bg-slate-50/70 md:bg-transparent'
           }`}
         >
-          <span className="w-2.5 h-2.5 rounded-full bg-amber-300"></span>
-          🔸 پنل ۴ (Panel 4)
+          <span className="w-2 h-2 rounded-full bg-amber-300"></span>
+          🔸 پنل ۴
         </button>
 
         <button
           onClick={() => {
-            setActiveSection('panel5');
+            goSection('panel5');
             loadPanel5Inbounds();
             loadPanel5Info();
           }}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2 transition-all ${
+          className={`shrink-0 whitespace-nowrap md:flex-1 md:min-w-[130px] py-2 sm:py-2.5 px-3 sm:px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
             activeSection === 'panel5'
               ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/30'
-              : 'text-slate-600 hover:bg-slate-100'
+              : 'text-slate-600 hover:bg-slate-100 bg-slate-50/70 md:bg-transparent'
           }`}
         >
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-300"></span>
-          🛡️ پاسارگاد (پنل ۵)
+          <span className="w-2 h-2 rounded-full bg-emerald-300"></span>
+          🛡️ پاسارگاد
         </button>
 
         <button
-          onClick={() => setActiveSection('general')}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2 transition-all ${
+          onClick={() => {
+            goSection('panel6');
+            loadPanel6Inbounds();
+            loadPanel6Info();
+          }}
+          className={`shrink-0 whitespace-nowrap md:flex-1 md:min-w-[130px] py-2 sm:py-2.5 px-3 sm:px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+            activeSection === 'panel6'
+              ? 'bg-gradient-to-r from-lime-600 to-emerald-600 text-white shadow-md shadow-lime-600/30'
+              : 'text-slate-600 hover:bg-slate-100 bg-slate-50/70 md:bg-transparent'
+          }`}
+        >
+          <span className="w-2 h-2 rounded-full bg-lime-300"></span>
+          🛡️ پاسارگاد ۲
+        </button>
+
+        <button
+          onClick={() => goSection('general')}
+          className={`shrink-0 whitespace-nowrap md:flex-1 md:min-w-[130px] py-2 sm:py-2.5 px-3 sm:px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
             activeSection === 'general'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-              : 'text-slate-600 hover:bg-slate-100'
+              : 'text-slate-600 hover:bg-slate-100 bg-slate-50/70 md:bg-transparent'
           }`}
         >
-          <Send className="w-4 h-4" />
-          تنظیمات ربات و تست
+          <Send className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          ربات و تست
         </button>
 
         <button
-          onClick={() => setActiveSection('coupons')}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2 transition-all ${
+          onClick={() => goSection('coupons')}
+          className={`shrink-0 whitespace-nowrap md:flex-1 md:min-w-[130px] py-2 sm:py-2.5 px-3 sm:px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
             activeSection === 'coupons'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-              : 'text-slate-600 hover:bg-slate-100'
+              : 'text-slate-600 hover:bg-slate-100 bg-slate-50/70 md:bg-transparent'
           }`}
         >
-          <Percent className="w-4 h-4" />
-          کدهای تخفیف و هدیه
+          <Percent className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          کد تخفیف
         </button>
 
         <button
-          onClick={() => setActiveSection('backups')}
-          className={`flex-1 min-w-[140px] py-2.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2 transition-all ${
+          onClick={() => goSection('backups')}
+          className={`shrink-0 whitespace-nowrap md:flex-1 md:min-w-[130px] py-2 sm:py-2.5 px-3 sm:px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
             activeSection === 'backups'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-              : 'text-slate-600 hover:bg-slate-100'
+              : 'text-slate-600 hover:bg-slate-100 bg-slate-50/70 md:bg-transparent'
           }`}
         >
-          <Download className="w-4 h-4" />
+          <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           بکاپ و بازیابی
         </button>
       </div>
@@ -2739,6 +2940,243 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
         </div>
       )}
 
+      {/* SECTION 6: Panel 6 (PasarGuard 2) */}
+      {activeSection === 'panel6' && (
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
+          <div className="flex items-center justify-between border-b pb-4 border-slate-100">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-lime-50 border border-lime-200 flex items-center justify-center text-lime-700 font-bold">
+                P6
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-800">مشخصات و اتصال پنل ۶ (پاسارگاد ۲ / PasarGuard 2)</h2>
+                <p className="text-xs text-slate-500">پیکربندی آدرس داشبورد پاسارگاد ۲، نام کاربری، رمز عبور، API Key و گروه‌های فروش</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-slate-100 px-3 py-1.5 rounded-xl">
+                <input
+                  type="checkbox"
+                  checked={panel6Data.enabled !== false}
+                  onChange={e => setState({
+                    ...state,
+                    panel6: { ...panel6Data, enabled: e.target.checked }
+                  })}
+                  className="rounded border-slate-300 text-lime-600 focus:ring-lime-500"
+                />
+                فعال بودن پنل ۶
+              </label>
+              <span className="bg-lime-50 text-lime-700 font-bold px-3 py-1 rounded-full text-xs border border-lime-200">
+                PasarGuard 2 API
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1">آدرس کامل پنل پاسارگاد ۲ (URL)</label>
+              <input
+                type="text"
+                value={panel6Data.url || ''}
+                onChange={e => setState({
+                  ...state,
+                  panel6: { ...panel6Data, url: e.target.value }
+                })}
+                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-lime-500 font-mono text-sm text-left bg-slate-50/50"
+                dir="ltr"
+                placeholder="https://panel2.domain.ir/dashboard/"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">نام کاربری ورود به پنل ۶</label>
+                <input
+                  type="text"
+                  value={panel6Data.username || ''}
+                  onChange={e => setState({
+                    ...state,
+                    panel6: { ...panel6Data, username: e.target.value }
+                  })}
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-lime-500 text-sm font-mono text-left"
+                  placeholder="username"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">رمز عبور ورود به پنل ۶</label>
+                <input
+                  type="password"
+                  value={panel6Data.password || ''}
+                  onChange={e => setState({
+                    ...state,
+                    panel6: { ...panel6Data, password: e.target.value }
+                  })}
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-lime-500 text-sm"
+                  placeholder="••••••••"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">کلید API پنل ۶ (x-api-key)</label>
+                <input
+                  type="password"
+                  value={panel6Data.apiKey || ''}
+                  onChange={e => setState({
+                    ...state,
+                    panel6: { ...panel6Data, apiKey: e.target.value }
+                  })}
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-lime-500 font-mono text-sm text-left bg-slate-50/50"
+                  dir="ltr"
+                  placeholder="pg_key_..."
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">دامنه پایه لینک‌های سابسکریپشن (اختیاری)</label>
+                <input
+                  type="text"
+                  value={panel6Data.subUrlBase || ''}
+                  onChange={e => setState({
+                    ...state,
+                    panel6: { ...panel6Data, subUrlBase: e.target.value }
+                  })}
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-lime-500 font-mono text-sm text-left bg-slate-50/50"
+                  dir="ltr"
+                  placeholder="https://sub2.domain.com"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-3 pt-2">
+              <button
+                onClick={testPanel6Connection}
+                disabled={panel6Testing}
+                className="flex-1 min-w-[180px] bg-slate-900 text-white px-4 py-2.5 rounded-xl hover:bg-slate-800 transition flex items-center justify-center font-bold text-sm shadow-sm"
+              >
+                <Zap className="w-4 h-4 ml-2 text-lime-400" /> {panel6Testing ? 'در حال تست...' : 'تست آنلاین اتصال و سهمیه پنل ۶'}
+              </button>
+              <button
+                onClick={loadPanel6Inbounds}
+                disabled={panel6LoadingInbounds}
+                className="flex-1 min-w-[160px] bg-lime-600 text-white px-4 py-2.5 rounded-xl hover:bg-lime-700 transition flex items-center justify-center font-bold text-sm shadow-sm"
+              >
+                <RefreshCw className={`w-4 h-4 ml-2 ${panel6LoadingInbounds ? 'animate-spin' : ''}`} /> دریافت گروه‌های پنل ۶
+              </button>
+              <button
+                onClick={loadPanel6Info}
+                disabled={panel6LoadingInfo}
+                className="flex-1 min-w-[160px] bg-teal-600 text-white px-4 py-2.5 rounded-xl hover:bg-teal-700 transition flex items-center justify-center font-bold text-sm shadow-sm"
+              >
+                <RefreshCw className={`w-4 h-4 ml-2 ${panel6LoadingInfo ? 'animate-spin' : ''}`} /> بروزرسانی آمار نماینده
+              </button>
+            </div>
+
+            {/* Admin Quota & System Stats */}
+            {(() => {
+              const p6Admin = panel6Info?.adminInfo || panel6Info?.admin;
+              const p6Sys = panel6Info?.systemStats || panel6Info?.system;
+              if (!p6Admin) return null;
+              const totalQuota = p6Admin.data_limit ?? p6Admin.usage_limit ?? 0;
+              const usedQuota = p6Admin.used_traffic ?? p6Admin.lifetime_used_traffic ?? 0;
+              const remainingQuota = p6Admin.remaining_traffic !== null && p6Admin.remaining_traffic !== undefined
+                ? p6Admin.remaining_traffic
+                : (totalQuota > 0 ? Math.max(0, totalQuota - usedQuota) : null);
+              return (
+                <div className="p-4 bg-lime-50/70 rounded-xl border border-lime-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-lime-950">🛡️ وضعیت حساب و سهمیه پنل ۶ ({p6Admin.username})</h3>
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-lime-100 text-lime-800">
+                      {p6Admin.is_disabled ? 'غیرفعال' : 'فعال'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center pt-1">
+                    <div className="bg-white p-2.5 rounded-xl border border-lime-100">
+                      <p className="text-[11px] text-slate-500">سهمیه باقیمانده</p>
+                      <p className="text-sm font-bold font-mono text-emerald-700 mt-0.5">
+                        {remainingQuota !== null
+                          ? `${(remainingQuota / (1024 * 1024 * 1024)).toFixed(2)} GB`
+                          : 'نامحدود'}
+                      </p>
+                    </div>
+                    <div className="bg-white p-2.5 rounded-xl border border-lime-100">
+                      <p className="text-[11px] text-slate-500">سقف کل سهمیه</p>
+                      <p className="text-sm font-bold font-mono text-slate-800 mt-0.5">
+                        {totalQuota > 0 ? `${(totalQuota / (1024 * 1024 * 1024)).toFixed(2)} GB` : 'نامحدود'}
+                      </p>
+                    </div>
+                    <div className="bg-white p-2.5 rounded-xl border border-lime-100">
+                      <p className="text-[11px] text-slate-500">کل مصرف ثبت‌شده</p>
+                      <p className="text-sm font-bold font-mono text-amber-700 mt-0.5">
+                        {`${(usedQuota / (1024 * 1024 * 1024)).toFixed(2)} GB`}
+                      </p>
+                    </div>
+                    <div className="bg-white p-2.5 rounded-xl border border-lime-100">
+                      <p className="text-[11px] text-slate-500">کاربران / آنلاین</p>
+                      <p className="text-sm font-bold font-mono text-indigo-700 mt-0.5">
+                        {p6Sys
+                          ? `${p6Sys.active_users ?? p6Sys.users_active ?? p6Sys.total_user ?? 0} / ${p6Sys.online_users ?? 0}`
+                          : (p6Admin.total_users ?? p6Admin.users_count ?? '—')}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Response Output Card */}
+            {panel6TestResult && (
+              <div className={`p-4 rounded-xl border space-y-2.5 transition ${panel6TestResult.success ? 'bg-lime-50/70 border-lime-300 text-lime-950' : 'bg-rose-50/70 border-rose-300 text-rose-950'}`}>
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-sm flex items-center gap-2">
+                    <span>{panel6TestResult.success ? '✅' : '❌'}</span>
+                    <span>نتیجه تست اتصال پنل ۶ (پاسارگاد ۲)</span>
+                  </h4>
+                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${panel6TestResult.success ? 'bg-lime-200 text-lime-900' : 'bg-rose-200 text-rose-900'}`}>
+                    {panel6TestResult.success ? 'اتصال موفق' : 'خطا در اتصال'}
+                  </span>
+                </div>
+                <p className="text-xs font-semibold">{panel6TestResult.message}</p>
+              </div>
+            )}
+
+            {/* Groups / Inbounds List */}
+            {panel6Inbounds.length > 0 && (
+              <div className="p-4 bg-lime-50/60 rounded-xl border border-lime-200 space-y-3">
+                <h3 className="text-sm font-bold text-lime-950 flex items-center gap-2">
+                  <span>📡</span> گروه‌های مجاز پنل ۶ ({panel6Inbounds.length} گروه)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                  {panel6Inbounds.map((ib: any) => (
+                    <div key={ib.id} className="p-2.5 bg-white rounded-lg border border-lime-200 text-xs flex items-center justify-between shadow-xs">
+                      <div>
+                        <p className="font-bold text-slate-800">{ib.remark || ib.name || `Group #${ib.id}`}</p>
+                        <p className="text-[11px] text-slate-500 font-mono">PasarGuard 2 Group</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-lime-100 text-lime-800 text-[10px] font-bold">
+                        ID: {ib.id}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 border-t flex justify-end">
+              <button
+                onClick={savePanel6Settings}
+                disabled={panel6Saving}
+                className="bg-lime-600 hover:bg-lime-700 text-white px-6 py-2.5 rounded-xl font-bold text-sm transition flex items-center shadow-md shadow-lime-600/20"
+              >
+                <Save className="w-4 h-4 ml-2" /> ذخیره مشخصات پنل ۶
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* SECTION 3: General & Telegram Bot Settings */}
       {activeSection === 'general' && (
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
@@ -2799,7 +3237,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <label className="block text-xs font-bold text-slate-700">
-                      🌐 پنل‌های فعال همزمان برای تست رایگان پیش‌فرض (می‌توانید چند پنل یا همه ۵ پنل را همزمان انتخاب کنید):
+                      🌐 پنل‌های فعال همزمان برای تست رایگان پیش‌فرض (می‌توانید چند پنل یا همه ۶ پنل را همزمان انتخاب کنید):
                     </label>
                     <button
                       type="button"
@@ -2810,16 +3248,17 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                           : 'bg-white text-indigo-700 border-indigo-300 hover:bg-indigo-50'
                       }`}
                     >
-                      {state.freeTestPanel === 'all' ? '✅ همه ۵ پنل فعال است' : '🚀 فعال کردن همه ۵ پنل'}
+                      {state.freeTestPanel === 'all' ? '✅ همه ۶ پنل فعال است' : '🚀 فعال کردن همه ۶ پنل'}
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {[
                       { key: 'sanaei', label: '🔵 سنایی (Sanaei)', activeClass: 'bg-blue-50 border-blue-400 text-blue-800' },
                       { key: 'rebecca', label: '🟣 ربکا (Rebecca)', activeClass: 'bg-purple-50 border-purple-400 text-purple-800' },
                       { key: 'mrocean', label: '🌊 مستر اوشن', activeClass: 'bg-cyan-50 border-cyan-400 text-cyan-800' },
                       { key: 'panel4', label: '🔸 پنل ۴ (Panel 4)', activeClass: 'bg-amber-50 border-amber-400 text-amber-800' },
-                      { key: 'panel5', label: '🛡️ پاسارگاد (پنل ۵)', activeClass: 'bg-emerald-50 border-emerald-400 text-emerald-800' }
+                      { key: 'panel5', label: '🛡️ پاسارگاد (پنل ۵)', activeClass: 'bg-emerald-50 border-emerald-400 text-emerald-800' },
+                      { key: 'panel6', label: '🛡️ پاسارگاد ۲ (پنل ۶)', activeClass: 'bg-lime-50 border-lime-400 text-lime-800' }
                     ].map(p => {
                       const selectedPanels = parsePanelTokensClient(state.freeTestPanel || 'sanaei');
                       const isChecked = selectedPanels.includes(p.key);
@@ -2950,7 +3389,12 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                 </div>
 
                 {/* Builder form */}
-                <div className="bg-slate-50/90 p-3.5 rounded-xl border border-slate-200 space-y-3">
+                <div
+                  ref={ftOptFormRef}
+                  className={`p-3.5 rounded-xl border space-y-3 scroll-mt-32 transition-all ${
+                    editingFtOptId ? 'bg-amber-50/70 border-amber-400 ring-2 ring-amber-200' : 'bg-slate-50/90 border-slate-200'
+                  }`}
+                >
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">انتخاب از دسته‌بندی محصولات (اختیاری)</label>
@@ -3009,20 +3453,21 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                       <div className="flex flex-wrap gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setFtOptPanels(['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'])}
+                          onClick={() => setFtOptPanels(['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5', 'panel6'])}
                           className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold hover:bg-emerald-100"
                         >
-                          🚀 انتخاب همه ۵ پنل
+                          🚀 انتخاب همه ۶ پنل
                         </button>
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {[
                         { key: 'sanaei', label: '🔵 سنایی' },
                         { key: 'rebecca', label: '🟣 ربکا' },
                         { key: 'mrocean', label: '🌊 مستر اوشن' },
                         { key: 'panel4', label: '🔸 پنل ۴' },
-                        { key: 'panel5', label: '🛡️ پاسارگاد (پنل ۵)' }
+                        { key: 'panel5', label: '🛡️ پاسارگاد (پنل ۵)' },
+                        { key: 'panel6', label: '🛡️ پاسارگاد ۲ (پنل ۶)' }
                       ].map(p => {
                         const checked = ftOptPanels.includes(p.key);
                         return (
@@ -3091,6 +3536,17 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                         type="text"
                         value={ftOptPanel5Ids}
                         onChange={e => setFtOptPanel5Ids(e.target.value)}
+                        dir="ltr"
+                        placeholder="مثلاً: 24, 25"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-1">گروه‌های پاسارگاد ۲ / پنل ۶ (اختیاری)</label>
+                      <input
+                        type="text"
+                        value={ftOptPanel6Ids}
+                        onChange={e => setFtOptPanel6Ids(e.target.value)}
                         dir="ltr"
                         placeholder="مثلاً: 24, 25"
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
@@ -3400,6 +3856,58 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                   />
                   <p className="text-[11px] text-slate-400 mt-0.5">در صورت خالی بودن، از گروه‌های پیش‌فرض پنل ۵ استفاده می‌شود.</p>
                 </div>
+
+                {/* Panel 6 Groups Input */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center justify-between">
+                    <span>🛡️ گروه‌های اختصاصی تست رایگان پنل ۶ (پاسارگاد ۲ - اختیاری):</span>
+                    {panel6Inbounds.length > 0 && (
+                      <span className="text-[11px] text-lime-700 font-normal">
+                        ({(state.freeTestPanel6InboundIds || []).length} گروه انتخاب شده)
+                      </span>
+                    )}
+                  </label>
+                  {panel6Inbounds.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-2.5 bg-white rounded-xl border border-slate-200 max-h-40 overflow-y-auto mb-2">
+                      {panel6Inbounds.map((ib: any) => {
+                        const curIds: number[] = Array.isArray(state.freeTestPanel6InboundIds) ? state.freeTestPanel6InboundIds : [];
+                        const isChecked = curIds.includes(ib.id);
+                        return (
+                          <label key={ib.id} className={`flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer transition ${isChecked ? 'bg-lime-50/80 border-lime-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}`}>
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={e => {
+                                const updated = e.target.checked
+                                  ? Array.from(new Set([...curIds, ib.id]))
+                                  : curIds.filter(id => id !== ib.id);
+                                setState({ ...state, freeTestPanel6InboundIds: updated });
+                              }}
+                              className="rounded border-slate-300 text-lime-600 focus:ring-lime-500 w-4 h-4"
+                            />
+                            <span className="font-bold text-slate-800 truncate">{ib.remark || ib.name} (ID: {ib.id})</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <input
+                    type="text"
+                    value={
+                      Array.isArray(state.freeTestPanel6InboundIds) && state.freeTestPanel6InboundIds.length > 0
+                        ? state.freeTestPanel6InboundIds.join(', ')
+                        : ''
+                    }
+                    onChange={e => {
+                      const ids = e.target.value.split(',').map(s => Number(s.trim())).filter(n => !isNaN(n) && n > 0);
+                      setState({ ...state, freeTestPanel6InboundIds: ids });
+                    }}
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-mono bg-white"
+                    dir="ltr"
+                    placeholder="ورودی دستی شناسه گروه پاسارگاد ۲ (مثلاً: 24 یا 24, 25)"
+                  />
+                  <p className="text-[11px] text-slate-400 mt-0.5">در صورت خالی بودن، از گروه‌های پیش‌فرض پنل ۶ استفاده می‌شود.</p>
+                </div>
               </div>
             </div>
 
@@ -3483,9 +3991,9 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                 <div>
                   <h3 className="text-sm font-bold text-slate-800 flex flex-wrap items-center gap-2">
                     <span>⚡ تنظیمات سفارش با حجم دلخواه همکاران (فروش بر اساس هر گیگ)</span>
-                    <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold">قیمت‌گذاری مجزای ۵ پنل</span>
+                    <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold">قیمت‌گذاری مجزای ۶ پنل</span>
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">تعیین قیمت هر گیگابایت، نام نمایشی و فعال/غیرفعال بودن فروش حجم دلخواه به‌صورت جداگانه برای هر یک از ۵ پنل</p>
+                  <p className="text-xs text-slate-500 mt-0.5">تعیین قیمت هر گیگابایت، نام نمایشی و فعال/غیرفعال بودن فروش حجم دلخواه به‌صورت جداگانه برای هر یک از ۶ پنل</p>
                 </div>
                 <label className="flex items-center cursor-pointer shrink-0">
                   <input 
@@ -3523,6 +4031,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                     <option value="mrocean">🌊 مستر اوشن (Mr Ocean)</option>
                     <option value="panel4">🔸 پنل ۴ (Panel 4)</option>
                     <option value="panel5">🛡️ پاسارگاد (پنل ۵)</option>
+                    <option value="panel6">🛡️ پاسارگاد ۲ (پنل ۶)</option>
                     <option value="all">🚀 تمام پنل‌ها (ترکیبی)</option>
                   </select>
                   <p className="text-[10px] text-slate-500 mt-1">پنل انتخاب‌شده به‌صورت پیش‌فرض در پورتال و ربات</p>
@@ -3557,7 +4066,7 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
               <div className="pt-3 border-t border-indigo-100/90 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                   <h4 className="text-xs font-bold text-slate-800">
-                    💎 قیمت‌گذاری و فروش جداگانه هر گیگابایت برای ۵ پنل
+                    💎 قیمت‌گذاری و فروش جداگانه هر گیگابایت برای ۶ پنل
                   </h4>
                   <span className="text-[11px] text-slate-500">
                     هر پنل فعال به‌صورت مستقل با قیمت اختصاصی خود در پورتال همکار، ربات اصلی و ربات اختصاصی همکاران به فروش می‌رسد.
@@ -3570,7 +4079,8 @@ function SettingsView({ isActive = true }: { isActive?: boolean }) {
                     { key: 'rebecca', title: '🟣 ربکا (Rebecca)', defaultLabel: 'ربکا (Rebecca) 🟣', accent: 'border-violet-200 bg-violet-50/40' },
                     { key: 'mrocean', title: '🌊 مستر اوشن (Mr Ocean)', defaultLabel: 'مستر اوشن (Mr Ocean) 🌊', accent: 'border-cyan-200 bg-cyan-50/40' },
                     { key: 'panel4', title: '🔸 پنل ۴ (Panel 4)', defaultLabel: 'پنل ۴ (Panel 4) 🔸', accent: 'border-amber-200 bg-amber-50/40' },
-                    { key: 'panel5', title: '🛡️ پاسارگاد (پنل ۵)', defaultLabel: 'پاسارگاد (پنل ۵) 🛡️', accent: 'border-emerald-200 bg-emerald-50/40' }
+                    { key: 'panel5', title: '🛡️ پاسارگاد (پنل ۵)', defaultLabel: 'پاسارگاد (پنل ۵) 🛡️', accent: 'border-emerald-200 bg-emerald-50/40' },
+                    { key: 'panel6', title: '🛡️ پاسارگاد ۲ (پنل ۶)', defaultLabel: 'پاسارگاد ۲ (پنل ۶) 🛡️', accent: 'border-lime-200 bg-lime-50/40' }
                   ].map((panelDef) => {
                     const fallbackRate = Number(state.customVolumePricePerGb) || 3000;
                     const currentPanelCfg = (state.customVolumePanelSettings && state.customVolumePanelSettings[panelDef.key]) || {
@@ -4088,10 +4598,27 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
   const [loadingProducts, setLoadingProducts] = useState<boolean>(true);
   const [productsError, setProductsError] = useState<string>('');
   const productsMountedRef = useRef(false);
+  const productFormRef = useRef<HTMLDivElement>(null);
+  const [productSearch, setProductSearch] = useState('');
+  const [filterCatId, setFilterCatId] = useState('all');
+  const scrollToProductForm = () => {
+    const runScroll = () => {
+      if (productFormRef.current) {
+        productFormRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
+    requestAnimationFrame(() => {
+      runScroll();
+      setTimeout(runScroll, 80);
+    });
+  };
   const [inbounds, setInbounds] = useState<any[]>([]);
   const [rebeccaInbounds, setRebeccaInbounds] = useState<any[]>([]);
   const [panel4Inbounds, setPanel4Inbounds] = useState<any[]>([]);
   const [panel5Inbounds, setPanel5Inbounds] = useState<any[]>([]);
+  const [panel6Inbounds, setPanel6Inbounds] = useState<any[]>([]);
   const [form, setForm] = useState({
     name: '',
     price: 0,
@@ -4105,6 +4632,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
     panel4InboundIds: [] as number[],
     panel5InboundId: '',
     panel5InboundIds: [] as number[],
+    panel6InboundId: '',
+    panel6InboundIds: [] as number[],
     limitIp: 1,
     categoryId: '',
     isPayAsYouGo: false,
@@ -4118,6 +4647,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
   const [bulkInboundIds, setBulkInboundIds] = useState<number[]>([]);
   const [bulkRebeccaTags, setBulkRebeccaTags] = useState<string[]>([]);
   const [bulkPanel5Ids, setBulkPanel5Ids] = useState<number[]>([]);
+  const [bulkPanel6Ids, setBulkPanel6Ids] = useState<number[]>([]);
   const [bulkComboPanels, setBulkComboPanels] = useState<PanelKeyType[]>([]);
   const [bulkComboSubMode, setBulkComboSubMode] = useState<string>('');
 
@@ -4158,6 +4688,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
         ['/api/rebecca-inbounds', setRebeccaInbounds],
         ['/api/panel4-inbounds', setPanel4Inbounds],
         ['/api/panel5-inbounds', setPanel5Inbounds],
+        ['/api/panel6-inbounds', setPanel6Inbounds],
       ];
       for (const [url, setter] of endpoints) {
         if (cancelled) return;
@@ -4274,6 +4805,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
         panel4InboundIds: form.panel4InboundIds,
         panel5InboundId: form.panel5InboundId ? parseInt(form.panel5InboundId) : undefined,
         panel5InboundIds: form.panel5InboundIds,
+        panel6InboundId: form.panel6InboundId ? parseInt(form.panel6InboundId) : undefined,
+        panel6InboundIds: form.panel6InboundIds,
         panelType: form.panelType,
         categoryId: form.categoryId || undefined
       };
@@ -4309,12 +4842,15 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
       panel4InboundIds: p.panel4InboundIds || (p.panel4InboundId ? [Number(p.panel4InboundId)] : []),
       panel5InboundId: p.panel5InboundId ? String(p.panel5InboundId) : '',
       panel5InboundIds: p.panel5InboundIds || (p.panel5InboundId ? [Number(p.panel5InboundId)] : []),
+      panel6InboundId: p.panel6InboundId ? String(p.panel6InboundId) : '',
+      panel6InboundIds: p.panel6InboundIds || (p.panel6InboundId ? [Number(p.panel6InboundId)] : []),
       limitIp: p.limitIp !== undefined ? p.limitIp : 1,
       categoryId: p.categoryId || '',
       isPayAsYouGo: p.isPayAsYouGo || false,
       comboSubMode: p.comboSubMode || 'unified',
       comboSubDomain: p.comboSubDomain || ''
     });
+    scrollToProductForm();
   };
 
   const cancelEdit = () => {
@@ -4332,6 +4868,8 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
       panel4InboundIds: [],
       panel5InboundId: '',
       panel5InboundIds: [],
+      panel6InboundId: '',
+      panel6InboundIds: [],
       limitIp: 1,
       categoryId: '',
       isPayAsYouGo: false,
@@ -4387,9 +4925,9 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
            </button>
          </div>
        )}
-       <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 mb-6">
-          <div className="flex items-center justify-between mb-4 gap-2">
-            <h2 className="text-lg font-bold flex items-center gap-2"><Box className="w-5 h-5 text-indigo-600"/> مدیریت گروه‌ها (دسته‌بندی‌ها)</h2>
+       <div className="bg-white p-3.5 sm:p-6 rounded-xl shadow-sm border border-slate-200 mb-4 sm:mb-6">
+          <div className="flex items-center justify-between mb-3 sm:mb-4 gap-2">
+            <h2 className="text-base sm:text-lg font-bold flex items-center gap-2"><Box className="w-5 h-5 text-indigo-600"/> مدیریت گروه‌ها (دسته‌بندی‌ها)</h2>
             <button
               onClick={() => loadProductsData(0, false)}
               disabled={loadingProducts}
@@ -4399,32 +4937,32 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
               بروزرسانی
             </button>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-col sm:flex-row gap-2">
             <input 
               type="text" 
               value={newCatName} 
               onChange={e => setNewCatName(e.target.value)} 
-              placeholder="نام گروه (مثلا: سرورهای آلمان، سرورهای ربکا، اشتراک VIP)"
-              className="flex-1 px-3 py-2 border rounded-md focus:ring-2 focus:ring-indigo-500 text-sm"
+              placeholder="نام گروه (مثلا: سرورهای آلمان، اشتراک VIP)"
+              className="flex-1 px-3 py-2.5 border rounded-lg focus:ring-2 focus:ring-indigo-500 text-sm"
             />
-            <button onClick={addCategory} className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 font-semibold text-sm transition">ثبت گروه</button>
+            <button onClick={addCategory} className="bg-indigo-600 text-white px-4 py-2.5 rounded-lg hover:bg-indigo-700 font-semibold text-sm transition shrink-0">ثبت گروه</button>
           </div>
           {categories.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               {categories.map(c => (
-                <div key={c.id} className="bg-slate-100 border border-slate-200 rounded-md px-3 py-1.5 flex items-center gap-2 text-sm text-slate-800">
+                <div key={c.id} className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 flex items-center gap-2 text-xs sm:text-sm text-slate-800">
                   <span className={c.disabled ? 'line-through text-slate-400' : ''}>{c.name} {c.disabled && '(غیرفعال)'}</span>
                   <button onClick={() => {
                      const newName = window.prompt('نام جدید گروه را وارد کنید:', c.name);
                      if (newName !== null) updateCategoryName(c, newName);
-                  }} className="text-blue-500 hover:text-blue-700 transition" title="ویرایش نام گروه">
-                    <Edit2 className="w-4 h-4" />
+                  }} className="text-blue-500 hover:text-blue-700 transition p-0.5" title="ویرایش نام گروه">
+                    <Edit2 className="w-3.5 h-3.5" />
                   </button>
-                  <button onClick={() => toggleCategoryStatus(c)} className={`${c.disabled ? 'text-green-600' : 'text-amber-600'} hover:opacity-80 transition`} title={c.disabled ? 'فعال کردن' : 'غیرفعال کردن'}>
-                    {c.disabled ? <CheckCircle className="w-4 h-4" /> : <Box className="w-4 h-4" />}
+                  <button onClick={() => toggleCategoryStatus(c)} className={`${c.disabled ? 'text-green-600' : 'text-amber-600'} hover:opacity-80 transition p-0.5`} title={c.disabled ? 'فعال کردن' : 'غیرفعال کردن'}>
+                    {c.disabled ? <CheckCircle className="w-3.5 h-3.5" /> : <Box className="w-3.5 h-3.5" />}
                   </button>
-                  <button onClick={() => deleteCategory(c.id)} className="text-red-500 hover:text-red-700 transition">
-                    <Trash2 className="w-4 h-4" />
+                  <button onClick={() => deleteCategory(c.id)} className="text-red-500 hover:text-red-700 transition p-0.5">
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ))}
@@ -4432,16 +4970,50 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
           )}
        </div>
 
-       <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 mb-8">
-         <h2 className="text-lg font-bold mb-4 flex items-center gap-2"><Plus className="w-5 h-5 text-indigo-600"/> {editingProductId ? 'ویرایش و اصلاح جزئیات محصول انتخابی' : 'تعریف پکیج و محصول جدید (سنایی، ربکا، اوشن، پنل ۴ و ۵)'}</h2>
+       <div
+         ref={productFormRef}
+         className={`bg-white p-3.5 sm:p-6 rounded-xl shadow-sm mb-5 sm:mb-8 scroll-mt-16 transition-all ${
+           editingProductId ? 'border-2 border-amber-400 ring-4 ring-amber-100/80' : 'border border-slate-200'
+         }`}
+       >
+         <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-4">
+           <h2 className="text-base sm:text-lg font-bold flex items-center gap-2 text-slate-800">
+             {editingProductId ? <Edit2 className="w-5 h-5 text-amber-600"/> : <Plus className="w-5 h-5 text-indigo-600"/>}
+             <span>{editingProductId ? 'در حال ویرایش محصول انتخابی' : 'ایجاد پکیج و محصول جدید'}</span>
+           </h2>
+           {editingProductId && (
+             <div className="flex items-center gap-1.5 w-full sm:w-auto">
+               <button
+                 type="button"
+                 onClick={addProduct}
+                 className="flex-1 sm:flex-none bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold transition"
+               >
+                 💾 ذخیره
+               </button>
+               <button
+                 type="button"
+                 onClick={cancelEdit}
+                 className="flex-1 sm:flex-none bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-1.5 rounded-lg text-xs font-bold transition"
+               >
+                 انصراف
+               </button>
+             </div>
+           )}
+         </div>
+         {editingProductId && form.name && (
+           <div className="mb-3 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900 flex items-center justify-between gap-2">
+             <span className="truncate">✏️ {form.name}</span>
+             <span className="text-[11px] font-normal text-amber-700 shrink-0">تغییرات را اعمال و ذخیره کنید</span>
+           </div>
+         )}
          
          <div className="space-y-4">
            {/* Flexible Multi-Panel Combo Selector */}
             <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <label className="block text-xs font-bold text-slate-800">🌐 انتخاب پنل یا ساخت ترکیب دلخواه (۱ تا ۵ پنل همزمان):</label>
-                  <p className="text-[11px] text-slate-500 mt-0.5">هر ۲، ۳، ۴ یا ۵ پنلی را که می‌خواهید تیک بزنید (مثلاً پنل ۴ + مستر اوشن یا هر ترکیب دیگر).</p>
+                  <label className="block text-xs font-bold text-slate-800">🌐 انتخاب پنل یا ساخت ترکیب دلخواه (۱ تا ۶ پنل همزمان):</label>
+                  <p className="text-[11px] text-slate-500 mt-0.5">هر ۲، ۳، ۴، ۵ یا ۶ پنلی را که می‌خواهید تیک بزنید (مثلاً پاسارگاد ۲ + مستر اوشن یا هر ترکیب دیگر).</p>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -4449,7 +5021,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                     onClick={() => setForm({ ...form, panelType: 'all' })}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition ${form.panelType === 'all' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-700 border-emerald-300 hover:bg-emerald-50'}`}
                   >
-                    🚀 انتخاب همه ۵ پنل
+                    🚀 انتخاب همه ۶ پنل
                   </button>
                   <span className="text-[11px] font-bold bg-indigo-100 text-indigo-800 px-2.5 py-1 rounded-md">
                     {formatPanelComboLabel(form.panelType)}
@@ -4457,7 +5029,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
                 {PANEL_DEFS.map(pd => {
                   const activePanels = getActivePanelsFromType(form.panelType);
                   const isChecked = activePanels.includes(pd.key);
@@ -4815,16 +5387,87 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                )}
              </div>
            )}
+
+           {/* Panel 6 (PasarGuard 2) Groups Section */}
+           {hasPanelToken(form.panelType, 'panel6') && (
+             <div className="p-3 bg-lime-50/50 rounded-lg border border-lime-200">
+               <label className="block text-xs font-bold text-lime-900 mb-1.5 flex items-center justify-between">
+                 <span>🛡️ انتخاب گروه‌های پنل ۶ (پاسارگاد ۲ / PasarGuard 2):</span>
+                 <span className="text-[11px] text-lime-700 bg-lime-100 font-normal px-2.5 py-0.5 rounded-full">
+                   {panel6Inbounds.length > 0 ? `${panel6Inbounds.length} گروه یافت شد` : 'گروه پیش‌فرض'}
+                 </span>
+               </label>
+               {panel6Inbounds.length > 0 ? (
+                 <div className="space-y-2">
+                   <p className="text-[11px] text-slate-600">
+                     گروه‌های مجاز زیر از پاسارگاد ۲ دریافت شدند (در صورت عدم انتخاب، همه گروه‌های پیش‌فرض فعال می‌شوند):
+                   </p>
+                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 p-3 bg-white rounded-lg border max-h-40 overflow-y-auto">
+                     {panel6Inbounds.map((ib: any) => {
+                       const isChecked = form.panel6InboundIds.includes(ib.id) || form.panel6InboundId === String(ib.id);
+                       return (
+                         <label key={ib.id} className="flex items-center gap-2 text-xs text-slate-700 hover:text-lime-700 cursor-pointer select-none">
+                           <input
+                             type="checkbox"
+                             checked={isChecked}
+                             onChange={e => {
+                               let updatedIds = [...form.panel6InboundIds];
+                               if (form.panel6InboundId && !updatedIds.includes(Number(form.panel6InboundId))) {
+                                 updatedIds.push(Number(form.panel6InboundId));
+                               }
+                               if (e.target.checked) {
+                                 if (!updatedIds.includes(ib.id)) updatedIds.push(ib.id);
+                               } else {
+                                 updatedIds = updatedIds.filter(id => id !== ib.id);
+                               }
+                               setForm({
+                                 ...form,
+                                 panel6InboundIds: updatedIds,
+                                 panel6InboundId: updatedIds[0] ? String(updatedIds[0]) : ''
+                               });
+                             }}
+                             className="rounded border-slate-300 text-lime-600 focus:ring-lime-500"
+                           />
+                           <span className="font-medium text-slate-800">{ib.remark || ib.name || `Group #${ib.id}`}</span>
+                           <span className="text-[10px] text-lime-700 font-mono bg-lime-100 px-1 py-0.5 rounded">ID: {ib.id}</span>
+                         </label>
+                       );
+                     })}
+                   </div>
+                 </div>
+               ) : (
+                 <div className="flex gap-2">
+                   <input
+                     type="text"
+                     value={form.panel6InboundId}
+                     onChange={e => {
+                       const val = e.target.value;
+                       const nums = val.split(',').map(v => parseInt(v.trim())).filter(n => !isNaN(n));
+                       setForm({
+                         ...form,
+                         panel6InboundId: val,
+                         panel6InboundIds: nums
+                       });
+                     }}
+                     dir="ltr"
+                     className="w-full px-3 py-2 border rounded-md text-xs font-mono bg-white"
+                     placeholder="آیدی گروه پاسارگاد ۲ (مثلاً 24 یا 24, 25)"
+                   />
+                   <span className="text-[10px] text-lime-700 self-center">در صورت خالی بودن از پیش‌فرض پنل استفاده می‌شود.</span>
+                 </div>
+               )}
+             </div>
+           )}
          </div>
 
-         <div className="mt-5 text-left flex justify-end gap-2">
+         <div className="mt-5 flex flex-col-reverse sm:flex-row justify-end gap-2">
             {editingProductId && (
-              <button onClick={cancelEdit} className="bg-slate-100 text-slate-700 hover:bg-slate-200 px-4 py-2 rounded-md font-semibold text-sm transition">
+              <button onClick={cancelEdit} className="w-full sm:w-auto bg-slate-100 text-slate-700 hover:bg-slate-200 px-4 py-2.5 rounded-lg font-semibold text-sm transition">
                 انصراف از ویرایش
               </button>
             )}
-            <button onClick={addProduct} className={`${editingProductId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white px-6 py-2 rounded-md font-semibold text-sm transition`}>
-               {editingProductId ? 'ذخیره تغییرات محصول' : 'ثبت و افزودن محصول'}
+            <button onClick={addProduct} className={`w-full sm:w-auto ${editingProductId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white px-6 py-2.5 rounded-lg font-bold text-sm transition shadow-sm`}>
+               {editingProductId ? '💾 ذخیره تغییرات محصول' : '➕ ثبت و افزودن محصول'}
             </button>
          </div>
        </div>
@@ -5013,6 +5656,37 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                  </div>
                )}
 
+               {/* Bulk Panel 6 groups */}
+               {panel6Inbounds.length > 0 && (
+                 <div>
+                   <label className="block text-xs font-semibold text-slate-700 mb-1">گروه‌های پنل ۶ (پاسارگاد ۲) برای محصولات انتخابی:</label>
+                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 p-2.5 bg-white rounded-lg border max-h-32 overflow-y-auto">
+                     {panel6Inbounds.map((ib: any) => {
+                       const isChecked = bulkPanel6Ids.includes(ib.id);
+                       return (
+                         <label key={ib.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                           <input
+                             type="checkbox"
+                             checked={isChecked}
+                             onChange={e => {
+                               let updated = [...bulkPanel6Ids];
+                               if (e.target.checked) {
+                                 if (!updated.includes(ib.id)) updated.push(ib.id);
+                               } else {
+                                 updated = updated.filter(id => id !== ib.id);
+                               }
+                               setBulkPanel6Ids(updated);
+                             }}
+                             className="rounded border-slate-300 text-lime-600"
+                           />
+                           <span>{ib.remark || ib.name} (ID: {ib.id})</span>
+                         </label>
+                       );
+                     })}
+                   </div>
+                 </div>
+               )}
+
                <div className="flex justify-end gap-2">
                  <button
                    onClick={async () => {
@@ -5037,6 +5711,10 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                          payload.panel5InboundIds = bulkPanel5Ids;
                          payload.panel5InboundId = bulkPanel5Ids[0];
                        }
+                       if (bulkPanel6Ids.length > 0) {
+                         payload.panel6InboundIds = bulkPanel6Ids;
+                         payload.panel6InboundId = bulkPanel6Ids[0];
+                       }
 
                        const res = await fetch('/api/products/bulk-update-inbounds', {
                          method: 'POST',
@@ -5050,6 +5728,7 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                          setBulkInboundIds([]);
                          setBulkRebeccaTags([]);
                          setBulkPanel5Ids([]);
+                         setBulkPanel6Ids([]);
                          setBulkComboPanels([]);
                          setBulkComboSubMode('');
                          alert('✅ تنظیمات محصولات با موفقیت به صورت گروهی تغییر یافت.');
@@ -5070,11 +5749,41 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
          </div>
        )}
 
-       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {products.map(p => {
+       {/* Quick Search & Category Filter for Mobile Convenience */}
+       {products.length > 0 && (
+         <div className="bg-white p-3 sm:p-4 rounded-xl border border-slate-200 shadow-xs mb-4 flex flex-col sm:flex-row gap-2">
+           <input
+             type="text"
+             value={productSearch}
+             onChange={e => setProductSearch(e.target.value)}
+             placeholder="🔍 جستجوی سریع نام محصول یا حجم..."
+             className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm bg-slate-50/70 focus:ring-2 focus:ring-indigo-500"
+           />
+           <select
+             value={filterCatId}
+             onChange={e => setFilterCatId(e.target.value)}
+             className="sm:w-52 px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold"
+           >
+             <option value="all">همه دسته‌ها ({products.length})</option>
+             {categories.map(c => (
+               <option key={c.id} value={String(c.id)}>{c.name}</option>
+             ))}
+           </select>
+         </div>
+       )}
+
+       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-6">
+          {products
+            .filter(p => {
+              const matchesCat = filterCatId === 'all' || String(p.categoryId || '') === filterCatId;
+              const q = productSearch.trim().toLowerCase();
+              const matchesQ = !q || String(p.name || '').toLowerCase().includes(q) || String(p.volumeGb || '').includes(q);
+              return matchesCat && matchesQ;
+            })
+            .map(p => {
             const panelType = p.panelType || 'sanaei';
             return (
-              <div key={p.id} className={`bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col hover:shadow-md transition ${p.disabled ? 'opacity-60' : ''}`}>
+              <div key={p.id} className={`bg-white border rounded-xl p-4 sm:p-6 shadow-sm flex flex-col hover:shadow-md transition ${editingProductId === p.id ? 'border-amber-400 ring-2 ring-amber-100' : 'border-slate-200'} ${p.disabled ? 'opacity-60' : ''}`}>
                  <div className="flex items-start justify-between mb-2 gap-2">
                    <h3 className={`text-base font-bold text-slate-900 ${p.disabled ? 'line-through text-slate-500' : ''}`}>
                      {p.name} {p.disabled && '(غیرفعال)'}
@@ -5149,6 +5858,16 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                        </span>
                      </div>
                    )}
+                   {hasPanelToken(panelType, 'panel6') && (
+                     <div className="flex justify-between pb-1 border-b">
+                       <span>گروه‌های پاسارگاد ۲ (پنل ۶):</span>
+                       <span className="font-bold text-lime-700 bg-lime-50 px-2 py-0.5 rounded text-[11px]">
+                         {p.panel6InboundIds && p.panel6InboundIds.length > 0
+                           ? p.panel6InboundIds.map((id: number) => `ID ${id}`).join(', ')
+                           : (p.panel6InboundId ? `ID ${p.panel6InboundId}` : 'پیشفرض')}
+                       </span>
+                     </div>
+                   )}
                    {hasPanelToken(panelType, 'mrocean') && (
                      <div className="flex justify-between pb-1 border-b">
                        <span>پنل مستر اوشن:</span>
@@ -5169,13 +5888,13 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
                    )}
                  </div>
                  <div className="flex gap-2 w-full mt-2">
-                    <button onClick={() => startEditProduct(p)} className="flex-1 py-1.5 flex items-center justify-center gap-1 text-amber-600 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md transition font-medium text-xs">
+                    <button onClick={() => startEditProduct(p)} className="flex-1 py-2.5 sm:py-1.5 flex items-center justify-center gap-1 text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg transition font-bold text-xs active:scale-95">
                       <Edit2 className="w-3.5 h-3.5" /> <span>ویرایش</span>
                     </button>
-                    <button onClick={() => toggleProductStatus(p)} className={`flex-1 py-1.5 flex items-center justify-center gap-1 ${p.disabled ? 'text-green-600 bg-green-50 border-green-200' : 'text-slate-600 bg-slate-50 border-slate-200'} border rounded-md transition font-medium text-xs`} title={p.disabled ? 'فعال کردن' : 'غیرفعال کردن'}>
+                    <button onClick={() => toggleProductStatus(p)} className={`flex-1 py-2.5 sm:py-1.5 flex items-center justify-center gap-1 ${p.disabled ? 'text-green-700 bg-green-50 border-green-300' : 'text-slate-700 bg-slate-50 border-slate-300'} border rounded-lg transition font-bold text-xs active:scale-95`} title={p.disabled ? 'فعال کردن' : 'غیرفعال کردن'}>
                       {p.disabled ? <CheckCircle className="w-3.5 h-3.5" /> : <Box className="w-3.5 h-3.5" />} <span>{p.disabled ? 'فعال' : 'غیرفعال'}</span>
                     </button>
-                    <button onClick={() => deleteProduct(p.id)} className="flex-1 py-1.5 flex items-center justify-center gap-1 text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md transition font-medium text-xs">
+                    <button onClick={() => deleteProduct(p.id)} className="flex-1 py-2.5 sm:py-1.5 flex items-center justify-center gap-1 text-red-700 bg-red-50 hover:bg-red-100 border border-red-300 rounded-lg transition font-bold text-xs active:scale-95">
                       <Trash2 className="w-3.5 h-3.5" /> <span>حذف</span>
                     </button>
                  </div>
@@ -5189,6 +5908,21 @@ function ProductsView({ isActive = true }: { isActive?: boolean }) {
             <div className="col-span-full bg-slate-100/50 text-slate-500 text-center p-12 rounded-xl border border-dashed">هنوز هیچ پکیجی ثبت نکرده‌اید. از بخش بالا پکیج جدید تعریف کنید.</div>
           )}
        </div>
+
+       {/* Floating Mobile Quick Create / Jump-to-Edit Button */}
+       <button
+         type="button"
+         onClick={() => {
+           if (!editingProductId) cancelEdit();
+           scrollToProductForm();
+         }}
+         className={`md:hidden fixed bottom-20 left-3.5 z-20 px-4 py-2.5 rounded-full text-white text-xs font-bold shadow-lg flex items-center gap-1.5 active:scale-95 transition ${
+           editingProductId ? 'bg-amber-600 shadow-amber-600/40' : 'bg-indigo-600 shadow-indigo-600/40'
+         }`}
+       >
+         {editingProductId ? <Edit2 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+         <span>{editingProductId ? 'بازگشت به ویرایش' : 'محصول جدید'}</span>
+       </button>
     </div>
   );
 }

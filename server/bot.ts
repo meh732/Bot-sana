@@ -5,6 +5,7 @@ import { rebecca } from './rebecca.js';
 import { mrocean } from './mrocean.js';
 import { panel4 } from './panel4.js';
 import { panel5 } from './panel5.js';
+import { panel6 } from './panel6.js';
 import { multiPanel, isComboPanelType, isComboPurchase, formatPurchaseLinksAndConfigsHtml, splitTelegramHtmlChunks } from './multiPanel.js';
 import { encryptData, decryptData } from './crypto.js';
 import fs from 'fs';
@@ -318,7 +319,7 @@ export async function executeSellerPortalPurchase(sellerChatId: number, productI
     user.totalSales = (user.totalSales || 0) + finalPrice;
   }
 
-  const finalSubUrl = clientResult.subUrl || clientResult.panel5SubUrl || clientResult.panel4SubUrl || clientResult.mroceanSubUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || '';
+  const finalSubUrl = clientResult.subUrl || clientResult.panel6SubUrl || clientResult.panel5SubUrl || clientResult.panel4SubUrl || clientResult.mroceanSubUrl || clientResult.sanaeiSubUrl || clientResult.rebeccaSubUrl || '';
 
   const newPurchase: any = {
     id: clientEmail,
@@ -343,6 +344,8 @@ export async function executeSellerPortalPurchase(sellerChatId: number, productI
     panel4Details: clientResult.panel4Details,
     panel5SubUrl: clientResult.panel5SubUrl,
     panel5Details: clientResult.panel5Details,
+    panel6SubUrl: clientResult.panel6SubUrl,
+    panel6Details: clientResult.panel6Details,
     panelUsernames: clientResult.panelUsernames,
     panelType: clientResult.panelType,
     volumeGb: volGb,
@@ -382,7 +385,7 @@ export async function executeSellerPortalPurchase(sellerChatId: number, productI
 
   if (bot) {
     const titleLabel = source === 'api' ? '🔌 <b>سفارش جدید از طریق وب‌سرویس API (ربات متصل همکار)</b>' : '🛍 <b>سفارش جدید از پورتال اختصاصی بی‌نام همکار</b>';
-    const mainLink = newPurchase.subUrl || newPurchase.panel5SubUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || '';
+    const mainLink = newPurchase.subUrl || newPurchase.panel6SubUrl || newPurchase.panel5SubUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || '';
     const notifyMsg = `${titleLabel}\n\n` +
       `📦 <b>پکیج:</b> ${newPurchase.name}\n` +
       `👤 <b>عنوان کانفیگ:</b> <code>${escapeHtml(customName || clientEmail)}</code>\n` +
@@ -484,6 +487,8 @@ export async function executeSellerCustomVolumePurchase(params: {
     panel4Details: clientResult.panel4Details,
     panel5SubUrl: clientResult.panel5SubUrl,
     panel5Details: clientResult.panel5Details,
+    panel6SubUrl: clientResult.panel6SubUrl,
+    panel6Details: clientResult.panel6Details,
     panelUsernames: clientResult.panelUsernames,
     panelType: clientResult.panelType,
     volumeGb: vol,
@@ -517,7 +522,7 @@ export async function executeSellerCustomVolumePurchase(params: {
     const headerMsg = source === 'api' 
       ? `🔌 <b>سفارش حجم دلخواه از طریق وب‌سرویس API (ربات متصل همکار)</b>`
       : `⚡ <b>سفارش حجم دلخواه همکار ثبت شد</b>`;
-    const mainLink = newPurchase.subUrl || newPurchase.panel5SubUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || '';
+    const mainLink = newPurchase.subUrl || newPurchase.panel6SubUrl || newPurchase.panel5SubUrl || newPurchase.panel4SubUrl || newPurchase.mroceanSubUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || '';
     const notifyMsg = `${headerMsg}\n\n` +
       `📦 <b>سرویس:</b> ${escapeHtml(newPurchase.name)}\n` +
       `📊 <b>حجم:</b> ${vol} گیگابایت (${dur} روز)\n` +
@@ -649,6 +654,7 @@ function getProductButtonText(user: any, p: any): string {
     let badge = '';
     if (p.panelType === 'all') badge = '🚀 ';
     else if (isComboPanelType(p.panelType)) badge = '⚡️ ';
+    else if (p.panelType === 'panel6') badge = '🛡️ ';
     else if (p.panelType === 'panel5') badge = '🛡️ ';
     else if (p.panelType === 'panel4') badge = '🔸 ';
     else if (p.panelType === 'mrocean') badge = '🌊 ';
@@ -978,7 +984,7 @@ export async function getPurchaseLiveUsedBytes(purchase: any): Promise<number> {
   const isCombo = isComboPurchase(purchase);
 
   // 1. Try querying live subscription URL if single-panel OR using unified sub URL
-  let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || '').trim();
+  let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.panel6SubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || '').trim();
   const canQueryLiveSubDirectly = !isCombo || (purchase.unifiedSubUrl && effectiveSubUrl === purchase.unifiedSubUrl);
   if (effectiveSubUrl && canQueryLiveSubDirectly) {
     if (effectiveSubUrl.includes('/sub/sub/')) {
@@ -992,12 +998,20 @@ export async function getPurchaseLiveUsedBytes(purchase: any): Promise<number> {
     } catch {}
   }
 
-  // Direct Panel 5 lookup fallback for single Panel 5 purchase
+  // Direct Panel 5 / Panel 6 lookup fallback for single purchases
   if (!isCombo && liveUsed <= 0 && (purchase.panelType === 'panel5' || purchase.panel5SubUrl) && purchase.id) {
     try {
       const p5User = await panel5.getClient(purchase.id);
       if (p5User && typeof p5User.totalUsed === 'number' && p5User.totalUsed > 0) {
         liveUsed = p5User.totalUsed;
+      }
+    } catch {}
+  }
+  if (!isCombo && liveUsed <= 0 && (purchase.panelType === 'panel6' || purchase.panel6SubUrl) && purchase.id) {
+    try {
+      const p6User = await panel6.getClient(purchase.id);
+      if (p6User && typeof p6User.totalUsed === 'number' && p6User.totalUsed > 0) {
+        liveUsed = p6User.totalUsed;
       }
     } catch {}
   }
@@ -1208,7 +1222,7 @@ async function sendServiceInfo(chatId: number, purchase: any) {
                         rebecca.extractSubToken(purchase.sanaeiSubUrl) || 
                         rebecca.extractSubToken(purchase.rebeccaSubUrl);
 
-    let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || '').trim();
+    let effectiveSubUrl = (purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.panel6SubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || '').trim();
     if (effectiveSubUrl.includes('/sub/sub/')) {
       effectiveSubUrl = effectiveSubUrl.replace(/\/sub\/sub\//g, '/sub/');
     }
@@ -1298,6 +1312,15 @@ async function sendServiceInfo(chatId: number, purchase: any) {
           const p5User = await panel5.getClient(purchase.id);
           if (p5User) {
             clientObj = p5User;
+          }
+        } catch (e) {}
+      }
+
+      if (!clientObj && (purchase.panelType === 'panel6' || purchase.panel6SubUrl) && purchase.id) {
+        try {
+          const p6User = await panel6.getClient(purchase.id);
+          if (p6User) {
+            clientObj = p6User;
           }
         } catch (e) {}
       }
@@ -1412,6 +1435,7 @@ async function sendServiceInfo(chatId: number, purchase: any) {
           pItem.rebeccaSubUrl = purchase.rebeccaSubUrl;
           if (purchase.panel4SubUrl) pItem.panel4SubUrl = purchase.panel4SubUrl;
           if (purchase.panel5SubUrl) pItem.panel5SubUrl = purchase.panel5SubUrl;
+          if (purchase.panel6SubUrl) pItem.panel6SubUrl = purchase.panel6SubUrl;
           if (purchase.perPanelUsedBytes) pItem.perPanelUsedBytes = purchase.perPanelUsedBytes;
           if (purchase.lastUsedBytes !== undefined) pItem.lastUsedBytes = purchase.lastUsedBytes;
           db.saveUser(currentUser);
@@ -1598,7 +1622,7 @@ async function sendServiceInfo(chatId: number, purchase: any) {
     let perPanelBreakdownLine = '';
     const pMap = clientObj?.perPanelUsedBytes || purchase.perPanelUsedBytes;
     if (isCombo && pMap && typeof pMap === 'object' && Object.keys(pMap).length > 1) {
-      const pLabels: Record<string, string> = { sanaei: 'سنایی', rebecca: 'ربکا', mrocean: 'اوشن', panel4: 'پنل۴', panel5: 'پاسارگاد' };
+      const pLabels: Record<string, string> = { sanaei: 'سنایی', rebecca: 'ربکا', mrocean: 'اوشن', panel4: 'پنل۴', panel5: 'پاسارگاد', panel6: 'پاسارگاد ۲' };
       const parts = Object.entries(pMap).map(([k, bytes]) => {
         const b = Number(bytes) || 0;
         const val = b >= 1024 * 1024 * 1024 ? `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB` : `${(b / (1024 * 1024)).toFixed(1)} MB`;
@@ -1628,27 +1652,28 @@ async function sendServiceInfo(chatId: number, purchase: any) {
 
     const caption = headerStats + linksText + footerGuide;
 
+    const safeActionRef = String(purchase.id || '').length <= 44 ? String(purchase.id) : String(purchase.id).slice(0, 44);
     const inlineButtons: any[] = [
       [
-        { text: '🔄 بروزرسانی وضعیت لحظه‌ای', callback_data: `refresh_service_${purchase.id}`, style: 'primary' },
-        { text: '⚙️ دریافت کانفیگ مستقیم', callback_data: `direct_configs_${purchase.id}`, style: 'primary' }
+        { text: '🔄 بروزرسانی وضعیت لحظه‌ای', callback_data: `refresh_service_${safeActionRef}`, style: 'primary' },
+        { text: '⚙️ دریافت کانفیگ مستقیم', callback_data: `direct_configs_${safeActionRef}`, style: 'primary' }
       ]
     ];
 
-    if (purchase.price > 0 && purchase.volumeGb > 0 && purchase.durationDays > 0) {
+    if (!purchase.isPayAsYouGo && !purchase.isCancelled) {
       inlineButtons.push([
-        { text: '♻️ تمدید سرویس', callback_data: `renew_service_${purchase.id}`, style: 'success' }
+        { text: '♻️ تمدید سرویس (ریست حجم و زمان)', callback_data: `renew_service_${safeActionRef}`, style: 'success' }
       ]);
     }
 
     inlineButtons.push([
-      { text: '🤫 ارسال بدون نام و برند (مخصوص مشتری)', callback_data: `clean_customer_msg_${purchase.id}`, style: 'primary' }
+      { text: '🤫 ارسال بدون نام و برند (مخصوص مشتری)', callback_data: `clean_customer_msg_${safeActionRef}`, style: 'primary' }
     ]);
 
     const currentUserObj = db.getUser(chatId);
     if (currentUserObj && currentUserObj.isSeller && !purchase.isCancelled) {
       inlineButtons.push([
-        { text: '🚫 توقف و ابطال کانفیگ', callback_data: `cancel_seller_cfg_${purchase.id}`, style: 'danger' }
+        { text: '🚫 توقف و ابطال کانفیگ', callback_data: `cancel_seller_cfg_${safeActionRef}`, style: 'danger' }
       ]);
     }
 
@@ -1727,7 +1752,7 @@ export async function sendCleanCustomerConfigMessage(chatId: number, purchase: a
     const cleanMessage = cleanHeader + subLinks + cleanFooter;
 
     let fullDeliveredViaPhoto = false;
-    const primarySubUrl = purchase.unifiedSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.mroceanSubUrl || purchase.panel4SubUrl || purchase.panel5SubUrl;
+    const primarySubUrl = purchase.unifiedSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || purchase.mroceanSubUrl || purchase.panel4SubUrl || purchase.panel5SubUrl || purchase.panel6SubUrl;
     if (primarySubUrl) {
       try {
         const buffer = await QRCode.toBuffer(primarySubUrl, { width: 450, margin: 2 });
@@ -2415,6 +2440,8 @@ async function _runInitBotInternal() {
         panel4Details: clientResult.panel4Details,
         panel5SubUrl: clientResult.panel5SubUrl,
         panel5Details: clientResult.panel5Details,
+        panel6SubUrl: clientResult.panel6SubUrl,
+        panel6Details: clientResult.panel6Details,
         panelUsernames: clientResult.panelUsernames,
         panelType: clientResult.panelType,
         volumeGb: volGb,
@@ -3267,19 +3294,159 @@ async function _runInitBotInternal() {
       case 'mrocean': return '🌊 فقط مستر اوشن (MR OCEAN)';
       case 'panel4': return '🔸 فقط پنل ۴ (Panel 4)';
       case 'panel5': return '🛡️ فقط پاسارگاد (پنل ۵)';
+      case 'panel6': return '🛡️ فقط پاسارگاد ۲ (پنل ۶)';
       case 'sanaei_rebecca':
       case 'both': return '🌐 سنایی + ربکا (دوگانه)';
       case 'sanaei_mrocean': return '🌐 سنایی + مستر اوشن';
       case 'rebecca_mrocean': return '🌐 ربکا + مستر اوشن';
       case 'sanaei_panel4': return '🌐 سنایی + پنل ۴';
       case 'sanaei_panel5': return '🌐 سنایی + پاسارگاد (پنل ۵)';
+      case 'sanaei_panel6': return '🌐 سنایی + پاسارگاد ۲ (پنل ۶)';
       case 'rebecca_panel4': return '🌐 ربکا + پنل ۴';
       case 'rebecca_panel5': return '🌐 ربکا + پاسارگاد (پنل ۵)';
+      case 'rebecca_panel6': return '🌐 ربکا + پاسارگاد ۲ (پنل ۶)';
       case 'mrocean_panel4': return '🌐 مستر اوشن + پنل ۴';
       case 'mrocean_panel5': return '🌐 مستر اوشن + پاسارگاد (پنل ۵)';
+      case 'mrocean_panel6': return '🌐 مستر اوشن + پاسارگاد ۲ (پنل ۶)';
       case 'panel4_panel5': return '🌐 پنل ۴ + پاسارگاد (پنل ۵)';
-      case 'all': return '🚀 همه ۵ پنل همزمان (سنایی + ربکا + مستر اوشن + پنل ۴ + پنل ۵)';
-      default: return mode && String(mode).includes('panel5') ? '🛡️ پاسارگاد (پنل ۵) + ترکیبی' : '🔵 فقط سنایی (X-UI)';
+      case 'panel4_panel6': return '🌐 پنل ۴ + پاسارگاد ۲ (پنل ۶)';
+      case 'panel5_panel6': return '🌐 پاسارگاد + پاسارگاد ۲';
+      case 'all': return '🚀 همه ۶ پنل همزمان (سنایی + ربکا + مستر اوشن + پنل ۴ + پاسارگاد + پاسارگاد ۲)';
+      default:
+        if (mode && String(mode).includes('panel6')) return '🛡️ پاسارگاد ۲ (پنل ۶) + ترکیبی';
+        if (mode && String(mode).includes('panel5')) return '🛡️ پاسارگاد (پنل ۵) + ترکیبی';
+        return '🔵 فقط سنایی (X-UI)';
+    }
+  };
+
+  const sendPurchasesListPage = async (
+    chatId: number,
+    page: number = 0,
+    isSellerSales: boolean = false,
+    editMessageId?: number
+  ) => {
+    try {
+      const userObj = db.getUser(chatId);
+      if (!userObj) {
+        await bot!.sendMessage(chatId, '❌ اطلاعات حساب کاربری شما یافت نشد. لطفاً دستور /start را ارسال نمایید.');
+        return;
+      }
+
+      const rawList = Array.isArray(userObj.purchases) ? userObj.purchases : [];
+      const activePurchases = rawList
+        .filter((p: any) => p && !p.isDeleted)
+        .slice()
+        .sort((a: any, b: any) => {
+          const ta = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+          const tb = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+          const safeA = Number.isFinite(ta) ? ta : 0;
+          const safeB = Number.isFinite(tb) ? tb : 0;
+          return safeB - safeA;
+        });
+
+      if (activePurchases.length === 0) {
+        const emptyText = isSellerSales
+          ? '📭 شما هنوز هیچ فروش یا کانفیگ فعالی ثبت نکرده‌اید.'
+          : '❌ شما هنوز هیچ خرید یا سرویسی در ربات ثبت نکرده‌اید.';
+        await bot!.sendMessage(chatId, emptyText, {
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '🛒 خرید سرویس جدید', callback_data: 'back_to_main_menu' }]
+            ]
+          }
+        }).catch(() => {});
+        return;
+      }
+
+      const PAGE_SIZE = 6;
+      const totalPages = Math.max(1, Math.ceil(activePurchases.length / PAGE_SIZE));
+      const safePage = Math.max(0, Math.min(Number(page) || 0, totalPages - 1));
+      const start = safePage * PAGE_SIZE;
+      const slice = activePurchases.slice(start, start + PAGE_SIZE);
+
+      const headerTitle = isSellerSales
+        ? '📊 <b>لیست فروش‌ها و کانفیگ‌های همکار</b>'
+        : '📋 <b>لیست خریدها و سرویس‌های من</b>';
+      let msgText =
+        `${headerTitle}\n` +
+        `📦 تعداد کل: <b>${activePurchases.length}</b> سرویس | 📄 صفحه <b>${safePage + 1}</b> از <b>${totalPages}</b>\n\n`;
+
+      const inlineKeyboard: any[][] = [];
+
+      slice.forEach((p: any, idx: number) => {
+        const num = start + idx + 1;
+        const isCombo = isComboPurchase(p);
+        const typeBadge = isCombo ? '⚡️ ترکیبی' : '🔹';
+        const rawName = String(p.name || p.customName || `سرویس ${num}`);
+        const shortName = rawName.length > 42 ? rawName.slice(0, 42) + '…' : rawName;
+        const rawId = String(p.id || p.subId || num);
+        const safeRef = rawId.length <= 44 ? rawId : rawId.slice(0, 44);
+        const volText = p.isPayAsYouGo ? 'PAYG' : `${Number(p.volumeGb) || 0} GB`;
+        const durText = p.isPayAsYouGo ? 'نامحدود' : `${Number(p.durationDays) || 0} روز`;
+
+        let statusText = '🟢 فعال';
+        if (p.isCancelled) statusText = '🚫 ابطال‌شده';
+        else if (p.comboQuotaStopped) statusText = '⛔ متوقف (اتمام حجم ترکیبی)';
+        else if (p.disabled) statusText = '🔴 غیرفعال';
+
+        let dateStr = 'نامشخص';
+        if (p.createdAt) {
+          const d = new Date(p.createdAt);
+          if (!isNaN(d.getTime())) {
+            try {
+              dateStr = d.toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran' });
+            } catch {
+              dateStr = d.toLocaleDateString('fa-IR');
+            }
+          }
+        }
+
+        msgText +=
+          `<b>${num}.</b> ${typeBadge} <b>${escapeHtml(shortName)}</b>\n` +
+          `├ 🆔 <code>${escapeHtml(rawId.length > 26 ? rawId.slice(0, 26) + '…' : rawId)}</code> | ${statusText}\n` +
+          `└ 📊 ${volText} | ⏳ ${durText} | 📅 ${dateStr}\n\n`;
+
+        const row: any[] = [
+          { text: `🔍 جزئیات (${num})`, callback_data: `resend_link_${safeRef}`, style: 'primary' }
+        ];
+        if (!p.isPayAsYouGo && !p.isCancelled) {
+          row.push({ text: `♻️ تمدید (${num})`, callback_data: `renew_service_${safeRef}`, style: 'success' });
+        }
+        inlineKeyboard.push(row);
+      });
+
+      if (totalPages > 1) {
+        const prefix = isSellerSales ? 'seller_sales_page_' : 'user_purchases_page_';
+        const navRow: any[] = [];
+        if (safePage > 0) {
+          navRow.push({ text: '◀️ صفحه قبل', callback_data: `${prefix}${safePage - 1}` });
+        }
+        navRow.push({ text: `صفحه ${safePage + 1} از ${totalPages}`, callback_data: `${prefix}${safePage}` });
+        if (safePage < totalPages - 1) {
+          navRow.push({ text: 'صفحه بعد ▶️', callback_data: `${prefix}${safePage + 1}` });
+        }
+        inlineKeyboard.push(navRow);
+      }
+
+      const sendOpts: any = {
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+        reply_markup: { inline_keyboard: inlineKeyboard }
+      };
+
+      if (editMessageId) {
+        try {
+          await bot!.editMessageText(msgText, { chat_id: chatId, message_id: editMessageId, ...sendOpts });
+          return;
+        } catch {
+          // Fall back to sending a fresh message if edit is rejected by Telegram
+        }
+      }
+
+      await bot!.sendMessage(chatId, msgText, sendOpts);
+    } catch (err: any) {
+      console.error('[Bot] sendPurchasesListPage error:', err?.message || err);
+      await bot!.sendMessage(chatId, '❌ خطا در نمایش لیست سرویس‌ها. لطفاً مجدداً تلاش کنید.').catch(() => {});
     }
   };
 
@@ -3299,13 +3466,17 @@ async function _runInitBotInternal() {
           ],
           [
             { text: `${currentMode === 'panel4' ? '🔘' : '⚪️'} فقط پنل ۴`, callback_data: 'admin_set_mode_panel4' },
-            { text: `${currentMode === 'panel5' ? '🔘' : '⚪️'} فقط پاسارگاد (پنل ۵)`, callback_data: 'admin_set_mode_panel5' },
-            { text: `${currentMode === 'sanaei_rebecca' || currentMode === 'both' ? '🔘' : '⚪️'} سنایی + ربکا`, callback_data: 'admin_set_mode_sanaei_rebecca' }
+            { text: `${currentMode === 'panel5' ? '🔘' : '⚪️'} فقط پاسارگاد (۵)`, callback_data: 'admin_set_mode_panel5' },
+            { text: `${currentMode === 'panel6' ? '🔘' : '⚪️'} فقط پاسارگاد ۲ (۶)`, callback_data: 'admin_set_mode_panel6' }
           ],
           [
+            { text: `${currentMode === 'sanaei_rebecca' || currentMode === 'both' ? '🔘' : '⚪️'} سنایی + ربکا`, callback_data: 'admin_set_mode_sanaei_rebecca' },
             { text: `${currentMode === 'sanaei_panel4' ? '🔘' : '⚪️'} سنایی + پنل ۴`, callback_data: 'admin_set_mode_sanaei_panel4' },
-            { text: `${currentMode === 'sanaei_panel5' ? '🔘' : '⚪️'} سنایی + پنل ۵`, callback_data: 'admin_set_mode_sanaei_panel5' },
-            { text: `${currentMode === 'all' ? '🔘' : '⚪️'} 🚀 همه ۵ پنل همزمان`, callback_data: 'admin_set_mode_all' }
+            { text: `${currentMode === 'sanaei_panel5' ? '🔘' : '⚪️'} سنایی + پنل ۵`, callback_data: 'admin_set_mode_sanaei_panel5' }
+          ],
+          [
+            { text: `${currentMode === 'sanaei_panel6' ? '🔘' : '⚪️'} سنایی + پاسارگاد ۲`, callback_data: 'admin_set_mode_sanaei_panel6' },
+            { text: `${currentMode === 'all' ? '🔘' : '⚪️'} 🚀 همه ۶ پنل همزمان`, callback_data: 'admin_set_mode_all' }
           ],
           [
             { text: '🔵 تنظیمات سنایی (X-UI)', callback_data: 'admin_panel_menu' },
@@ -3316,12 +3487,13 @@ async function _runInitBotInternal() {
             { text: '🔸 تنظیمات پنل ۴ (Panel 4)', callback_data: 'admin_panel4_menu' }
           ],
           [
-            { text: '🛡️ تنظیمات پاسارگاد (Panel 5)', callback_data: 'admin_panel5_menu' }
+            { text: '🛡️ تنظیمات پاسارگاد (پنل ۵)', callback_data: 'admin_panel5_menu' },
+            { text: '🛡️ تنظیمات پاسارگاد ۲ (پنل ۶)', callback_data: 'admin_panel6_menu' }
           ],
           [{ text: '🎁 هدیه/تست رایگان', callback_data: 'admin_test_menu' }, { text: '💳 شماره کارت پرداخت', callback_data: 'admin_card_menu' }],
           [{ text: '📦 مدیریت محصولات', callback_data: 'admin_products_menu' }, { text: '🎟 کدهای تخفیف', callback_data: 'admin_coupons_menu' }],
           [{ text: '👥 مدیریت جامع کاربران و همکاران', callback_data: 'admin_users_menu' }],
-          [{ text: '🌐 آمار کاربران آنلاین پنل‌ها (۵ پنل)', callback_data: 'admin_online_users_all' }],
+          [{ text: '🌐 آمار کاربران آنلاین پنل‌ها (۶ پنل)', callback_data: 'admin_online_users_all' }],
           [{ text: '📊 گزارش فروش و کاربران (امروز)', callback_data: 'admin_daily_report' }],
           [{ text: '📢 ارسال پیام همگانی', callback_data: 'admin_broadcast' }, { text: '📞 پشتیبانی', callback_data: 'admin_set_support_id' }],
           [{ text: '⚙️ تنظیمات بکاپ خودکار', callback_data: 'admin_auto_backup_menu' }],
@@ -3331,7 +3503,7 @@ async function _runInitBotInternal() {
     });
   };
 
-  const sendOnlineUsersMenu = async (chatId: number, targetPanel: 'all' | 'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5' = 'all', editMessageId?: number) => {
+  const sendOnlineUsersMenu = async (chatId: number, targetPanel: 'all' | 'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5' | 'panel6' = 'all', editMessageId?: number) => {
     try {
       const waitMsg = editMessageId ? null : await bot!.sendMessage(chatId, '⏳ در حال واکشی آمار زنده و وضعیت آنلاین کاربران از سرورها...');
       const targetMsgId = editMessageId || waitMsg?.message_id;
@@ -3359,6 +3531,9 @@ async function _runInitBotInternal() {
           `🛡️ <b>پنل ۵ (پاسارگاد / PasarGuard):</b>\n` +
           `▫️ آنلاین: <b>${onlineStats.panel5.onlineCount}</b> نفر\n` +
           `▫️ کل کاربران: ${onlineStats.panel5.totalUsers} اکانت\n\n` +
+          `🛡️ <b>پنل ۶ (پاسارگاد ۲ / PasarGuard 2):</b>\n` +
+          `▫️ آنلاین: <b>${onlineStats.panel6.onlineCount}</b> نفر\n` +
+          `▫️ کل کاربران: ${onlineStats.panel6.totalUsers} اکانت\n\n` +
           `💡 <i>جهت مشاهده لیست نام و جزئیات افراد آنلاین در هر سرور، از دکمه‌های زیر استفاده فرمایید:</i>`;
 
         inline_keyboard = [
@@ -3376,6 +3551,9 @@ async function _runInitBotInternal() {
           ],
           [
             { text: `🛡️ لیست آنلاین‌های پاسارگاد (${onlineStats.panel5.onlineCount} نفر)`, callback_data: 'admin_online_panel5' }
+          ],
+          [
+            { text: `🛡️ لیست آنلاین‌های پاسارگاد ۲ (${onlineStats.panel6.onlineCount} نفر)`, callback_data: 'admin_online_panel6' }
           ],
           [
             { text: '🔄 بروزرسانی زنده', callback_data: 'admin_online_users_all' },
@@ -3492,6 +3670,28 @@ async function _runInitBotInternal() {
         inline_keyboard = [
           [
             { text: '🔄 بروزرسانی پنل ۵', callback_data: 'admin_online_panel5' },
+            { text: '🔙 بازگشت به آمار کل پنل‌ها', callback_data: 'admin_online_users_all' }
+          ]
+        ];
+      } else if (targetPanel === 'panel6') {
+        const users = onlineStats.panel6.users || [];
+        text = `🛡️ <b>لیست کاربران آنلاین در پنل ۶ (پاسارگاد ۲ / PasarGuard 2)</b>:\n\n` +
+          `▫️ تعداد آنلاین فعلی: <b>${onlineStats.panel6.onlineCount}</b> نفر\n` +
+          `▫️ کل کاربران ثبت‌شده: <b>${onlineStats.panel6.totalUsers}</b> اکانت\n\n`;
+
+        if (users.length === 0) {
+          text += `❌ در حال حاضر هیچ کاربری در پنل ۶ آنلاین نیست یا اتصالی ثبت نشده است.\n`;
+        } else {
+          users.forEach((u: any, idx: number) => {
+            const email = u.email || u.username || 'کاربر';
+            const lastOnStr = u.lastOnline ? ` (آخرین اتصال: ${escapeHtml(u.lastOnline)})` : '';
+            text += `<b>${idx + 1}-</b> 👤 <code>${escapeHtml(email)}</code>${lastOnStr}\n`;
+          });
+        }
+
+        inline_keyboard = [
+          [
+            { text: '🔄 بروزرسانی پنل ۶', callback_data: 'admin_online_panel6' },
             { text: '🔙 بازگشت به آمار کل پنل‌ها', callback_data: 'admin_online_users_all' }
           ]
         ];
@@ -3678,6 +3878,36 @@ async function _runInitBotInternal() {
     });
   };
 
+  const sendPanel6ConnectionMenu = async (chatId: number) => {
+    const state = db.getState();
+    const p6 = state.panel6 || {};
+    const isEnabled = p6.enabled !== false;
+    const msg = `🛡️ <b>اطلاعات و تنظیمات پنل ۶ (پاسارگاد ۲ / PasarGuard 2)</b>:\n\n` +
+      `🔘 وضعیت پنل: <b>${isEnabled ? "✅ فعال" : "❌ غیرفعال"}</b>\n` +
+      `🔗 آدرس پنل: <code>${escapeHtml(p6.url || "❌ تنظیم نشده")}</code>\n` +
+      `👤 نام کاربری: <code>${escapeHtml(p6.username || "❌ تنظیم نشده")}</code>\n` +
+      `🔑 رمز عبور ورود: <code>${p6.password ? "******" : "❌ تنظیم نشده"}</code>\n` +
+      `🗝 کلید API Key: <code>${p6.apiKey ? "✅ ثبت شده (مخفی)" : "❌ تنظیم نشده"}</code>\n` +
+      `📡 گروه پیش‌فرض (Group ID): <code>${escapeHtml(String(p6.inboundId || (p6.inboundIds && p6.inboundIds[0]) || "خودکار (اولین گروه)"))}</code>\n` +
+      `🌐 آدرس پایه سابسکریپشن: <code>${escapeHtml(p6.subUrlBase || "پیش‌فرض سرور")}</code>\n\n` +
+      `جهت ویرایش هر بخش، تست اتصال، مشاهده گروه‌ها و سهمیه ترافیک اپراتور از گزینه‌های زیر استفاده نمایید:`;
+
+    bot!.sendMessage(chatId, msg, {
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: isEnabled ? "🔴 غیرفعال کردن پنل ۶" : "🟢 فعال کردن پنل ۶", callback_data: "toggle_p6_enable" }],
+          [{ text: "🔗 تغییر آدرس پنل ۶", callback_data: "set_p6_url" }, { text: "👤 تغییر نام کاربری", callback_data: "set_p6_user" }],
+          [{ text: "🔑 تغییر رمز عبور", callback_data: "set_p6_pass" }, { text: "🗝 تغییر API Key", callback_data: "set_p6_apikey" }],
+          [{ text: "📡 تغییر شناسه گروه پیش‌فرض", callback_data: "set_p6_inbound" }, { text: "🌐 تغییر آدرس سابسکریپشن", callback_data: "set_p6_suburl" }],
+          [{ text: "🔄 تست آنلاین اتصال پنل ۶", callback_data: "test_p6_conn" }, { text: "📡 مشاهده گروه‌های پنل ۶", callback_data: "view_p6_inbounds" }],
+          [{ text: "📊 آمار و سهمیه ترافیک اپراتور پاسارگاد ۲", callback_data: "view_p6_stats" }],
+          [{ text: "🔙 بازگشت به منوی ادمین", callback_data: "admin_main" }]
+        ]
+      }
+    });
+  };
+
   const sendTestSettingsMenu = (chatId: number) => {
     const state = db.getState();
     const statusText = state.freeTestEnabled !== false ? '✅ فعال' : '❌ غیرفعال';
@@ -3716,7 +3946,10 @@ async function _runInitBotInternal() {
           [
             { text: `${selectedTokens.includes('panel4') ? '✅' : '⬜️'} پنل ۴`, callback_data: 'admin_toggle_test_panel_panel4' },
             { text: `${selectedTokens.includes('panel5') ? '✅' : '⬜️'} پاسارگاد (۵)`, callback_data: 'admin_toggle_test_panel_panel5' },
-            { text: `${testPanel === 'all' ? '🔘' : '🚀'} همه ۵ پنل`, callback_data: 'admin_set_test_panel_all' }
+            { text: `${selectedTokens.includes('panel6') ? '✅' : '⬜️'} پاسارگاد ۲ (۶)`, callback_data: 'admin_toggle_test_panel_panel6' }
+          ],
+          [
+            { text: `${testPanel === 'all' ? '🔘' : '🚀'} همه ۶ پنل`, callback_data: 'admin_set_test_panel_all' }
           ],
           [
             { text: `🗂️ انتخاب گروه محصول: ${useCatMode ? '✅ فعال' : '❌ غیرفعال'}`, callback_data: 'admin_toggle_test_by_categories' }
@@ -4159,7 +4392,7 @@ async function _runInitBotInternal() {
     const isStandardMenuText = [
       'خرید سرویس', 'خرید سرویس همکار', 'سفارش با حجم دلخواه', 'سفارش حجم دلخواه', 'تست رایگان', 'اکانت تست',
       'پروفایل و موجودی', 'پروفایل', 'موجودی', 'شارژ حساب', 'افزایش موجودی',
-      'لیست خریدهای من', 'خریدهای من', 'سرویس‌های من', 'لیست خریدهای من',
+      'لیست خریدهای من', 'خریدهای من', 'سرویس‌های من', 'سرویس های من', 'سرویسها', 'سرویس‌ها', 'لیست سرویس',
       'زیرمجموعه‌گیری', 'معرفی به دوستان', 'پشتیبانی',
       'پنل همکار (فروشنده)', 'پنل همکار', 'پنل مدیریت',
       'وضعیت بدهی و اعتبار همکار', 'بدهی و سقف اعتبار همکار', 'لیست فروش‌های من',
@@ -4871,6 +5104,66 @@ async function _runInitBotInternal() {
         db.updateState({ panel5: state.panel5 });
         bot!.sendMessage(chatId, `✅ شناسه گروه پیش‌فرض پنل ۵ به <code>${val}</code> تنظیم شد.`, { parse_mode: 'HTML' });
         await sendPanel5ConnectionMenu(chatId);
+        return;
+      }
+      if (sessionType === 'set_p6_url') {
+        state.panel6 = state.panel6 || {};
+        state.panel6.url = text.trim();
+        db.updateState({ panel6: state.panel6 });
+        panel6.invalidateCaches();
+        bot!.sendMessage(chatId, `✅ آدرس پنل ۶ (پاسارگاد ۲) با موفقیت به <code>${escapeHtml(text.trim())}</code> تغییر یافت.`, { parse_mode: 'HTML' });
+        await sendPanel6ConnectionMenu(chatId);
+        return;
+      }
+      if (sessionType === 'set_p6_user') {
+        state.panel6 = state.panel6 || {};
+        state.panel6.username = text.trim();
+        db.updateState({ panel6: state.panel6 });
+        panel6.invalidateCaches();
+        bot!.sendMessage(chatId, '✅ نام کاربری پنل ۶ (پاسارگاد ۲) با موفقیت ذخیره شد.');
+        await sendPanel6ConnectionMenu(chatId);
+        return;
+      }
+      if (sessionType === 'set_p6_pass') {
+        state.panel6 = state.panel6 || {};
+        state.panel6.password = text.trim();
+        db.updateState({ panel6: state.panel6 });
+        panel6.invalidateCaches();
+        bot!.sendMessage(chatId, '✅ رمز عبور پنل ۶ (پاسارگاد ۲) با موفقیت ذخیره شد.');
+        await sendPanel6ConnectionMenu(chatId);
+        return;
+      }
+      if (sessionType === 'set_p6_apikey') {
+        state.panel6 = state.panel6 || {};
+        state.panel6.apiKey = text.trim() === '0' ? '' : text.trim();
+        db.updateState({ panel6: state.panel6 });
+        panel6.invalidateCaches();
+        bot!.sendMessage(chatId, '✅ کلید API Key پنل ۶ (پاسارگاد ۲) با موفقیت بروزرسانی شد.');
+        await sendPanel6ConnectionMenu(chatId);
+        return;
+      }
+      if (sessionType === 'set_p6_suburl') {
+        state.panel6 = state.panel6 || {};
+        state.panel6.subUrlBase = text.trim() === '0' ? '' : text.trim();
+        db.updateState({ panel6: state.panel6 });
+        panel6.invalidateCaches();
+        bot!.sendMessage(chatId, `✅ آدرس پایه سابسکریپشن پنل ۶ (پاسارگاد ۲) با موفقیت بروزرسانی شد.`);
+        await sendPanel6ConnectionMenu(chatId);
+        return;
+      }
+      if (sessionType === 'set_p6_inbound') {
+        const val = parseInt(text.trim());
+        if (isNaN(val) || val <= 0) {
+          bot!.sendMessage(chatId, '❌ شناسه گروه پنل ۶ باید یک عدد صحیح مثبت باشد (مثلاً 24).');
+          await sendPanel6ConnectionMenu(chatId);
+          return;
+        }
+        state.panel6 = state.panel6 || {};
+        state.panel6.inboundId = val;
+        state.panel6.inboundIds = [val];
+        db.updateState({ panel6: state.panel6 });
+        bot!.sendMessage(chatId, `✅ شناسه گروه پیش‌فرض پنل ۶ به <code>${val}</code> تنظیم شد.`, { parse_mode: 'HTML' });
+        await sendPanel6ConnectionMenu(chatId);
         return;
       }
       if (sessionType === 'set_p_inbound') {
@@ -5619,6 +5912,9 @@ async function _runInitBotInternal() {
           if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
             parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
           }
+          if ((!parsed.panel6 || !parsed.panel6.url) && currentDbState.panel6 && currentDbState.panel6.url) {
+            parsed.panel6 = { ...currentDbState.panel6, ...parsed.panel6 };
+          }
           
           for (const u of parsed.users) {
             if (u && u.isSeller && u.sellerBot && u.sellerBot.botToken && isValidTelegramBotToken(u.sellerBot.botToken)) {
@@ -5717,6 +6013,7 @@ async function _runInitBotInternal() {
             rebeccaInboundTags: selectedOption.rebeccaInboundTags,
             panel4InboundIds: selectedOption.panel4InboundIds,
             panel5InboundIds: selectedOption.panel5InboundIds,
+            panel6InboundIds: selectedOption.panel6InboundIds,
             limitIp: 1
           },
           customName: clientEmail
@@ -5742,6 +6039,8 @@ async function _runInitBotInternal() {
           panel4Details: clientResult.panel4Details,
           panel5SubUrl: clientResult.panel5SubUrl,
           panel5Details: clientResult.panel5Details,
+          panel6SubUrl: clientResult.panel6SubUrl,
+          panel6Details: clientResult.panel6Details,
           panelUsernames: clientResult.panelUsernames,
           panelType: clientResult.panelType,
           volumeGb: volGb,
@@ -5929,30 +6228,7 @@ async function _runInitBotInternal() {
     if (cleanText === '📋 لیست فروش‌های من' || text.includes('لیست فروش')) {
       const userObj = db.getUser(chatId);
       if (!userObj || !userObj.isSeller) return;
-      const userPurchases = (userObj.purchases || []).filter((p: any) => !p.isDeleted);
-      if (userPurchases.length === 0) {
-        bot!.sendMessage(chatId, '❌ شما هنوز هیچ فروش/خریدی ثبت نکرده‌اید.');
-      } else {
-        let msgReply = `📋 <b>لیست کل فروش‌ها و کانفیگ‌های ساخته شده توسط شما:</b>\n\n`;
-        const inlineKeyboard: any[] = [];
-        userPurchases.forEach((p: any, idx: number) => {
-          const volStr = p.isPayAsYouGo ? 'نامحدود (PAYG)' : (p.volumeGb ? `${p.volumeGb} گیگابایت` : 'نامحدود');
-          const durStr = p.isPayAsYouGo ? 'نامحدود' : (p.durationDays ? `${p.durationDays} روز` : 'نامحدود');
-          msgReply += `💎 <b>${idx + 1}- سرویس: ${escapeHtml(p.name || 'کانفیگ')}</b>\n` +
-            `▫️ شناسه: <code>${escapeHtml(String(p.id))}</code>\n` +
-            `▫️ حجم: ${volStr} | مدت: ${durStr}\n` +
-            `📅 تاریخ: ${new Date(p.createdAt).toLocaleDateString('fa-IR')}\n` +
-            `----------------------------------\n`;
-          inlineKeyboard.push([{ text: `🔍 استعلام حجم، زمان و لینک ساب (${idx + 1})`, callback_data: `resend_link_${p.id}` }]);
-        });
-
-        bot!.sendMessage(chatId, msgReply, {
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: inlineKeyboard
-          }
-        });
-      }
+      await sendPurchasesListPage(chatId, 0, true);
       return;
     }
 
@@ -6062,33 +6338,21 @@ async function _runInitBotInternal() {
       return;
     }
 
-    if (cleanText === 'لیست خریدهای من' || cleanText === 'لیست خریدهای' || text.includes('لیست خرید')) {
-      const userObj = db.getUser(chatId);
-      if (!userObj) return;
-      const userPurchases = (userObj.purchases || []).filter((p: any) => !p.isDeleted);
-      if (userPurchases.length === 0) {
-        bot!.sendMessage(chatId, '❌ شما هنوز هیچ خریدی در ربات ثبت نکرده‌اید.');
-      } else {
-        let msgReply = `📋 <b>لیست سرویس‌ها و خریدهای شما:</b>\n\n`;
-        const inlineKeyboard: any[] = [];
-        userPurchases.forEach((p: any, idx: number) => {
-          const volStr = p.isPayAsYouGo ? 'نامحدود (PAYG)' : (p.volumeGb ? `${p.volumeGb} گیگابایت` : 'نامحدود');
-          const durStr = p.isPayAsYouGo ? 'نامحدود' : (p.durationDays ? `${p.durationDays} روز` : 'نامحدود');
-          msgReply += `💎 <b>${idx + 1}- سرویس: ${escapeHtml(p.name || 'کانفیگ')}</b>\n` +
-            `▫️ شناسه: <code>${escapeHtml(String(p.id))}</code>\n` +
-            `▫️ حجم: ${volStr} | مدت: ${durStr}\n` +
-            `📅 تاریخ: ${new Date(p.createdAt).toLocaleDateString('fa-IR')}\n` +
-            `----------------------------------\n`;
-          inlineKeyboard.push([{ text: `🔍 استعلام حجم، زمان و لینک ساب (${idx + 1})`, callback_data: `resend_link_${p.id}` }]);
-        });
-
-        bot!.sendMessage(chatId, msgReply, {
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: inlineKeyboard
-          }
-        });
-      }
+    if (
+      cleanText === 'لیست خریدهای من' ||
+      cleanText === 'لیست خریدهای' ||
+      cleanText === 'خریدهای من' ||
+      cleanText === 'سرویس‌های من' ||
+      cleanText === 'سرویس های من' ||
+      cleanText === 'سرویسها' ||
+      cleanText === 'سرویس‌ها' ||
+      cleanText === 'سرویس های فعال' ||
+      text.includes('لیست خرید') ||
+      text.includes('لیست سرویس') ||
+      text.includes('سرویس‌های من') ||
+      text.includes('سرویس های من')
+    ) {
+      await sendPurchasesListPage(chatId, 0, false);
       return;
     }
 
@@ -6178,6 +6442,9 @@ async function _runInitBotInternal() {
             }
             if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
               parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
+            }
+            if ((!parsed.panel6 || !parsed.panel6.url) && currentDbState.panel6 && currentDbState.panel6.url) {
+              parsed.panel6 = { ...currentDbState.panel6, ...parsed.panel6 };
             }
 
             for (const u of parsed.users) {
@@ -6369,6 +6636,7 @@ async function _runInitBotInternal() {
             rebeccaInboundTags: selectedOption.rebeccaInboundTags,
             panel4InboundIds: selectedOption.panel4InboundIds,
             panel5InboundIds: selectedOption.panel5InboundIds,
+            panel6InboundIds: selectedOption.panel6InboundIds,
             limitIp: 1
           },
           customName: clientEmail
@@ -6392,6 +6660,8 @@ async function _runInitBotInternal() {
           panel4Details: clientResult.panel4Details,
           panel5SubUrl: clientResult.panel5SubUrl,
           panel5Details: clientResult.panel5Details,
+          panel6SubUrl: clientResult.panel6SubUrl,
+          panel6Details: clientResult.panel6Details,
           panelUsernames: clientResult.panelUsernames,
           panelType: clientResult.panelType,
           volumeGb: volGb,
@@ -7120,6 +7390,190 @@ async function _runInitBotInternal() {
       return;
     }
 
+    if (data === 'admin_set_mode_panel6') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      db.updateState({ activePanelMode: 'panel6' });
+      answerQuery({ text: 'حالت پنل فعال به فقط پاسارگاد ۲ (پنل ۶) تغییر یافت' });
+      sendAdminMainMenu(chatId);
+      return;
+    }
+
+    if (data === 'admin_set_mode_sanaei_panel6') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      db.updateState({ activePanelMode: 'sanaei_panel6' });
+      answerQuery({ text: 'حالت پنل فعال به سنایی + پاسارگاد ۲ (پنل ۶) تغییر یافت' });
+      sendAdminMainMenu(chatId);
+      return;
+    }
+
+    if (data === 'admin_panel6_menu') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      await sendPanel6ConnectionMenu(chatId);
+      answerQuery();
+      return;
+    }
+
+    if (data === 'toggle_p6_enable') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      const p6 = state.panel6 || {};
+      p6.enabled = p6.enabled === false ? true : false;
+      db.updateState({ panel6: p6 });
+      panel6.invalidateCaches();
+      answerQuery({ text: p6.enabled ? 'پنل ۶ (پاسارگاد ۲) فعال شد' : 'پنل ۶ (پاسارگاد ۲) غیرفعال شد' });
+      await sendPanel6ConnectionMenu(chatId);
+      return;
+    }
+
+    if (data === 'set_p6_url') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p6_url');
+      bot!.sendMessage(chatId, '🔗 لطفاً آدرس کامل پنل ۶ (پاسارگاد ۲) را ارسال فرمایید:\n\nمثال: <code>https://example.com/dashboard/</code>', { parse_mode: 'HTML' });
+      answerQuery();
+      return;
+    }
+
+    if (data === 'set_p6_user') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p6_user');
+      bot!.sendMessage(chatId, '👤 لطفاً نام کاربری ورود به پنل ۶ (پاسارگاد ۲) را ارسال کنید:');
+      answerQuery();
+      return;
+    }
+
+    if (data === 'set_p6_pass') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p6_pass');
+      bot!.sendMessage(chatId, '🔑 لطفاً رمز عبور ورود به پنل ۶ (پاسارگاد ۲) را ارسال کنید:');
+      answerQuery();
+      return;
+    }
+
+    if (data === 'set_p6_apikey') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p6_apikey');
+      bot!.sendMessage(chatId, '🗝 لطفاً کلید API Key پنل ۶ (پاسارگاد ۲) را ارسال کنید (یا برای پاک کردن عدد 0 را بفرستید):');
+      answerQuery();
+      return;
+    }
+
+    if (data === 'set_p6_suburl') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p6_suburl');
+      bot!.sendMessage(chatId, '🌐 لطفاً آدرس پایه لینک سابسکریپشن پنل ۶ را ارسال کنید (یا برای استفاده از پیش‌فرض پنل عدد 0 را بفرستید):');
+      answerQuery();
+      return;
+    }
+
+    if (data === 'set_p6_inbound') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      adminSession.set(chatId, 'set_p6_inbound');
+      bot!.sendMessage(chatId, '📡 لطفاً شناسه عددی گروه پیش‌فرض در پنل ۶ (مثلاً 24) را ارسال کنید:');
+      answerQuery();
+      return;
+    }
+
+    if (data === 'test_p6_conn') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      bot!.sendMessage(chatId, '⏳ در حال تست آنلاین اتصال و احراز هویت در پنل ۶ (پاسارگاد ۲)...');
+      try {
+        const testRes = await panel6.testConnection();
+        if (testRes.success) {
+          bot!.sendMessage(chatId, `✅ <b>اتصال به پنل ۶ (پاسارگاد ۲) برقرار است!</b>\n\n🔹 ${escapeHtml(testRes.message)}`, { parse_mode: 'HTML' });
+        } else {
+          bot!.sendMessage(chatId, `❌ <b>خطا در اتصال به پنل ۶ (پاسارگاد ۲):</b>\n\n<code>${escapeHtml(testRes.message || 'عدم دریافت پاسخ')}</code>`, { parse_mode: 'HTML' });
+        }
+      } catch (err: any) {
+        bot!.sendMessage(chatId, `❌ خطا در بررسی اتصال پنل ۶: ${escapeHtml(err.message || String(err))}`);
+      }
+      answerQuery();
+      return;
+    }
+
+    if (data === 'view_p6_inbounds') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      bot!.sendMessage(chatId, '⏳ در حال واکشی لیست گروه‌های پنل ۶ (پاسارگاد ۲)...');
+      try {
+        const list = await panel6.getInbounds(undefined, true);
+        if (!list || list.length === 0) {
+          bot!.sendMessage(chatId, '⚠️ هیچ گروه فعالی یافت نشد.');
+        } else {
+          let txt = `📡 <b>گروه‌های فعال در پنل ۶ - پاسارگاد ۲ (${list.length} مورد):</b>\n\n`;
+          list.forEach((ib: any) => {
+            txt += `🆔 شناسه (Group ID): <code>${escapeHtml(String(ib.id))}</code>\n🏷 نام گروه: <b>${escapeHtml(String(ib.remark || ib.name))}</b>\n------------------------\n`;
+          });
+          bot!.sendMessage(chatId, txt, { parse_mode: 'HTML' });
+        }
+      } catch (err: any) {
+        bot!.sendMessage(chatId, `❌ خطا در دریافت گروه‌های پنل ۶: ${escapeHtml(err.message || String(err))}`);
+      }
+      answerQuery();
+      return;
+    }
+
+    if (data === 'view_p6_stats') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      bot!.sendMessage(chatId, '⏳ در حال دریافت آمار سیستم و سهمیه اپراتور پنل ۶ (پاسارگاد ۲)...');
+      try {
+        const [adm, sys] = await Promise.all([panel6.getAdminInfo(), panel6.getSystemStats()]);
+        const usedGb = adm?.used_traffic ? (adm.used_traffic / (1024 ** 3)).toFixed(2) : '0';
+        const limitGb = adm?.data_limit ? (adm.data_limit / (1024 ** 3)).toFixed(2) : null;
+        const remGb = (adm?.data_limit && adm?.used_traffic !== undefined)
+          ? Math.max(0, (adm.data_limit - adm.used_traffic) / (1024 ** 3)).toFixed(2)
+          : null;
+        const msg = `📊 <b>وضعیت اپراتور و سرور پاسارگاد ۲ (پنل ۶)</b>:\n\n` +
+          `👤 <b>اکانت اپراتور:</b> <code>${escapeHtml(adm?.username || '-')}</code>\n` +
+          `📊 <b>مصرف کل اپراتور:</b> <b>${usedGb} GB</b>${limitGb ? ` از <b>${limitGb} GB</b> (باقیمانده: <b>${remGb} GB</b>)` : ''}\n` +
+          `👥 <b>کاربران کل:</b> <code>${sys?.total_user ?? adm?.total_users ?? 0}</code>\n` +
+          `🟢 <b>آنلاین فعلی:</b> <code>${sys?.online_users ?? 0}</code> | <b>فعال:</b> <code>${sys?.active_users ?? 0}</code> | <b>در انتظار (On-Hold):</b> <code>${sys?.on_hold_users ?? 0}</code>\n` +
+          `⏳ <b>منقضی:</b> <code>${sys?.expired_users ?? 0}</code> | <b>حجم تمام‌شده:</b> <code>${sys?.limited_users ?? 0}</code>\n` +
+          `🔧 <b>نسخه هسته پاسارگاد ۲:</b> <code>${escapeHtml(sys?.version || '-')}</code>`;
+        bot!.sendMessage(chatId, msg, { parse_mode: 'HTML' });
+      } catch (err: any) {
+        bot!.sendMessage(chatId, `❌ خطا در دریافت آمار پنل ۶: ${escapeHtml(err.message || String(err))}`);
+      }
+      answerQuery();
+      return;
+    }
+
     if (data === 'admin_panel4_menu') {
       if (!isAdmin) {
         answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
@@ -7494,6 +7948,16 @@ async function _runInitBotInternal() {
       }
       answerQuery({ text: '⏳ در حال واکشی آمار پنل ۵ (پاسارگاد)...' });
       await sendOnlineUsersMenu(chatId, 'panel5', query.message?.message_id);
+      return;
+    }
+
+    if (data === 'admin_online_panel6') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      answerQuery({ text: '⏳ در حال واکشی آمار پنل ۶ (پاسارگاد ۲)...' });
+      await sendOnlineUsersMenu(chatId, 'panel6', query.message?.message_id);
       return;
     }
 
@@ -7910,6 +8374,14 @@ async function _runInitBotInternal() {
       return;
     }
 
+    if (data === 'admin_online_panel6') {
+      if (isAdmin) {
+        await sendOnlineUsersMenu(chatId, 'panel6', query.message?.message_id);
+      }
+      answerQuery();
+      return;
+    }
+
     if (data === 'seller_detailed_report') {
       const userObj = db.getUser(chatId);
       if (userObj && userObj.isSeller) {
@@ -8160,6 +8632,17 @@ async function _runInitBotInternal() {
       return;
     }
 
+    if (data === 'admin_set_test_panel_panel6') {
+      if (!isAdmin) {
+        answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
+        return;
+      }
+      db.updateState({ freeTestPanel: 'panel6' });
+      answerQuery({ text: 'سرور تست رایگان به پاسارگاد ۲ (پنل ۶) تنظیم شد' });
+      sendTestSettingsMenu(chatId);
+      return;
+    }
+
     if (data === 'admin_set_test_panel_sanaei_rebecca') {
       if (!isAdmin) {
         answerQuery({ text: '⛔️ شما دسترسی مدیریت ندارید.', show_alert: true });
@@ -8199,7 +8682,7 @@ async function _runInitBotInternal() {
         return;
       }
       db.updateState({ freeTestPanel: 'all' });
-      answerQuery({ text: 'سرور تست رایگان به همه ۵ پنل همزمان تنظیم شد' });
+      answerQuery({ text: 'سرور تست رایگان به همه ۶ پنل همزمان تنظیم شد' });
       sendTestSettingsMenu(chatId);
       return;
     }
@@ -8431,32 +8914,22 @@ async function _runInitBotInternal() {
     }
 
     if (data === 'user_purchases_list') {
-      const currentUser = db.getUser(chatId) || user;
-      const userPurchases = (currentUser.purchases || []).filter((p: any) => !p.isDeleted);
-      if (userPurchases.length === 0) {
-        bot!.sendMessage(chatId, '❌ شما هنوز هیچ خریدی در ربات ثبت نکرده‌اید.');
-      } else {
-        let msg = `📋 <b>لیست سرویس‌ها و خریدهای شما:</b>\n\n`;
-        const inlineKeyboard: any[] = [];
-        userPurchases.forEach((p: any, idx: number) => {
-          const volStr = p.isPayAsYouGo ? 'نامحدود (PAYG)' : (p.volumeGb ? `${p.volumeGb} گیگابایت` : 'نامحدود');
-          const durStr = p.isPayAsYouGo ? 'نامحدود' : (p.durationDays ? `${p.durationDays} روز` : 'نامحدود');
-          msg += `💎 <b>${idx + 1}- سرویس: ${escapeHtml(p.name || 'کانفیگ')}</b>\n` +
-            `▫️ شناسه: <code>${escapeHtml(String(p.id))}</code>\n` +
-            `▫️ حجم: ${volStr} | مدت: ${durStr}\n` +
-            `📅 تاریخ: ${new Date(p.createdAt).toLocaleDateString('fa-IR')}\n` +
-            `----------------------------------\n`;
-          inlineKeyboard.push([{ text: `🔍 استعلام حجم، زمان و لینک ساب (${idx + 1})`, callback_data: `resend_link_${p.id}` }]);
-        });
-
-        bot!.sendMessage(chatId, msg, {
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: inlineKeyboard
-          }
-        });
-      }
       answerQuery();
+      await sendPurchasesListPage(chatId, 0, false);
+      return;
+    }
+
+    if (data && data.startsWith('user_purchases_page_')) {
+      const pageNum = parseInt(data.replace('user_purchases_page_', ''), 10) || 0;
+      answerQuery();
+      await sendPurchasesListPage(chatId, pageNum, false, query.message?.message_id);
+      return;
+    }
+
+    if (data && data.startsWith('seller_sales_page_')) {
+      const pageNum = parseInt(data.replace('seller_sales_page_', ''), 10) || 0;
+      answerQuery();
+      await sendPurchasesListPage(chatId, pageNum, true, query.message?.message_id);
       return;
     }
 
@@ -8465,11 +8938,15 @@ async function _runInitBotInternal() {
       const currentUser = db.getUser(chatId) || user;
       const userPurchases = currentUser?.purchases || [];
       
+      const pLower = String(purchaseId).trim().toLowerCase();
       let purchase = userPurchases.find((p: any) => 
-        String(p.id).trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
-        (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase()) ||
-        (p.subUrl && p.subUrl.includes(purchaseId)) ||
-        (p.name && String(p.name).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
+        p && !p.isDeleted && (
+          String(p.id || '').trim().toLowerCase() === pLower ||
+          String(p.id || '').trim().toLowerCase().startsWith(pLower) ||
+          (p.subId && String(p.subId).trim().toLowerCase() === pLower) ||
+          (p.subUrl && p.subUrl.includes(purchaseId)) ||
+          (p.name && String(p.name).trim().toLowerCase() === pLower)
+        )
       );
 
       if (!purchase && !isNaN(Number(purchaseId))) {
@@ -8483,10 +8960,13 @@ async function _runInitBotInternal() {
         const allUsers = db.getState().users || [];
         for (const u of allUsers) {
           const found = (u.purchases || []).find((p: any) => 
-            String(p.id).trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
-            (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase()) ||
-            (p.subUrl && p.subUrl.includes(purchaseId)) ||
-            (p.name && String(p.name).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
+            p && !p.isDeleted && (
+              String(p.id || '').trim().toLowerCase() === pLower ||
+              String(p.id || '').trim().toLowerCase().startsWith(pLower) ||
+              (p.subId && String(p.subId).trim().toLowerCase() === pLower) ||
+              (p.subUrl && p.subUrl.includes(purchaseId)) ||
+              (p.name && String(p.name).trim().toLowerCase() === pLower)
+            )
           );
           if (found) {
             purchase = found;
@@ -8509,11 +8989,15 @@ async function _runInitBotInternal() {
       const purchaseId = data.replace('refresh_service_', '');
       const currentUser = db.getUser(chatId) || user;
       const userPurchases = currentUser?.purchases || [];
+      const pLower = String(purchaseId).trim().toLowerCase();
       let purchase = userPurchases.find((p: any) => 
-        String(p.id).trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
-        (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase()) ||
-        (p.subUrl && p.subUrl.includes(purchaseId)) ||
-        (p.name && String(p.name).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
+        p && !p.isDeleted && (
+          String(p.id || '').trim().toLowerCase() === pLower ||
+          String(p.id || '').trim().toLowerCase().startsWith(pLower) ||
+          (p.subId && String(p.subId).trim().toLowerCase() === pLower) ||
+          (p.subUrl && p.subUrl.includes(purchaseId)) ||
+          (p.name && String(p.name).trim().toLowerCase() === pLower)
+        )
       );
       if (!purchase && !isNaN(Number(purchaseId))) {
         const idx = parseInt(purchaseId, 10);
@@ -8526,10 +9010,13 @@ async function _runInitBotInternal() {
         const allUsers = db.getState().users || [];
         for (const u of allUsers) {
           const found = (u.purchases || []).find((p: any) => 
-            String(p.id).trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
-            (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase()) ||
-            (p.subUrl && p.subUrl.includes(purchaseId)) ||
-            (p.name && String(p.name).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
+            p && !p.isDeleted && (
+              String(p.id || '').trim().toLowerCase() === pLower ||
+              String(p.id || '').trim().toLowerCase().startsWith(pLower) ||
+              (p.subId && String(p.subId).trim().toLowerCase() === pLower) ||
+              (p.subUrl && p.subUrl.includes(purchaseId)) ||
+              (p.name && String(p.name).trim().toLowerCase() === pLower)
+            )
           );
           if (found) {
             purchase = found;
@@ -8552,11 +9039,15 @@ async function _runInitBotInternal() {
       const purchaseId = data.replace('clean_customer_msg_', '').replace('clean_msg_', '');
       const currentUser = db.getUser(chatId) || user;
       const userPurchases = currentUser?.purchases || [];
+      const pLower = String(purchaseId).trim().toLowerCase();
       let purchase = userPurchases.find((p: any) => 
-        String(p.id).trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
-        (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase()) ||
-        (p.subUrl && p.subUrl.includes(purchaseId)) ||
-        (p.name && String(p.name).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
+        p && !p.isDeleted && (
+          String(p.id || '').trim().toLowerCase() === pLower ||
+          String(p.id || '').trim().toLowerCase().startsWith(pLower) ||
+          (p.subId && String(p.subId).trim().toLowerCase() === pLower) ||
+          (p.subUrl && p.subUrl.includes(purchaseId)) ||
+          (p.name && String(p.name).trim().toLowerCase() === pLower)
+        )
       );
       if (!purchase && !isNaN(Number(purchaseId))) {
         const idx = parseInt(purchaseId, 10);
@@ -8569,10 +9060,13 @@ async function _runInitBotInternal() {
         const allUsers = db.getState().users || [];
         for (const u of allUsers) {
           const found = (u.purchases || []).find((p: any) => 
-            String(p.id).trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
-            (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase()) ||
-            (p.subUrl && p.subUrl.includes(purchaseId)) ||
-            (p.name && String(p.name).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
+            p && !p.isDeleted && (
+              String(p.id || '').trim().toLowerCase() === pLower ||
+              String(p.id || '').trim().toLowerCase().startsWith(pLower) ||
+              (p.subId && String(p.subId).trim().toLowerCase() === pLower) ||
+              (p.subUrl && p.subUrl.includes(purchaseId)) ||
+              (p.name && String(p.name).trim().toLowerCase() === pLower)
+            )
           );
           if (found) {
             purchase = found;
@@ -8595,11 +9089,15 @@ async function _runInitBotInternal() {
       const purchaseId = data.replace('direct_configs_', '');
       const currentUser = db.getUser(chatId) || user;
       const userPurchases = currentUser?.purchases || [];
+      const pLower = String(purchaseId).trim().toLowerCase();
       let purchase = userPurchases.find((p: any) => 
-        String(p.id).trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
-        (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase()) ||
-        (p.subUrl && p.subUrl.includes(purchaseId)) ||
-        (p.name && String(p.name).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
+        p && !p.isDeleted && (
+          String(p.id || '').trim().toLowerCase() === pLower ||
+          String(p.id || '').trim().toLowerCase().startsWith(pLower) ||
+          (p.subId && String(p.subId).trim().toLowerCase() === pLower) ||
+          (p.subUrl && p.subUrl.includes(purchaseId)) ||
+          (p.name && String(p.name).trim().toLowerCase() === pLower)
+        )
       );
       if (!purchase && !isNaN(Number(purchaseId))) {
         const idx = parseInt(purchaseId, 10);
@@ -8612,10 +9110,13 @@ async function _runInitBotInternal() {
         const allUsers = db.getState().users || [];
         for (const u of allUsers) {
           const found = (u.purchases || []).find((p: any) => 
-            String(p.id).trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
-            (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase()) ||
-            (p.subUrl && p.subUrl.includes(purchaseId)) ||
-            (p.name && String(p.name).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
+            p && !p.isDeleted && (
+              String(p.id || '').trim().toLowerCase() === pLower ||
+              String(p.id || '').trim().toLowerCase().startsWith(pLower) ||
+              (p.subId && String(p.subId).trim().toLowerCase() === pLower) ||
+              (p.subUrl && p.subUrl.includes(purchaseId)) ||
+              (p.name && String(p.name).trim().toLowerCase() === pLower)
+            )
           );
           if (found) {
             purchase = found;
@@ -8624,7 +9125,7 @@ async function _runInitBotInternal() {
         }
       }
 
-      const effectiveSubUrl = purchase?.unifiedSubUrl || purchase?.sanaeiSubUrl || purchase?.rebeccaSubUrl || purchase?.mroceanSubUrl || purchase?.panel4SubUrl || purchase?.panel5SubUrl || purchase?.subUrl;
+      const effectiveSubUrl = purchase?.unifiedSubUrl || purchase?.sanaeiSubUrl || purchase?.rebeccaSubUrl || purchase?.mroceanSubUrl || purchase?.panel4SubUrl || purchase?.panel5SubUrl || purchase?.panel6SubUrl || purchase?.subUrl;
       if (!purchase || !effectiveSubUrl) {
         answerQuery({ text: '❌ سرویس یافت نشد' });
         bot!.sendMessage(chatId, '❌ لینک ساب برای این سرویس یافت نشد.');
@@ -8667,9 +9168,11 @@ async function _runInitBotInternal() {
       }
 
       const userPurchases = currentUser.purchases || [];
+      const pLower = String(purchaseId).trim().toLowerCase();
       const purchase = userPurchases.find((p: any) => 
-        String(p.id).trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
-        (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
+        String(p.id || '').trim().toLowerCase() === pLower ||
+        String(p.id || '').trim().toLowerCase().startsWith(pLower) ||
+        (p.subId && String(p.subId).trim().toLowerCase() === pLower)
       );
 
       if (!purchase) {
@@ -8739,17 +9242,21 @@ async function _runInitBotInternal() {
       return;
     }
 
-    if (data && data.startsWith('renew_service_')) {
+    if (data && (data.startsWith('renew_service_') || data.startsWith('renew_confirm_'))) {
       if (!user) return;
-      const purchaseId = data.replace('renew_service_', '');
+      const isConfirm = data.startsWith('renew_confirm_');
+      const purchaseId = data.replace(isConfirm ? 'renew_confirm_' : 'renew_service_', '');
       const currentUser = db.getUser(chatId) || user;
       const userPurchases = currentUser?.purchases || [];
-      let purchase = userPurchases.find((p: any) => 
-        String(p.id).trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
-        (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase()) ||
-        (p.subUrl && p.subUrl.includes(purchaseId)) ||
-        (p.name && String(p.name).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
-      );
+      const matchesPurchase = (p: any) =>
+        p && !p.isDeleted && (
+          String(p.id || '').trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
+          String(p.id || '').trim().toLowerCase().startsWith(String(purchaseId).trim().toLowerCase()) ||
+          (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase()) ||
+          (p.subUrl && p.subUrl.includes(purchaseId)) ||
+          (p.name && String(p.name).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
+        );
+      let purchase = userPurchases.find(matchesPurchase);
       let purchaseOwner = currentUser;
 
       if (!purchase && !isNaN(Number(purchaseId))) {
@@ -8762,12 +9269,7 @@ async function _runInitBotInternal() {
       if (!purchase) {
         const allUsers = db.getState().users || [];
         for (const u of allUsers) {
-          const found = (u.purchases || []).find((p: any) => 
-            String(p.id).trim().toLowerCase() === String(purchaseId).trim().toLowerCase() ||
-            (p.subId && String(p.subId).trim().toLowerCase() === String(purchaseId).trim().toLowerCase()) ||
-            (p.subUrl && p.subUrl.includes(purchaseId)) ||
-            (p.name && String(p.name).trim().toLowerCase() === String(purchaseId).trim().toLowerCase())
-          );
+          const found = (u.purchases || []).find(matchesPurchase);
           if (found) {
             purchase = found;
             purchaseOwner = u;
@@ -8782,44 +9284,87 @@ async function _runInitBotInternal() {
         return;
       }
 
+      const renewVol = Number(purchase.volumeGb) > 0 ? Number(purchase.volumeGb) : 10;
+      const renewDays = Number(purchase.durationDays) > 0 ? Number(purchase.durationDays) : 30;
+      const isCombo = isComboPurchase(purchase);
+      const finalPrice = isAdmin ? 0 : Math.max(0, Number(purchase.price) || 0);
+      const safeRef = String(purchase.id || '').length <= 46 ? String(purchase.id) : String(purchase.id).slice(0, 46);
+
+      if (!isConfirm) {
+        answerQuery();
+        const comboNote = isCombo ? '\n🌐 <b>نوع سرویس:</b> ترکیبی (حجم و زمان <b>تمام پنل‌های عضو</b> همزمان ریست و تمدید می‌شود)' : '';
+        const priceNote = isAdmin
+          ? 'رایگان (دسترسی مدیریت)'
+          : `${finalPrice.toLocaleString()} تومان`;
+        await bot!.sendMessage(
+          chatId,
+          `♻️ <b>تایید تمدید سرویس</b>\n\n` +
+          `📦 <b>سرویس:</b> ${escapeHtml(purchase.name || 'کانفیگ')}\n` +
+          `🆔 <b>شناسه:</b> <code>${escapeHtml(String(purchase.id))}</code>${comboNote}\n\n` +
+          `📊 <b>حجم جدید (مصرف صفر می‌شود):</b> <b>${renewVol} GB</b>\n` +
+          `⏳ <b>مدت جدید (از امروز):</b> <b>${renewDays} روز</b>\n` +
+          `💰 <b>هزینه تمدید:</b> <b>${priceNote}</b>\n\n` +
+          `آیا مایل به تمدید فوری این سرویس هستید؟`,
+          {
+            parse_mode: 'HTML',
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: '✅ بله، تمدید و ریست حجم و زمان', callback_data: `renew_confirm_${safeRef}`, style: 'success' }],
+                [{ text: '🔙 انصراف و بازگشت', callback_data: `resend_link_${safeRef}`, style: 'danger' }]
+              ]
+            } as any
+          }
+        );
+        return;
+      }
+
       answerQuery({ text: '⏳ در حال تمدید سرویس...' });
 
-      const finalPrice = purchase.price;
-
-      if (!user.isSeller) {
-        if ((user.balance || 0) < finalPrice) {
-          bot!.sendMessage(chatId, `❌ موجودی شما برای تمدید این سرویس کافی نیست.\n\nقیمت: ${finalPrice.toLocaleString()} تومان\nموجودی شما: ${(user.balance || 0).toLocaleString()} تومان`, {
-            reply_markup: {
-              inline_keyboard: [[{ text: '💳 شارژ حساب (کارت به کارت)', callback_data: 'user_deposit_flow' }]]
+      if (!isAdmin && finalPrice > 0) {
+        if (!currentUser.isSeller) {
+          if ((currentUser.balance || 0) < finalPrice) {
+            bot!.sendMessage(chatId, `❌ موجودی شما برای تمدید این سرویس کافی نیست.\n\nقیمت: ${finalPrice.toLocaleString()} تومان\nموجودی شما: ${(currentUser.balance || 0).toLocaleString()} تومان`, {
+              reply_markup: {
+                inline_keyboard: [[{ text: '💳 شارژ حساب (کارت به کارت)', callback_data: 'user_deposit_flow' }]]
+              }
+            });
+            return;
+          }
+        } else {
+          if (!isSellerUnlimitedLimit(currentUser)) {
+            const debtLimit = currentUser.debtLimit !== undefined && currentUser.debtLimit > 0 ? currentUser.debtLimit : 1000000;
+            if ((currentUser.debt || 0) + finalPrice > debtLimit) {
+              bot!.sendMessage(chatId, `❌ سقف اعتبار شما برای تمدید کافی نیست.\n\nبدهی فعلی: ${(currentUser.debt || 0).toLocaleString()} تومان\nسقف اعتبار: ${debtLimit.toLocaleString()} تومان`);
+              return;
             }
-          });
-          return;
-        }
-      } else {
-        if (!isSellerUnlimitedLimit(user)) {
-          const debtLimit = user.debtLimit !== undefined && user.debtLimit > 0 ? user.debtLimit : 1000000;
-          if ((user.debt || 0) + finalPrice > debtLimit) {
-             bot!.sendMessage(chatId, `❌ سقف اعتبار شما برای ثبت فروش جدید کافی نیست.\n\nبدهی فعلی: ${(user.debt || 0).toLocaleString()} تومان\nسقف اعتبار: ${debtLimit.toLocaleString()} تومان`);
-             return;
           }
         }
       }
 
-      bot!.sendMessage(chatId, '⏳ در حال تمدید سرویس در سرور... لطفا شکیبا باشید.');
+      await bot!.sendMessage(chatId, isCombo
+        ? '⏳ در حال ریست حجم و تمدید همزمان در <b>همه پنل‌های سرویس ترکیبی</b>... لطفا چند لحظه شکیبا باشید.'
+        : '⏳ در حال ریست حجم و تمدید سرویس در سرور... لطفا شکیبا باشید.',
+        { parse_mode: 'HTML' }
+      );
 
       try {
-        await multiPanel.renewClient(purchase, purchase.volumeGb, purchase.durationDays);
+        await multiPanel.renewClient(purchase, renewVol, renewDays);
 
-        if (!user.isSeller) {
-          user.balance = (user.balance || 0) - finalPrice;
-        } else {
-          user.debt = (user.debt || 0) + finalPrice;
-          user.debtVolume = (user.debtVolume || 0) + Number(purchase.volumeGb || 0);
-          user.totalSales = (user.totalSales || 0) + finalPrice;
+        if (!isAdmin && finalPrice > 0) {
+          if (!currentUser.isSeller) {
+            currentUser.balance = (currentUser.balance || 0) - finalPrice;
+          } else {
+            currentUser.debt = (currentUser.debt || 0) + finalPrice;
+            currentUser.debtVolume = (currentUser.debtVolume || 0) + renewVol;
+            currentUser.totalSales = (currentUser.totalSales || 0) + finalPrice;
+          }
         }
-        
+
         // Update purchase state on successful renewal
-        purchase.createdAt = new Date().toISOString();
+        const nowIso = new Date().toISOString();
+        purchase.volumeGb = renewVol;
+        purchase.durationDays = renewDays;
+        purchase.createdAt = nowIso;
         purchase.lastUsedBytes = 0;
         purchase.baseSettledBytes = 0;
         purchase.disabled = false;
@@ -8829,42 +9374,42 @@ async function _runInitBotInternal() {
         purchase.warnedData = false;
         purchase.warnedTime = false;
         purchase.perPanelUsedBytes = undefined;
-        if (purchase.durationDays && purchase.durationDays > 0) {
-          purchase.expiryDate = new Date(Date.now() + purchase.durationDays * 86400000).toISOString();
-        }
+        purchase.expiryDate = new Date(Date.now() + renewDays * 86400000).toISOString();
 
-        // Record transaction in ledger for accounting and statement reports
-        recordUserTransaction(user, {
+        recordUserTransaction(currentUser, {
           type: 'purchase',
           amount: finalPrice,
           direction: 'debit',
-          description: `تمدید ${purchase.name} (${purchase.volumeGb || 0} GB / ${purchase.durationDays || 0} روز)`,
+          description: `تمدید ${purchase.name} (${renewVol} GB / ${renewDays} روز)${isAdmin ? ' [مدیریت]' : ''}`,
           configName: purchase.name,
-          volumeGb: purchase.volumeGb || 0,
-          balanceAfter: user.balance,
-          debtAfter: user.debt,
-          createdAt: purchase.createdAt
+          volumeGb: renewVol,
+          balanceAfter: currentUser.balance,
+          debtAfter: currentUser.debt,
+          createdAt: nowIso
         });
 
-        db.saveUser(user);
-        if (purchaseOwner && purchaseOwner.chatId !== user.chatId) {
+        db.saveUser(currentUser);
+        if (purchaseOwner && purchaseOwner.chatId !== currentUser.chatId) {
           db.saveUser(purchaseOwner);
         }
+        db.saveImmediate();
 
-        let finalMsg = `🎉 <b>تمدید سرویس با موفقیت انجام شد!</b>\n\n` +
+        let finalMsg = `🎉 <b>تمدید سرویس با موفقیت کامل انجام شد!</b>\n\n` +
           `📦 <b>سرویس:</b> ${escapeHtml(purchase.name || 'کانفیگ')}\n` +
-          `▫️ حجم مصرفی با موفقیت صفر گردید و اعتبار زمانی تمدید شد.\n` +
-          `▫️ مبلغ پرداختی: <b>${finalPrice.toLocaleString()}</b> تومان\n\n`;
-        if (user.isSeller) {
-           finalMsg += `📉 <b>بدهی جدید شما:</b> ${(user.debt || 0).toLocaleString()} تومان\n`;
-        } else {
-           finalMsg += `💰 <b>موجودی جدید:</b> ${user.balance.toLocaleString()} تومان\n`;
+          `▫️ حجم مصرفی${isCombo ? ' در تمام پنل‌ها' : ''} صفر شد (${renewVol} GB جدید).\n` +
+          `▫️ اعتبار زمانی به مدت <b>${renewDays} روز</b> از امروز تمدید شد.\n` +
+          `▫️ مبلغ: <b>${isAdmin ? 'رایگان (مدیریت)' : `${finalPrice.toLocaleString()} تومان`}</b>\n\n`;
+        if (!isAdmin && finalPrice > 0) {
+          if (currentUser.isSeller) {
+            finalMsg += `📉 <b>بدهی جدید شما:</b> ${(currentUser.debt || 0).toLocaleString()} تومان\n`;
+          } else {
+            finalMsg += `💰 <b>موجودی جدید:</b> ${(currentUser.balance || 0).toLocaleString()} تومان\n`;
+          }
         }
         await bot!.sendMessage(chatId, finalMsg, { parse_mode: 'HTML' });
         await sendServiceInfo(chatId, purchase);
-
       } catch (err: any) {
-        bot!.sendMessage(chatId, `❌ خطای تمدید: ${err.message}`);
+        bot!.sendMessage(chatId, `❌ <b>خطای تمدید:</b>\n${escapeHtml(err?.message || 'خطای نامشخص')}`, { parse_mode: 'HTML' });
       }
       return;
     }

@@ -21,6 +21,7 @@ import { multiPanel, isComboPurchase, formatPurchaseLinksAndConfigsHtml, splitTe
 import { rebecca } from './rebecca.js';
 import { xui } from './xui.js';
 import { panel5 } from './panel5.js';
+import { panel6 } from './panel6.js';
 import {
   getEffectiveFreeTestOptions,
   getBuyerTestQuotaInfo,
@@ -763,10 +764,17 @@ class ResellerBotManager {
       p.panelType === 'sanaei_panel5' ||
       p.panelType === 'rebecca_panel5' ||
       p.panelType === 'mrocean_panel5' ||
-      p.panelType === 'panel4_panel5'
+      p.panelType === 'panel4_panel5' ||
+      p.panelType === 'sanaei_panel6' ||
+      p.panelType === 'rebecca_panel6' ||
+      p.panelType === 'mrocean_panel6' ||
+      p.panelType === 'panel4_panel6' ||
+      p.panelType === 'panel5_panel6' ||
+      (typeof p.panelType === 'string' && p.panelType.includes('_'))
     ) {
       return '⚡️ ';
     }
+    if (p.panelType === 'panel6') return '🛡️ ';
     if (p.panelType === 'panel5') return '🛡️ ';
     if (p.panelType === 'panel4') return '🔸 ';
     if (p.panelType === 'mrocean') return '🌊 ';
@@ -808,7 +816,8 @@ class ResellerBotManager {
                 p.rebeccaSubUrl === order.deliveredSubUrl ||
                 p.mroceanSubUrl === order.deliveredSubUrl ||
                 p.panel4SubUrl === order.deliveredSubUrl ||
-                p.panel5SubUrl === order.deliveredSubUrl))
+                p.panel5SubUrl === order.deliveredSubUrl ||
+                p.panel6SubUrl === order.deliveredSubUrl))
         );
       }
 
@@ -845,6 +854,7 @@ class ResellerBotManager {
         purchase.mroceanSubUrl ||
         purchase.panel4SubUrl ||
         purchase.panel5SubUrl ||
+        purchase.panel6SubUrl ||
         order?.deliveredSubUrl ||
         ''
       ).trim();
@@ -936,6 +946,26 @@ class ResellerBotManager {
                 total: p5Cl.total || 0,
                 expiryTime: p5Cl.expiryTime || 0,
                 enable: p5Cl.enable
+              };
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (!clientObj && (purchase.panel6Details?.username || purchase.panel6SubUrl || purchase.panelType === 'panel6')) {
+        try {
+          const p6Name = purchase.panel6Details?.username || purchase.id;
+          if (p6Name) {
+            const p6Cl = await panel6.getClient(p6Name);
+            if (p6Cl) {
+              clientObj = {
+                id: p6Cl.username || p6Cl.id,
+                up: p6Cl.up || 0,
+                down: p6Cl.down || 0,
+                totalUsed: p6Cl.totalUsed || 0,
+                total: p6Cl.total || 0,
+                expiryTime: p6Cl.expiryTime || 0,
+                enable: p6Cl.enable
               };
             }
           }
@@ -1509,46 +1539,84 @@ class ResellerBotManager {
       }
     };
 
-    const sendMyServicesList = async (buyerChatId: number, seller: User) => {
-      const botCfg = seller.sellerBot || ({} as SellerBotConfig);
-      // Combine unique services by deliveredPurchaseId or deliveredSubUrl so renewed services don't duplicate
-      const approvedOrders = (botCfg.orders || []).filter(
-        o => o.buyerChatId === buyerChatId && o.status === 'approved' && o.type !== 'deposit' && (o.deliveredSubUrl || o.deliveredPurchaseId)
-      );
+    const sendMyServicesList = async (buyerChatId: number, seller: User, page: number = 0, editMsgId?: number) => {
+      try {
+        const botCfg = seller.sellerBot || ({} as SellerBotConfig);
+        // Combine unique services by deliveredPurchaseId or deliveredSubUrl so renewed services don't duplicate
+        const approvedOrders = (botCfg.orders || []).filter(
+          o => o.buyerChatId === buyerChatId && o.status === 'approved' && o.type !== 'deposit' && (o.deliveredSubUrl || o.deliveredPurchaseId)
+        );
 
-      if (approvedOrders.length === 0) {
-        await bot.sendMessage(buyerChatId, '❌ شما تاکنون هیچ سرویس فعالی خریداری نکرده‌اید.');
-        return;
-      }
+        if (approvedOrders.length === 0) {
+          await bot.sendMessage(buyerChatId, '❌ شما تاکنون هیچ سرویس فعالی خریداری نکرده‌اید.');
+          return;
+        }
 
-      // Deduplicate by deliveredPurchaseId or deliveredSubUrl (keep latest order metadata)
-      const uniqueMap = new Map<string, SellerBotOrder>();
-      for (const ord of approvedOrders) {
-        const key = ord.deliveredPurchaseId || ord.deliveredSubUrl || ord.id;
-        uniqueMap.set(key, ord);
-      }
-      const myOrders = Array.from(uniqueMap.values());
+        // Deduplicate by deliveredPurchaseId or deliveredSubUrl (keep latest order metadata)
+        const uniqueMap = new Map<string, SellerBotOrder>();
+        for (const ord of approvedOrders) {
+          const key = ord.deliveredPurchaseId || ord.deliveredSubUrl || ord.id;
+          uniqueMap.set(key, ord);
+        }
+        const myOrders = Array.from(uniqueMap.values()).sort((a, b) => {
+          const ta = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+          const tb = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+          return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+        });
 
-      let msgText = '📋 <b>لیست سرویس‌های فعال شما:</b>\n\nبرای مشاهده جزئیات لحظه‌ای حجم، زمان باقیمانده، بارکد QR، لینک سابسکریپشن و تمدید هر سرویس، روی دکمه شیشه‌ای آن کلیک کنید:\n\n';
-      const inline_keyboard: any[][] = [];
+        const pageSize = 6;
+        const totalPages = Math.max(1, Math.ceil(myOrders.length / pageSize));
+        const safePage = Math.max(0, Math.min(Number(page) || 0, totalPages - 1));
+        const start = safePage * pageSize;
+        const slice = myOrders.slice(start, start + pageSize);
 
-      myOrders.forEach((ord, idx) => {
-        const title = ord.customName || ord.productName || `سرویس ${idx + 1}`;
-        const dateStr = new Date(ord.createdAt).toLocaleDateString('fa-IR');
-        msgText += `🔹 <b>${idx + 1}- ${escapeHtml(title)}</b>\n💰 مبلغ: ${(ord.retailPrice || 0).toLocaleString()} تومان | 📅 تاریخ: ${dateStr}\n──────────────\n`;
-        inline_keyboard.push([
-          {
-            text: `🔍 استعلام حجم، زمان و لینک ساب (${title})`,
-            callback_data: `view_srv_${ord.id}`,
-            style: 'primary'
+        let msgText = `📋 <b>لیست سرویس‌های فعال شما</b> (${myOrders.length} سرویس | صفحه ${safePage + 1} از ${totalPages}):\n\nبرای مشاهده جزئیات لحظه‌ای حجم، زمان باقیمانده، لینک سابسکریپشن و تمدید هر سرویس، روی دکمه آن کلیک کنید:\n\n`;
+        const inline_keyboard: any[][] = [];
+
+        slice.forEach((ord, idx) => {
+          const num = start + idx + 1;
+          const rawTitle = ord.customName || ord.productName || `سرویس ${num}`;
+          const title = rawTitle.length > 36 ? rawTitle.slice(0, 36) + '…' : rawTitle;
+          let dateStr = 'نامشخص';
+          if (ord.createdAt) {
+            const d = new Date(ord.createdAt);
+            if (!isNaN(d.getTime())) {
+              try { dateStr = d.toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran' }); } catch { dateStr = d.toLocaleDateString('fa-IR'); }
+            }
           }
-        ]);
-      });
+          msgText += `🔹 <b>${num}- ${escapeHtml(title)}</b>\n💰 مبلغ: ${(ord.retailPrice || 0).toLocaleString()} تومان | 📅 تاریخ: ${dateStr}\n──────────────\n`;
+          inline_keyboard.push([
+            {
+              text: `🔍 جزئیات و تمدید (${num})`,
+              callback_data: `view_srv_${ord.id}`,
+              style: 'primary'
+            }
+          ]);
+        });
 
-      await bot.sendMessage(buyerChatId, msgText, {
-        parse_mode: 'HTML',
-        reply_markup: { inline_keyboard }
-      });
+        if (totalPages > 1) {
+          const navRow: any[] = [];
+          if (safePage > 0) navRow.push({ text: '◀️ صفحه قبل', callback_data: `my_services_page_${safePage - 1}` });
+          navRow.push({ text: `صفحه ${safePage + 1} از ${totalPages}`, callback_data: `my_services_page_${safePage}` });
+          if (safePage < totalPages - 1) navRow.push({ text: 'صفحه بعد ▶️', callback_data: `my_services_page_${safePage + 1}` });
+          inline_keyboard.push(navRow);
+        }
+
+        const opts: any = {
+          parse_mode: 'HTML',
+          reply_markup: { inline_keyboard }
+        };
+        if (editMsgId) {
+          try {
+            await bot.editMessageText(msgText, { chat_id: buyerChatId, message_id: editMsgId, ...opts });
+            return;
+          } catch {}
+        }
+        await bot.sendMessage(buyerChatId, msgText, opts);
+      } catch (err: any) {
+        console.error('[ResellerBot] sendMyServicesList error:', err?.message || err);
+        await bot.sendMessage(buyerChatId, '❌ خطا در نمایش لیست سرویس‌ها. لطفاً مجدداً تلاش کنید.').catch(() => {});
+      }
     };
 
     const getMergedBuyersList = (seller: User) => {
@@ -1703,7 +1771,7 @@ class ResellerBotManager {
       const extraPurchases = (seller.purchases || []).filter((p: any) => {
         if (!p || p.isDeleted) return false;
         if (linkedPurchaseIds.has(p.id)) return false;
-        const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl;
+        const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl || p.panel6SubUrl;
         if (pSub && linkedSubUrls.has(pSub)) return false;
         const hay = `${p.customName || ''} ${p.name || ''} ${p.id || ''}`;
         return hay.includes(String(targetId));
@@ -2594,6 +2662,7 @@ class ResellerBotManager {
                 rebeccaInboundTags: selectedOption.rebeccaInboundTags,
                 panel4InboundIds: selectedOption.panel4InboundIds,
                 panel5InboundIds: selectedOption.panel5InboundIds,
+                panel6InboundIds: selectedOption.panel6InboundIds,
                 limitIp: 1
               },
               customName: cleanCustom
@@ -2613,6 +2682,7 @@ class ResellerBotManager {
               clientResult.mroceanSubUrl ||
               clientResult.panel4SubUrl ||
               clientResult.panel5SubUrl ||
+              clientResult.panel6SubUrl ||
               '';
 
             const testPurchase: any = {
@@ -2632,6 +2702,8 @@ class ResellerBotManager {
               panel4Details: clientResult.panel4Details,
               panel5SubUrl: clientResult.panel5SubUrl,
               panel5Details: clientResult.panel5Details,
+              panel6SubUrl: clientResult.panel6SubUrl,
+              panel6Details: clientResult.panel6Details,
               panelUsernames: clientResult.panelUsernames,
               panelType: clientResult.panelType,
               volumeGb: volGb,
@@ -2678,9 +2750,18 @@ class ResellerBotManager {
         }
 
         // Handle My Services / Purchases List
-        if (text === '📋 لیست خریدهای من' || text === '👤 سرویس‌های من') {
+        if (
+          text === '📋 لیست خریدهای من' ||
+          text === '👤 سرویس‌های من' ||
+          text.includes('لیست خرید') ||
+          text.includes('خریدهای من') ||
+          text.includes('سرویس‌های من') ||
+          text.includes('سرویس های من') ||
+          text === 'سرویسها' ||
+          text === 'سرویس‌ها'
+        ) {
           this.userSessionStates.delete(sessionKey);
-          await sendMyServicesList(buyerChatId, seller);
+          await sendMyServicesList(buyerChatId, seller, 0);
           return;
         }
 
@@ -4098,6 +4179,7 @@ class ResellerBotManager {
                 rebeccaInboundTags: selectedOption.rebeccaInboundTags,
                 panel4InboundIds: selectedOption.panel4InboundIds,
                 panel5InboundIds: selectedOption.panel5InboundIds,
+                panel6InboundIds: selectedOption.panel6InboundIds,
                 limitIp: 1
               },
               customName: cleanCustom
@@ -4116,6 +4198,7 @@ class ResellerBotManager {
               clientResult.mroceanSubUrl ||
               clientResult.panel4SubUrl ||
               clientResult.panel5SubUrl ||
+              clientResult.panel6SubUrl ||
               '';
 
             const testPurchase: any = {
@@ -4135,6 +4218,8 @@ class ResellerBotManager {
               panel4Details: clientResult.panel4Details,
               panel5SubUrl: clientResult.panel5SubUrl,
               panel5Details: clientResult.panel5Details,
+              panel6SubUrl: clientResult.panel6SubUrl,
+              panel6Details: clientResult.panel6Details,
               panelUsernames: clientResult.panelUsernames,
               panelType: clientResult.panelType,
               volumeGb: volGb,
@@ -4385,7 +4470,14 @@ class ResellerBotManager {
         // --------------------------------------------------------------------
         if (data === 'my_services_list' || data === 'user_purchases_list') {
           await bot.answerCallbackQuery(query.id).catch(() => {});
-          await sendMyServicesList(buyerChatId, seller);
+          await sendMyServicesList(buyerChatId, seller, 0);
+          return;
+        }
+
+        if (data && data.startsWith('my_services_page_')) {
+          const pNum = parseInt(data.replace('my_services_page_', ''), 10) || 0;
+          await bot.answerCallbackQuery(query.id).catch(() => {});
+          await sendMyServicesList(buyerChatId, seller, pNum, query.message?.message_id);
           return;
         }
 
@@ -4451,6 +4543,7 @@ class ResellerBotManager {
             purchase?.mroceanSubUrl ||
             purchase?.panel4SubUrl ||
             purchase?.panel5SubUrl ||
+            purchase?.panel6SubUrl ||
             ord?.deliveredSubUrl ||
             '';
 
@@ -4469,7 +4562,7 @@ class ResellerBotManager {
               ? item.allConfigs
               : await extractDirectConfigsFromSubUrl(item.subUrl);
             if (list.length > 0) {
-              const cleanLblMap: Record<string, string> = { sanaei: 'سرور ۱', rebecca: 'سرور ۲', mrocean: 'سرور ۳', panel4: 'سرور ۴', panel5: 'سرور ۵', primary: 'سرور اصلی' };
+              const cleanLblMap: Record<string, string> = { sanaei: 'سرور ۱', rebecca: 'سرور ۲', mrocean: 'سرور ۳', panel4: 'سرور ۴', panel5: 'سرور ۵', panel6: 'سرور ۶', primary: 'سرور اصلی' };
               const lbl = cleanLblMap[item.panel] || item.label;
               const topLines = list.slice(0, 6).map(c => `<code>${escapeHtml(c)}</code>`).join('\n');
               sections.push(`${item.icon} <b>${lbl}:</b>\n${topLines}`);
@@ -5885,7 +5978,8 @@ class ResellerBotManager {
                 p.rebeccaSubUrl === order.deliveredSubUrl ||
                 p.mroceanSubUrl === order.deliveredSubUrl ||
                 p.panel4SubUrl === order.deliveredSubUrl ||
-                p.panel5SubUrl === order.deliveredSubUrl)) ||
+                p.panel5SubUrl === order.deliveredSubUrl ||
+                p.panel6SubUrl === order.deliveredSubUrl)) ||
             (order.productId && (p.id === order.productId || p.subId === order.productId))
         );
 
@@ -5955,6 +6049,7 @@ class ResellerBotManager {
           purchase.mroceanSubUrl ||
           purchase.panel4SubUrl ||
           purchase.panel5SubUrl ||
+          purchase.panel6SubUrl ||
           '';
 
         seller.sellerBot.totalRevenueToman = (seller.sellerBot.totalRevenueToman || 0) + (order.retailPrice || 0);
@@ -6052,6 +6147,7 @@ class ResellerBotManager {
         purchase.subUrl ||
         purchase.panel4SubUrl ||
         purchase.panel5SubUrl ||
+        purchase.panel6SubUrl ||
         purchase.mroceanSubUrl ||
         purchase.sanaeiSubUrl ||
         purchase.rebeccaSubUrl ||

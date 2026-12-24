@@ -563,41 +563,135 @@ export class MrOceanClient {
   }
 
   public async renewClient(username: string, volumeGb: number, durationDays: number): Promise<void> {
-    const auth = await this.authenticate();
-    const cleanUsername = username.trim();
+    let auth = await this.authenticate();
+    const cleanUsername = String(username || '').trim();
+    if (!cleanUsername) throw new Error('نام کاربری سرویس در مستر اوشن نامعتبر است.');
+
+    const safeVolume = Number(volumeGb) > 0 ? Number(volumeGb) : 10;
+    const safeDays = Number(durationDays) > 0 ? Number(durationDays) : 30;
+    const expireAt = Math.floor((Date.now() + safeDays * 86400000) / 1000);
+
+    const makeHeaders = (a: typeof auth) => ({
+      'Content-Type': 'application/json',
+      'Cookie': a.cookie,
+      'X-CSRF-Token': a.csrfToken,
+      'Connection': 'close'
+    });
+
+    const postWithRetry = async (urlBuilder: (a: typeof auth) => string, body: any) => {
+      let lastRes: any = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) await new Promise(r => setTimeout(r, 500));
+        try {
+          lastRes = await this.client.post(urlBuilder(auth), body, {
+            headers: makeHeaders(auth),
+            validateStatus: () => true,
+            timeout: 10000
+          });
+          if (this.isAuthExpiredStatus(lastRes.status)) {
+            auth = await this.authenticate(undefined, true);
+            lastRes = await this.client.post(urlBuilder(auth), body, {
+              headers: makeHeaders(auth),
+              validateStatus: () => true,
+              timeout: 10000
+            });
+          }
+          if (!this.isTransientGatewayStatus(lastRes.status)) break;
+        } catch (err: any) {
+          if (!this.isNetworkTimeoutOrRefused(err) || attempt === 1) throw err;
+        }
+      }
+      return lastRes;
+    };
 
     try {
-      // Use bulk endpoint to add traffic & extend days
-      if (durationDays > 0) {
-        await this.client.post(`${auth.apiBase}/bulk`, {
-          action: 'extend_expire',
-          users: [cleanUsername],
-          days: Number(durationDays)
-        }, {
-          headers: {
-            'Content-Type': 'application/json',
-            'Cookie': auth.cookie,
-            'X-CSRF-Token': auth.csrfToken
-          },
-          validateStatus: () => true
-        });
+      // 1. Reset traffic usage so volume starts fresh
+      let resetOk = false;
+      const resetCandidates = [
+        { url: (a: typeof auth) => `${a.apiBase}/users/${encodeURIComponent(cleanUsername)}/reset`, body: {} },
+        { url: (a: typeof auth) => `${a.apiBase}/users/${encodeURIComponent(cleanUsername)}/reset-traffic`, body: {} },
+        { url: (a: typeof auth) => `${a.apiBase}/bulk`, body: { action: 'reset_traffic', users: [cleanUsername] } },
+        { url: (a: typeof auth) => `${a.apiBase}/bulk`, body: { action: 'reset', users: [cleanUsername] } }
+      ];
+      for (const cand of resetCandidates) {
+        try {
+          const r = await postWithRetry(cand.url, cand.body);
+          if (r && r.status >= 200 && r.status < 300 && r.data?.ok !== false) {
+            resetOk = true;
+            break;
+          }
+        } catch {}
       }
 
-      if (volumeGb > 0) {
-        await this.client.post(`${auth.apiBase}/bulk`, {
+      // 2. Try direct user update (PUT / PATCH) to set exact volume & fresh expiry from now
+      let updatedDirect = false;
+      const updatePayload = {
+        status: 'active',
+        dataLimitGb: safeVolume,
+        unlimitedData: false,
+        expireAt,
+        unlimitedExpire: false
+      };
+      for (const method of ['put', 'patch'] as const) {
+        try {
+          const res = await this.client[method](`${auth.apiBase}/users/${encodeURIComponent(cleanUsername)}`, updatePayload, {
+            headers: makeHeaders(auth),
+            validateStatus: () => true,
+            timeout: 10000
+          });
+          if (this.isAuthExpiredStatus(res.status)) {
+            auth = await this.authenticate(undefined, true);
+            const retryRes = await this.client[method](`${auth.apiBase}/users/${encodeURIComponent(cleanUsername)}`, updatePayload, {
+              headers: makeHeaders(auth),
+              validateStatus: () => true,
+              timeout: 10000
+            });
+            if (retryRes.status >= 200 && retryRes.status < 300 && retryRes.data?.ok !== false) {
+              updatedDirect = true;
+              break;
+            }
+          } else if (res.status >= 200 && res.status < 300 && res.data?.ok !== false) {
+            updatedDirect = true;
+            break;
+          }
+        } catch {}
+      }
+
+      let bulkOk = false;
+      let lastErrMsg = '';
+      if (!updatedDirect) {
+        // Fallback: bulk endpoints to extend duration and set/increase traffic
+        const extRes = await postWithRetry((a) => `${a.apiBase}/bulk`, {
+          action: 'extend_expire',
+          users: [cleanUsername],
+          days: safeDays
+        });
+        const extOk = extRes && extRes.status >= 200 && extRes.status < 300 && extRes.data?.ok !== false;
+        if (!extOk) {
+          lastErrMsg = this.formatGatewayOrJsonError(extRes, 'کد وضعیت تمدید زمان');
+        }
+
+        const incRes = await postWithRetry((a) => `${a.apiBase}/bulk`, {
           action: 'increase_traffic',
           users: [cleanUsername],
-          dataLimitGb: Number(volumeGb)
-        }, {
-          headers: {
-            'Content-Type': 'application/json',
-            'Cookie': auth.cookie,
-            'X-CSRF-Token': auth.csrfToken
-          },
-          validateStatus: () => true
+          dataLimitGb: safeVolume
         });
+        const incOk = incRes && incRes.status >= 200 && incRes.status < 300 && incRes.data?.ok !== false;
+        if (!incOk && !lastErrMsg) {
+          lastErrMsg = this.formatGatewayOrJsonError(incRes, 'کد وضعیت تمدید حجم');
+        }
+
+        bulkOk = Boolean(extOk || incOk);
       }
-      console.log(`[MrOcean] Successfully renewed client ${cleanUsername} (+${volumeGb}GB, +${durationDays}d)`);
+
+      // 3. Always re-activate in case account was suspended (e.g. combo quota auto-stop)
+      await this.updateClientEnable(cleanUsername, true).catch(() => null);
+
+      if (!updatedDirect && !bulkOk) {
+        throw new Error(`خطا در تمدید سرویس در مستر اوشن: ${lastErrMsg || 'سرور پاسخ معتبر نداد'}`);
+      }
+
+      console.log(`[MrOcean] Renewed client ${cleanUsername} (reset=${resetOk}, direct=${updatedDirect}, bulk=${bulkOk}, ${safeVolume}GB, ${safeDays}d)`);
     } catch (err: any) {
       console.error(`[MrOcean Renew Error for ${cleanUsername}]:`, err.message);
       throw err;

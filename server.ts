@@ -16,6 +16,7 @@ import { rebecca } from "./server/rebecca.js";
 import { mrocean } from "./server/mrocean.js";
 import { panel4 } from "./server/panel4.js";
 import { panel5 } from "./server/panel5.js";
+import { panel6 } from "./server/panel6.js";
 import { multiPanel, formatPurchaseLinksAndConfigsHtml } from "./server/multiPanel.js";
 import { encryptData, decryptData } from "./server/crypto.js";
 import { resellerBotManager } from "./server/resellerBotManager.js";
@@ -282,6 +283,11 @@ async function startServer() {
           password: state.panel5.password ? '********' : '',
           apiKey: state.panel5.apiKey ? '********' : ''
         } : undefined,
+        panel6: state.panel6 ? {
+          ...state.panel6,
+          password: state.panel6.password ? '********' : '',
+          apiKey: state.panel6.apiKey ? '********' : ''
+        } : undefined,
         customVolumePanelSettings: getNormalizedCustomVolumePanelSettings(state)
       };
 
@@ -344,6 +350,7 @@ async function startServer() {
       freeTestRebeccaTags,
       freeTestPanel4InboundIds,
       freeTestPanel5InboundIds,
+      freeTestPanel6InboundIds,
       freeTestOptions,
       freeTestUseProductCategories,
       freeTestSplitPanels,
@@ -413,6 +420,9 @@ async function startServer() {
     if (freeTestPanel5InboundIds !== undefined) {
       updates.freeTestPanel5InboundIds = parseInboundIds(freeTestPanel5InboundIds);
     }
+    if (freeTestPanel6InboundIds !== undefined) {
+      updates.freeTestPanel6InboundIds = parseInboundIds(freeTestPanel6InboundIds);
+    }
     if (freeTestUseProductCategories !== undefined) {
       updates.freeTestUseProductCategories = Boolean(freeTestUseProductCategories);
     }
@@ -441,6 +451,7 @@ async function startServer() {
             : undefined,
           panel4InboundIds: Array.isArray(opt.panel4InboundIds) ? parseInboundIds(opt.panel4InboundIds) : undefined,
           panel5InboundIds: Array.isArray(opt.panel5InboundIds) ? parseInboundIds(opt.panel5InboundIds) : undefined,
+          panel6InboundIds: Array.isArray(opt.panel6InboundIds) ? parseInboundIds(opt.panel6InboundIds) : undefined,
           enabled: opt.enabled !== false,
         }));
     }
@@ -810,6 +821,103 @@ async function startServer() {
     }
   });
 
+  // ----- Panel 6 (PasarGuard 2) Endpoints ----- //
+  api.post("/update-panel6", async (req, res) => {
+    const { url, username, password, apiKey, inboundId, inboundIds, subUrlBase, enabled } = req.body;
+    const currentState = db.getState();
+    const newPanel6 = { ...(currentState.panel6 || {}) };
+    if (url !== undefined) newPanel6.url = String(url).trim();
+    if (username !== undefined) newPanel6.username = String(username).trim();
+    if (password && password !== '********') newPanel6.password = String(password).trim();
+    if (apiKey !== undefined && apiKey !== '********') newPanel6.apiKey = String(apiKey).trim();
+    if (subUrlBase !== undefined) newPanel6.subUrlBase = String(subUrlBase).trim();
+    if (enabled !== undefined) newPanel6.enabled = Boolean(enabled);
+    if (inboundId !== undefined) newPanel6.inboundId = parseInboundId(inboundId);
+    if (inboundIds !== undefined) newPanel6.inboundIds = parseInboundIds(inboundIds);
+
+    db.updateState({ panel6: newPanel6 });
+    panel6.invalidateCaches();
+    res.json({ success: true });
+  });
+
+  api.post("/test-panel6-connection", async (req, res) => {
+    try {
+      const { url, username, password, apiKey, subUrlBase } = req.body || {};
+      const savedP6 = db.getState().panel6 || {};
+      const effectiveUrl = (url && String(url).trim()) ? String(url).trim() : savedP6.url;
+      const effectiveUsername = (username !== undefined && String(username).trim()) ? String(username).trim() : savedP6.username;
+      const resolvedPassword = (!password || password === '********') ? savedP6.password : String(password).trim();
+      const resolvedApiKey = (!apiKey || apiKey === '********') ? savedP6.apiKey : String(apiKey).trim();
+      const effectiveSubBase = (subUrlBase !== undefined && String(subUrlBase).trim()) ? String(subUrlBase).trim() : savedP6.subUrlBase;
+      const result = await panel6.testConnection({
+        ...savedP6,
+        url: effectiveUrl,
+        username: effectiveUsername,
+        password: resolvedPassword,
+        apiKey: resolvedApiKey,
+        subUrlBase: effectiveSubBase,
+        enabled: true
+      });
+      res.json(result);
+    } catch (e: any) {
+      res.json({ success: false, message: e.message || 'خطا در تست اتصال پنل ۶ (پاسارگاد ۲)' });
+    }
+  });
+
+  api.get("/panel6-inbounds", async (req, res) => {
+    try {
+      const inbounds = await panel6.getInbounds();
+      res.json({ success: true, inbounds: inbounds || [] });
+    } catch (e: any) {
+      res.json({ success: false, message: e.message, inbounds: [] });
+    }
+  });
+
+  api.get("/panel6-online", async (req, res) => {
+    try {
+      const stats = await panel6.getOnlineUsers();
+      res.json({ success: true, ...stats });
+    } catch (e: any) {
+      res.json({ success: false, message: e.message, onlineCount: 0, totalUsers: 0, users: [] });
+    }
+  });
+
+  api.get("/panel6-info", async (req, res) => {
+    try {
+      const [adminInfo, systemStats] = await Promise.all([
+        panel6.getAdminInfo(),
+        panel6.getSystemStats()
+      ]);
+      if (!adminInfo && !systemStats) {
+        return res.json({
+          success: false,
+          message: 'امکان دریافت آمار نماینده از پنل ۶ (پاسارگاد ۲) وجود ندارد. ابتدا اتصال پنل ۶ را بررسی و ذخیره کنید.'
+        });
+      }
+      res.json({ success: true, adminInfo, systemStats });
+    } catch (e: any) {
+      res.json({ success: false, message: e.message || 'خطا در دریافت آمار پنل ۶ (پاسارگاد ۲)' });
+    }
+  });
+
+  api.post("/panel6/revoke/:username", async (req, res) => {
+    try {
+      const result = await panel6.revokeSub(req.params.username);
+      res.json(result);
+    } catch (e: any) {
+      res.status(400).json({ success: false, message: e.message });
+    }
+  });
+
+  api.post("/panel6/reset/:username", async (req, res) => {
+    try {
+      await panel6.resetUsage(req.params.username);
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(400).json({ success: false, message: e.message });
+    }
+  });
+
   api.post("/broadcast", async (req, res) => {
     const { message } = req.body;
     if (!message) {
@@ -986,6 +1094,10 @@ async function startServer() {
       if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
         parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
       }
+
+      if ((!parsed.panel6 || !parsed.panel6.url) && currentDbState.panel6 && currentDbState.panel6.url) {
+        parsed.panel6 = { ...currentDbState.panel6, ...parsed.panel6 };
+      }
       
       if (Array.isArray(parsed.users)) {
         for (const u of parsed.users) {
@@ -1090,6 +1202,9 @@ async function startServer() {
       }
       if ((!parsed.panel5 || !parsed.panel5.url) && currentDbState.panel5 && currentDbState.panel5.url) {
         parsed.panel5 = { ...currentDbState.panel5, ...parsed.panel5 };
+      }
+      if ((!parsed.panel6 || !parsed.panel6.url) && currentDbState.panel6 && currentDbState.panel6.url) {
+        parsed.panel6 = { ...currentDbState.panel6, ...parsed.panel6 };
       }
 
       if (Array.isArray(parsed.users)) {
@@ -1234,6 +1349,14 @@ async function startServer() {
         product.panel5InboundIds = parseInboundIds(product.panel5InboundIds);
       }
 
+      if (product.panel6InboundId !== undefined) {
+        product.panel6InboundId = parseInboundId(product.panel6InboundId);
+      }
+
+      if (product.panel6InboundIds !== undefined) {
+        product.panel6InboundIds = parseInboundIds(product.panel6InboundIds);
+      }
+
       if (product.rebeccaInboundTags !== undefined) {
         product.rebeccaInboundTags = Array.isArray(product.rebeccaInboundTags) ? product.rebeccaInboundTags : [];
       }
@@ -1266,7 +1389,7 @@ async function startServer() {
 
   api.post("/products/bulk-update-inbounds", (req, res) => {
     try {
-      const { productIds, inboundIds, inboundId, panelType, comboSubMode, comboSubDomain, rebeccaInboundTags, panel4InboundIds, panel5InboundIds } = req.body || {};
+      const { productIds, inboundIds, inboundId, panelType, comboSubMode, comboSubDomain, rebeccaInboundTags, panel4InboundIds, panel5InboundIds, panel6InboundIds } = req.body || {};
       if (!Array.isArray(productIds) || productIds.length === 0) {
         return res.status(400).json({ success: false, message: 'لیست محصولات جهت ویرایش گروهی الزامی است.' });
       }
@@ -1275,6 +1398,7 @@ async function startServer() {
       const parsedInboundIds = inboundIds !== undefined ? parseInboundIds(inboundIds) : undefined;
       const parsedPanel4Inbounds = panel4InboundIds !== undefined ? parseInboundIds(panel4InboundIds) : undefined;
       const parsedPanel5Inbounds = panel5InboundIds !== undefined ? parseInboundIds(panel5InboundIds) : undefined;
+      const parsedPanel6Inbounds = panel6InboundIds !== undefined ? parseInboundIds(panel6InboundIds) : undefined;
       const parsedRebeccaInbounds = rebeccaInboundTags !== undefined ? (Array.isArray(rebeccaInboundTags) ? rebeccaInboundTags : []) : undefined;
 
       const state = db.getState();
@@ -1285,6 +1409,7 @@ async function startServer() {
           if (parsedInboundIds !== undefined) updated.inboundIds = parsedInboundIds;
           if (parsedPanel4Inbounds !== undefined) updated.panel4InboundIds = parsedPanel4Inbounds;
           if (parsedPanel5Inbounds !== undefined) updated.panel5InboundIds = parsedPanel5Inbounds;
+          if (parsedPanel6Inbounds !== undefined) updated.panel6InboundIds = parsedPanel6Inbounds;
           if (parsedRebeccaInbounds !== undefined) updated.rebeccaInboundTags = parsedRebeccaInbounds;
           if (panelType !== undefined) updated.panelType = panelType;
           if (comboSubMode !== undefined) updated.comboSubMode = String(comboSubMode || '').trim() || undefined;
@@ -1873,7 +1998,7 @@ async function startServer() {
       const enrichedPurchases = (user.purchases || [])
         .filter((p: any) => !p.isDeleted)
         .map((p: any) => {
-          const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl;
+          const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl || p.panel6SubUrl;
           const matchedOrd = botOrdersByPurchaseId.get(p.id) || (pSub ? botOrdersBySubUrl.get(pSub) : undefined);
           return {
             ...p,
@@ -2109,7 +2234,7 @@ async function startServer() {
       const purchase = await executeSellerPortalPurchase(chatId, productId, customName);
 
       let qrCodeDataUrl = '';
-      const mainSub = purchase.subUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '';
+      const mainSub = purchase.subUrl || purchase.panel6SubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '';
       if (mainSub) {
         try {
           qrCodeDataUrl = await QRCode.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -2160,7 +2285,7 @@ async function startServer() {
       });
 
       let qrCodeDataUrl = '';
-      const mainSub = purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '';
+      const mainSub = purchase.panel6SubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.subUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || '';
       if (mainSub) {
         try {
           qrCodeDataUrl = await QRCode.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -2469,6 +2594,7 @@ async function startServer() {
           rebeccaInboundTags: selectedOption.rebeccaInboundTags,
           panel4InboundIds: selectedOption.panel4InboundIds,
           panel5InboundIds: selectedOption.panel5InboundIds,
+          panel6InboundIds: selectedOption.panel6InboundIds,
           limitIp: 1
         },
         customName: cleanCustom
@@ -2491,6 +2617,8 @@ async function startServer() {
         panel4Details: clientResult.panel4Details,
         panel5SubUrl: clientResult.panel5SubUrl,
         panel5Details: clientResult.panel5Details,
+        panel6SubUrl: clientResult.panel6SubUrl,
+        panel6Details: clientResult.panel6Details,
         panelUsernames: clientResult.panelUsernames,
         panelType: clientResult.panelType,
         volumeGb: volGb,
@@ -2504,7 +2632,7 @@ async function startServer() {
       db.saveUser(user);
 
       let qrCodeDataUrl = '';
-      const mainSub = newPurchase.subUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || newPurchase.mroceanSubUrl || newPurchase.panel4SubUrl || newPurchase.panel5SubUrl || '';
+      const mainSub = newPurchase.subUrl || newPurchase.sanaeiSubUrl || newPurchase.rebeccaSubUrl || newPurchase.mroceanSubUrl || newPurchase.panel4SubUrl || newPurchase.panel5SubUrl || newPurchase.panel6SubUrl || '';
       if (mainSub) {
         try {
           qrCodeDataUrl = await QRCode.toDataURL(mainSub, { width: 400, margin: 2 });
@@ -3043,7 +3171,7 @@ async function startServer() {
         .filter((p: any) => {
           if (!p || p.isDeleted) return false;
           if (linkedPurchaseIds.has(p.id)) return false;
-          const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl;
+          const pSub = p.subUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || p.panel4SubUrl || p.panel5SubUrl || p.panel6SubUrl;
           if (pSub && linkedSubUrls.has(pSub)) return false;
           const hay = `${p.customName || ''} ${p.name || ''} ${p.id || ''}`;
           return hay.includes(String(buyerChatId));
@@ -3389,6 +3517,7 @@ async function startServer() {
           p.panelType === 'rebecca' ? 'سرور ربکا (Rebecca)' :
           p.panelType === 'panel4' ? 'سرور پنل ۴' :
           p.panelType === 'panel5' ? 'سرور پاسارگاد (پنل ۵)' :
+          p.panelType === 'panel6' ? 'سرور پاسارگاد ۲ (پنل ۶)' :
           p.panelType === 'multi' ? 'مولتی سرور (ترکیبی)' :
           'سرور اختصاصی سنایی (X-UI)';
 
@@ -3673,7 +3802,7 @@ async function startServer() {
       const currentDebt = updatedSeller.debt || 0;
       const debtLimit = updatedSeller.debtLimit || 0;
       const remainingCredit = isUnlimited ? 999999999 : Math.max(0, debtLimit - currentDebt);
-      const configLink = purchase.subUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || (Array.isArray(purchase.links) ? purchase.links[0] : '') || '';
+      const configLink = purchase.subUrl || purchase.panel6SubUrl || purchase.panel5SubUrl || purchase.panel4SubUrl || purchase.mroceanSubUrl || purchase.sanaeiSubUrl || purchase.rebeccaSubUrl || (Array.isArray(purchase.links) ? purchase.links[0] : '') || '';
       const clientUsername = purchase.email || purchase.username || purchase.id || purchase.clientEmail || purchase.customName || 'client';
 
       return res.json({

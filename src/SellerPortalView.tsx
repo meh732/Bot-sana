@@ -50,7 +50,7 @@ interface SellerPortalProps {
 
 function getPrimaryPurchaseSubUrl(p: any): string {
   if (!p) return '';
-  const singleModes = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'];
+  const singleModes = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5', 'panel6'];
   const cMode = String(p.comboSubMode || '');
   if (p.unifiedSubUrl && cMode !== 'all_separate' && !singleModes.includes(cMode)) {
     return p.unifiedSubUrl;
@@ -58,7 +58,7 @@ function getPrimaryPurchaseSubUrl(p: any): string {
   if (singleModes.includes(cMode) && p.subUrl) {
     return p.subUrl;
   }
-  return p.subUrl || p.panel5SubUrl || p.panel4SubUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || '';
+  return p.subUrl || p.panel6SubUrl || p.panel5SubUrl || p.panel4SubUrl || p.mroceanSubUrl || p.sanaeiSubUrl || p.rebeccaSubUrl || '';
 }
 
 export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) => {
@@ -476,7 +476,8 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
       { id: 'rebecca', name: 'ربکا (Rebecca) 🟣', basePricePerGb: 3000, finalPricePerGb: 3000 },
       { id: 'mrocean', name: 'مستر اوشن (Mr Ocean) 🌊', basePricePerGb: 3000, finalPricePerGb: 3000 },
       { id: 'panel4', name: 'پنل ۴ (Panel 4) 🔸', basePricePerGb: 3000, finalPricePerGb: 3000 },
-      { id: 'panel5', name: 'پاسارگاد (پنل ۵) 🛡️', basePricePerGb: 3000, finalPricePerGb: 3000 }
+      { id: 'panel5', name: 'پاسارگاد (پنل ۵) 🛡️', basePricePerGb: 3000, finalPricePerGb: 3000 },
+      { id: 'panel6', name: 'پاسارگاد ۲ (پنل ۶) 🛡️', basePricePerGb: 3000, finalPricePerGb: 3000 }
     ]
   });
 
@@ -1089,7 +1090,10 @@ export const SellerPortalView: React.FC<SellerPortalProps> = ({ chatIdParam }) =
     if (p.panel5SubUrl) {
       txt += `🛡️ لینک اتصال (سرور ۵):\n${p.panel5SubUrl}\n\n`;
     }
-    if (!p.unifiedSubUrl && !p.sanaeiSubUrl && !p.rebeccaSubUrl && !p.mroceanSubUrl && !p.mroceanPortalUrl && !p.panel4SubUrl && !p.panel5SubUrl && p.subUrl) {
+    if (p.panel6SubUrl) {
+      txt += `🛡️ لینک اتصال (سرور ۶):\n${p.panel6SubUrl}\n\n`;
+    }
+    if (!p.unifiedSubUrl && !p.sanaeiSubUrl && !p.rebeccaSubUrl && !p.mroceanSubUrl && !p.mroceanPortalUrl && !p.panel4SubUrl && !p.panel5SubUrl && !p.panel6SubUrl && p.subUrl) {
       txt += `🔗 لینک اتصال:\n${p.subUrl}\n\n`;
     }
     txt += `⚡ راهنمای استفاده: لینک‌های فوق را کپی کرده و در اپلیکیشن‌های V2RayNG / MahsaNG / Shadowrocket / Nekobox با لمس علامت + یا Update Subscription اضافه نمایید.`;

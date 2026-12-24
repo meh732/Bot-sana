@@ -1,7 +1,7 @@
 import { AppState, FreeTestOption, PanelType, SellerBotConfig, User } from './db.js';
-import { isMrOceanPanel, isPanel4, isPanel5, isRebeccaPanel, isSanaeiPanel } from './multiPanel.js';
+import { isMrOceanPanel, isPanel4, isPanel5, isPanel6, isRebeccaPanel, isSanaeiPanel } from './multiPanel.js';
 
-export type SinglePanelKey = 'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5';
+export type SinglePanelKey = 'sanaei' | 'rebecca' | 'mrocean' | 'panel4' | 'panel5' | 'panel6';
 
 export interface ResolvedFreeTestOption {
   id: string;
@@ -17,6 +17,7 @@ export interface ResolvedFreeTestOption {
   rebeccaInboundTags?: string[];
   panel4InboundIds?: (number | string)[];
   panel5InboundIds?: (number | string)[];
+  panel6InboundIds?: (number | string)[];
   enabled: boolean;
   isDefaultFallback?: boolean;
 }
@@ -48,6 +49,7 @@ const PANEL_LABELS: Record<SinglePanelKey, string> = {
   mrocean: 'مستر اوشن',
   panel4: 'پنل ۴',
   panel5: 'پاسارگاد (پنل ۵)',
+  panel6: 'پاسارگاد ۲ (پنل ۶)',
 };
 
 export function panelTypeToPanels(panelType?: PanelType | string): SinglePanelKey[] {
@@ -57,20 +59,21 @@ export function panelTypeToPanels(panelType?: PanelType | string): SinglePanelKe
   if (isMrOceanPanel(panelType)) panels.push('mrocean');
   if (isPanel4(panelType)) panels.push('panel4');
   if (isPanel5(panelType)) panels.push('panel5');
+  if (isPanel6(panelType)) panels.push('panel6');
   return panels.length > 0 ? panels : ['sanaei'];
 }
 
 export function panelsToPanelType(panels: string[]): PanelType {
-  const order: SinglePanelKey[] = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'];
+  const order: SinglePanelKey[] = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5', 'panel6'];
   const unique = order.filter((p) => panels.includes(p));
   if (unique.length === 0) return 'sanaei';
-  if (unique.length === 5) return 'all';
+  if (unique.length === 6) return 'all';
   return unique.join('_') as PanelType;
 }
 
 export function formatPanelsLabel(panelType?: PanelType | string): string {
   const panels = panelTypeToPanels(panelType);
-  if (panels.length === 5) return 'هر ۵ پنل همزمان';
+  if (panels.length === 6) return 'هر ۶ پنل همزمان';
   return panels.map((p) => PANEL_LABELS[p]).join(' + ');
 }
 
@@ -102,13 +105,19 @@ export function isPanelConfiguredInState(state: AppState, panel: SinglePanelKey)
           (state.panel5?.apiKey || state.panel5?.username) &&
           state.panel5?.enabled !== false
       );
+    case 'panel6':
+      return Boolean(
+        state.panel6?.url &&
+          (state.panel6?.apiKey || state.panel6?.username) &&
+          state.panel6?.enabled !== false
+      );
     default:
       return false;
   }
 }
 
 export function getConfiguredPanels(state: AppState): SinglePanelKey[] {
-  const order: SinglePanelKey[] = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5'];
+  const order: SinglePanelKey[] = ['sanaei', 'rebecca', 'mrocean', 'panel4', 'panel5', 'panel6'];
   return order.filter((p) => isPanelConfiguredInState(state, p));
 }
 
@@ -175,6 +184,10 @@ export function getEffectiveFreeTestOptions(
         Array.isArray(opt.panel5InboundIds) && opt.panel5InboundIds.length > 0
           ? opt.panel5InboundIds
           : state.freeTestPanel5InboundIds,
+      panel6InboundIds:
+        Array.isArray(opt.panel6InboundIds) && opt.panel6InboundIds.length > 0
+          ? opt.panel6InboundIds
+          : state.freeTestPanel6InboundIds,
       enabled: true,
     };
   });
@@ -199,6 +212,7 @@ export function getEffectiveFreeTestOptions(
       let rebeccaTags = globalRebeccaTags;
       let panel4Ids = state.freeTestPanel4InboundIds;
       let panel5Ids = state.freeTestPanel5InboundIds;
+      let panel6Ids = state.freeTestPanel6InboundIds;
 
       if (catProducts.length > 0) {
         const panelSet = new Set<SinglePanelKey>();
@@ -206,6 +220,7 @@ export function getEffectiveFreeTestOptions(
         const rTags: string[] = [];
         const p4Ids: (number | string)[] = [];
         const p5Ids: (number | string)[] = [];
+        const p6Ids: (number | string)[] = [];
 
         for (const p of catProducts) {
           for (const token of panelTypeToPanels(p.panelType || 'sanaei')) {
@@ -229,6 +244,11 @@ export function getEffectiveFreeTestOptions(
           } else if (p.panel5InboundId !== undefined && p.panel5InboundId !== null && p.panel5InboundId !== '') {
             p5Ids.push(p.panel5InboundId);
           }
+          if (Array.isArray(p.panel6InboundIds) && p.panel6InboundIds.length > 0) {
+            p6Ids.push(...p.panel6InboundIds);
+          } else if (p.panel6InboundId !== undefined && p.panel6InboundId !== null && p.panel6InboundId !== '') {
+            p6Ids.push(p.panel6InboundId);
+          }
         }
 
         pType = panelsToPanelType(Array.from(panelSet));
@@ -236,11 +256,13 @@ export function getEffectiveFreeTestOptions(
         const dedupR = dedupeValues(rTags);
         const dedupP4 = dedupeValues(p4Ids);
         const dedupP5 = dedupeValues(p5Ids);
+        const dedupP6 = dedupeValues(p6Ids);
 
         if (dedupS.length > 0) inboundIds = dedupS;
         if (dedupR.length > 0) rebeccaTags = dedupR;
         if (dedupP4.length > 0) panel4Ids = dedupP4;
         if (dedupP5.length > 0) panel5Ids = dedupP5;
+        if (dedupP6.length > 0) panel6Ids = dedupP6;
       } else {
         pType = (state.freeTestPanel || 'sanaei') as PanelType;
       }
@@ -263,6 +285,7 @@ export function getEffectiveFreeTestOptions(
         rebeccaInboundTags: rebeccaTags,
         panel4InboundIds: panel4Ids,
         panel5InboundIds: panel5Ids,
+        panel6InboundIds: panel6Ids,
         enabled: true,
       });
     });
@@ -292,6 +315,7 @@ export function getEffectiveFreeTestOptions(
         rebeccaInboundTags: panelKey === 'rebecca' ? globalRebeccaTags : undefined,
         panel4InboundIds: panelKey === 'panel4' ? state.freeTestPanel4InboundIds : undefined,
         panel5InboundIds: panelKey === 'panel5' ? state.freeTestPanel5InboundIds : undefined,
+        panel6InboundIds: panelKey === 'panel6' ? state.freeTestPanel6InboundIds : undefined,
         enabled: true,
       });
     }
@@ -312,6 +336,7 @@ export function getEffectiveFreeTestOptions(
       rebeccaInboundTags: globalRebeccaTags,
       panel4InboundIds: state.freeTestPanel4InboundIds,
       panel5InboundIds: state.freeTestPanel5InboundIds,
+      panel6InboundIds: state.freeTestPanel6InboundIds,
       enabled: true,
       isDefaultFallback: true,
     });
